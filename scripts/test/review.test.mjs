@@ -100,3 +100,32 @@ test('spec-reviewer findings: their own section, approved as a list, marked on w
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a library page: the values of a union type or enum link to its export, in prose and replies', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'library-members-'));
+  try {
+    mkdirSync(path.join(dir, 'spec'));
+    writeFileSync(path.join(dir, 'spec', 'api.draft.d.ts'), [
+      '/** Why a check failed. */',
+      "export type WallCheck = 'login_is_superuser' | 'login_bypasses_rls';",
+      '/** How loud. */',
+      'export enum Level { Quiet, Loud }',
+      '/** Thrown on a gap. */',
+      'export declare class WallError extends Error {}',
+      '',
+    ].join('\n'));
+    const { model } = adapter.load(dir);
+    assert.deepEqual(model.exports.find((e) => e.name === 'WallCheck').members, ['login_is_superuser', 'login_bypasses_rls']);
+    assert.deepEqual(model.exports.find((e) => e.name === 'Level').members, ['Quiet', 'Loud']);
+    assert.deepEqual(model.exports.find((e) => e.name === 'WallError').members, []);
+    const html = adapter.render(model, {});
+    assert.match(html, /id="export-wallcheck"/);
+    const { markdown } = await import('review-viewer/markdown.mjs');
+    const reply = markdown('`login_bypasses_rls` and `WallError` and `other`', adapter.richText(model));
+    assert.match(reply, /<a class="ref" href="#export-wallcheck"><code>login_bypasses_rls<\/code><\/a>/);
+    assert.match(reply, /<a class="ref" href="#export-wallerror"><code>WallError<\/code><\/a>/);
+    assert.match(reply, /<code>other<\/code>/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

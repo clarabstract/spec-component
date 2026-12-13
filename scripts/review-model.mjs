@@ -181,6 +181,7 @@ function loadLibrary(reader, lines) {
     declaration: e.span ? textLines.slice(e.span[0] - 1, e.span[1]).join('\n') : '',
     serves: e.markers.map((m) => ({ reference: m.reference, partly: m.partly })),
     neededBy: neededBy.get(e.name) ?? [],
+    members: e.members ?? [],
   }));
   return { contract: rel, draft: rel.includes('.draft.'), exports };
 }

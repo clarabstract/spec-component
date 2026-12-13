@@ -52,10 +52,12 @@ export function readMarkers(text) {
 /**
  * Reads a contract. Returns { file, language, text, exports,
  * strayMarkers, problems }, where each export is { name, kind, line,
- * span, documented, markers, uses }, `span` being the first and last
+ * span, documented, markers, uses, members }, `span` being the first and last
  * lines of its declaration with its doc comment, and `uses` lists the names its
  * declaration mentions, so a helper type can be traced to the exports
- * that need it.
+ * that need it, and `members` the string literals of a union type or the
+ * names of an enum's members (what a caller writes, so findings and replies
+ * can name them).
  */
 export async function readLibraryApi(file) {
   const text = fs.readFileSync(file, 'utf8');
@@ -147,6 +149,20 @@ function readTypeScriptApi(file, text, ts) {
     return names;
   };
 
+  // The values a type is made of that a caller can write: the string
+  // literals of a union (`'a' | 'b'`), and an enum's member names.
+  const membersOf = (node) => {
+    const out = [];
+    const literals = (type) => {
+      if (ts.isUnionTypeNode(type)) type.types.forEach(literals);
+      else if (ts.isParenthesizedTypeNode(type)) literals(type.type);
+      else if (ts.isLiteralTypeNode(type) && ts.isStringLiteral(type.literal)) out.push(type.literal.text);
+    };
+    if (ts.isTypeAliasDeclaration(node)) literals(node.type);
+    else if (ts.isEnumDeclaration(node)) for (const m of node.members) out.push(m.name.getText(source).replace(/^['"]|['"]$/g, ''));
+    return out;
+  };
+
   // The lines a statement takes, from its doc comment (not the blank
   // lines before it) to its end.
   const spanOf = (statement) => {
@@ -185,6 +201,7 @@ function readTypeScriptApi(file, text, ts) {
           documented: /\/\*\*[\s\S]*?\*\//.test(text.slice(start, statement.getStart())),
           markers: [],
           uses: new Set(),
+          members: new Set(),
         });
       }
       continue;
@@ -203,6 +220,7 @@ function readTypeScriptApi(file, text, ts) {
         existing.documented ||= documented;
         existing.span[1] = Math.max(existing.span[1], spanOf(statement)[1]);
         for (const use of uses) existing.uses.add(use);
+        for (const member of membersOf(statement)) existing.members.add(member);
         continue;
       }
       byName.set(name, {
@@ -213,6 +231,7 @@ function readTypeScriptApi(file, text, ts) {
         documented,
         markers: [],
         uses: new Set(uses),
+        members: new Set(membersOf(statement)),
       });
     }
   }
@@ -233,6 +252,7 @@ function readTypeScriptApi(file, text, ts) {
     ...entry,
     markers: entry.markers.sort((a, b) => a.start - b.start),
     uses: [...entry.uses].filter((name) => name !== entry.name && byName.has(name)),
+    members: [...entry.members],
   }));
   return { file, language: 'typescript', text, exports, strayMarkers, problems };
 }

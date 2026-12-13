@@ -120,7 +120,9 @@ function libraryDoc(model) {
       : e.neededBy.length ? [{ label: 'Needed by', value: [e.neededBy.map(ref).join(', ')] }] : [],
     codeText: e.declaration,
     target: { on: e.name },
-    refs: [],
+    // names a finding or a reply may use for it: the values of a union type
+    // or enum, which have no entry of their own, link here
+    refs: e.members ?? [],
   });
 
   const reqs = new Set(cited.flatMap((e) => e.serves.map((s) => s.reference)));
