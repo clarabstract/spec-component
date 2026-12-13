@@ -2,7 +2,7 @@
 // A component contract's review server: the review viewer's server (the
 // review-viewer package) with spec-component's adapter (review-adapter.mjs).
 //
-//   node review-server.mjs <package folder> [--port n] [--allow-host <hostname>]... [--wake-command "<command line>"]
+//   node review-server.mjs <package folder> [--port n] [--name <name>] [--allow-host <name>.ts.net]... [--wake-command "<command line>"]
 //   node review-server.mjs watch <package folder>
 //   node review-server.mjs reply <package folder> <id> (--text "..." | --file <path>)
 //   node review-server.mjs outcome <package folder> (--note <key> | --on <reference> | --at <address>) (--text "..." | --file <path>)
