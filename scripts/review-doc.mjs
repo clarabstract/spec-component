@@ -17,7 +17,7 @@ const local = (s, section) => (String(s).startsWith(`${section}.`) ? String(s).s
 function originTag(model, key) {
   const p = model.provenance.get(key);
   if (!p || !PROVISIONAL.has(p.origin)) return [];
-  return [{ text: p.origin === 'own' ? 'chosen here' : 'built on what you said', tone: 'warn' }];
+  return [p.origin === 'own' ? { icon: 'chosen-here', text: 'chosen here', title: 'Chosen here: no requirement says so' } : { text: 'built on what you said' }];
 }
 
 // ---- Requirements --------------------------------------------------------
@@ -31,7 +31,7 @@ function requirementsSection(model, servedBy) {
     const tags = [];
     if (req && model.slices.length > 1) tags.push({ text: req.slice });
     if (!by.length) tags.push({ text: 'nothing serves it', tone: 'warn' });
-    else if (by.every((b) => b.partly)) tags.push({ text: 'only partly served', tone: 'warn' });
+    else if (by.every((b) => b.partly)) tags.push({ text: 'only partly served' });
     if (!req) tags.push({ text: 'not in any slice', tone: 'warn' });
     return {
       id: r,
@@ -130,7 +130,9 @@ function libraryDoc(model) {
   const slices = model.slices.map((s) => `\`${s.name}\``).join(', ');
   return {
     title: model.name,
-    kicker: `Library contract${model.draft ? ', draft' : ''}`,
+    kicker: 'Library contract',
+    kindIcon: 'library',
+    status: model.draft ? { text: 'Draft', draft: true } : { text: 'Approved' },
     summary: `${plural(model.exports.length, 'export')}: ${cited.length} serve ${plural(reqs.size, 'requirement')}${slices ? ` from ${slices}` : ''}${partly ? ` (${partly} only partly)` : ''}, and ${plural(helpers.length, 'helper type')} support${helpers.length === 1 ? 's' : ''} them.${choices.length ? ` ${plural(choices.length, 'choice was', 'choices were')} made here without a requirement saying so: tick ${choices.length === 1 ? 'it' : 'them'} first.` : ''}`,
     counts: `${model.contract}${model.provenance.size ? '' : ' · no provenance record'}`,
     sections: [
@@ -337,7 +339,9 @@ function serviceDoc(model) {
   const slices = model.slices.map((s) => `\`${s.name}\``).join(', ');
   return {
     title: model.name,
-    kicker: `Service contract${model.draft ? ', draft' : ''}`,
+    kicker: 'Service contract',
+    kindIcon: 'service',
+    status: model.draft ? { text: 'Draft', draft: true } : { text: 'Approved' },
     summary: `${plural(ops.length, 'operation')} over ${plural(model.entities.length, 'entity', 'entities')}${transitions ? `, with ${plural(transitions, 'state change')}` : ''}, serving ${plural(model.requirements.size, 'requirement')}${slices ? ` from ${slices}` : ''}.${choices.length ? ` ${plural(choices.length, 'choice was', 'choices were')} made here without a requirement saying so: tick ${choices.length === 1 ? 'it' : 'them'} first.` : ''}`,
     counts: `${model.schemaFile ?? 'no schema'}${model.provenance.size ? '' : ' · no provenance record'}`,
     sections,
@@ -377,7 +381,7 @@ function findingItem(model, f, holders) {
     what: 'a finding',
     title: f.id,
     code: true,
-    tags: [{ text: KIND_TEXT[f.kind] }, { text: f.severity, tone: f.severity === 'high' ? 'warn' : null }],
+    tags: [{ icon: 'finding', text: KIND_TEXT[f.kind] }, { text: f.severity, dot: f.severity }],
     body: f.text,
     fields: [
       f.breaks && { label: 'Breaks', value: holders.get(f.breaks) && holders.get(f.breaks) !== f.breaks ? `\`${f.breaks}\`, in ${ref(holders.get(f.breaks))}` : ref(f.breaks) },
@@ -445,8 +449,7 @@ export function contractDoc(model) {
   if (!model.findings) return doc;
   const holders = markBroken(doc, model);
   const section = findingsSection(model, holders);
-  const n = model.findings.findings.length;
+  // how many findings are still open is the header's live count; the findings section comes first
   doc.sections = [section, ...doc.sections];
-  doc.summary = `${n ? `${plural(n, 'finding')} from spec-reviewer to look at first. ` : ''}${doc.summary}`;
   return doc;
 }
