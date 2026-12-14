@@ -69,6 +69,13 @@ function choicesSection(choices, intro) {
   };
 }
 
+// The header's line about the choices still to tick: the page counts, live, those not rated Skip and not decided, and drops the line when none are left.
+const tickFirst = (choices) => (choices.length ? {
+  targets: choices.map((c) => c.target.note),
+  one: '{n} choice was made here without a requirement saying so: tick it first.',
+  many: '{n} choices were made here without a requirement saying so: tick them first.',
+} : undefined);
+
 const choiceTags = (p) => [{ text: p.origin === 'own' ? 'chosen here' : 'built on what you said', tone: 'warn' }];
 
 // ---- Libraries -----------------------------------------------------------
@@ -133,7 +140,8 @@ function libraryDoc(model) {
     kicker: 'Library contract',
     kindIcon: 'library',
     status: model.draft ? { text: 'Draft', draft: true } : { text: 'Approved' },
-    summary: `${plural(model.exports.length, 'export')}: ${cited.length} serve ${plural(reqs.size, 'requirement')}${slices ? ` from ${slices}` : ''}${partly ? ` (${partly} only partly)` : ''}, and ${plural(helpers.length, 'helper type')} support${helpers.length === 1 ? 's' : ''} them.${choices.length ? ` ${plural(choices.length, 'choice was', 'choices were')} made here without a requirement saying so: tick ${choices.length === 1 ? 'it' : 'them'} first.` : ''}`,
+    summary: `${plural(model.exports.length, 'export')}: ${cited.length} serve ${plural(reqs.size, 'requirement')}${slices ? ` from ${slices}` : ''}${partly ? ` (${partly} only partly)` : ''}, and ${plural(helpers.length, 'helper type')} support${helpers.length === 1 ? 's' : ''} them.`,
+    summaryLive: tickFirst(choices),
     counts: `${model.contract}${model.provenance.size ? '' : ' · no provenance record'}`,
     sections: [
       choicesSection(choices, 'The spec agent made these choices itself: values and behaviour a caller would notice that no requirement states.'),
@@ -342,7 +350,8 @@ function serviceDoc(model) {
     kicker: 'Service contract',
     kindIcon: 'service',
     status: model.draft ? { text: 'Draft', draft: true } : { text: 'Approved' },
-    summary: `${plural(ops.length, 'operation')} over ${plural(model.entities.length, 'entity', 'entities')}${transitions ? `, with ${plural(transitions, 'state change')}` : ''}, serving ${plural(model.requirements.size, 'requirement')}${slices ? ` from ${slices}` : ''}.${choices.length ? ` ${plural(choices.length, 'choice was', 'choices were')} made here without a requirement saying so: tick ${choices.length === 1 ? 'it' : 'them'} first.` : ''}`,
+    summary: `${plural(ops.length, 'operation')} over ${plural(model.entities.length, 'entity', 'entities')}${transitions ? `, with ${plural(transitions, 'state change')}` : ''}, serving ${plural(model.requirements.size, 'requirement')}${slices ? ` from ${slices}` : ''}.`,
+    summaryLive: tickFirst(choices),
     counts: `${model.schemaFile ?? 'no schema'}${model.provenance.size ? '' : ' · no provenance record'}`,
     sections,
     aliases: new Map(),

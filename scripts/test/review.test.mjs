@@ -129,3 +129,14 @@ test('a library page: the values of a union type or enum link to its export, in 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the header line about choices to tick is left to the page to count, over the choices as targets', () => {
+  const { model } = adapter.load(EXAMPLE);
+  const html = adapter.render(model, {});
+  const line = html.match(/<p[^>]*data-live-left[^>]*>/)[0];
+  const targets = line.match(/data-targets="([^"]*)"/)[1].split(' ');
+  assert.deepEqual(targets, ['note:scalars.room-code', 'note:schema.Query.bookings', 'note:schema.Mutation.confirmBooking']);
+  for (const t of targets) assert.ok(adapter.targets(model).notes.some((n) => `note:${n.note}` === t), `${t} is a choice with a verdict box`);
+  assert.match(line, /data-one="\{n\} choice was made here without a requirement saying so: tick it first\."/);
+  assert.doesNotMatch(html.replace(line, ''), /tick (it|them) first/); // not said in the summary, which can't know what is rated Skip or decided
+});
