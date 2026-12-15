@@ -159,7 +159,7 @@ for (const [kind, c] of Object.entries(CASES)) {
       for (const at of ['on', 'note']) assert.match(html, new RegExp(`data-target="${at}:${escaped}"[^>]*data-attention="low"`));
       // the finding links to the item it breaks
       const item = targets.items.find((i) => i.on === c.choice);
-      assert.match(html, new RegExp(`<dt>Breaks</dt><dd><a class="ref" href="#${item.dom}">`));
+      assert.match(html, new RegExp(`<dt>Affects</dt><dd><a class="ref" href="#${item.dom}">`));
     });
 
     test('outcome: on a finding, a choice, an item and a section', () => {
