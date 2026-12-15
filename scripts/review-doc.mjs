@@ -591,9 +591,10 @@ function findingItem(model, f, holders) {
       f.breaks && { label: 'Affects', value: holders.get(f.breaks) && holders.get(f.breaks) !== f.breaks ? `\`${f.breaks}\`, in ${refTo(holders.get(f.breaks))}` : refTo(f.breaks) },
       told?.origin === 'told' && told.quote && { label: 'You said', value: `${oneLine(told.quote)}${told.date ? ` (${told.date})` : ''}` },
       f.solution && { label: 'Solution', value: `\`${f.solution}\`` },
-      { label: 'Evidence', value: f.cites.map((c) => `\`${c.cite}\`${c.problem ? `: ${c.problem}` : ''}`) },
+      { label: 'Evidence', value: f.cites.map((c) => `\`${c.cite}\`${c.problem ? `: ${c.problem}` : ''}`), compare: f.cites.map((c) => c.cite).join('\n') },
       f.suggest && { label: 'Suggested fix', value: oneLine(f.suggest) },
     ].filter(Boolean),
+    codeCompare: '', // code isn't part of a past state of the contract, so it never counts as a change
     codeText: cited.map((c) => `${c.cite}\n${c.text}`).join('\n\n') || null,
     codeLabel: cited.length === 1 ? 'The cited lines' : 'The cited lines, by citation',
     codeOpen: true,

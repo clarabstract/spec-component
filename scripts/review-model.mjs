@@ -46,6 +46,19 @@ export function contractFiles(reader) {
   return out;
 }
 
+// What is kept of them to compare a later visit with, as { rel: text }: not
+// what the page never reads (the conventions, and a slice's README and whole
+// plan), and of package.json and SKILL.md only the part it does.
+const NOT_READ = /^spec\/conventions\/|(^|\/)(\.[^/]*|README\.md|plan-context\.yaml)$/;
+export function keptFiles(reader) {
+  return Object.fromEntries(contractFiles(reader).filter((rel) => !NOT_READ.test(rel)).map((rel) => {
+    const text = reader.read(rel);
+    if (rel === 'package.json') return [rel, JSON.stringify({ name: packageName(reader, '') })];
+    if (rel === 'SKILL.md') return [rel, /^\uFEFF?---\r?\n[\s\S]*?\r?\n---/.exec(text)?.[0] ?? ''];
+    return [rel, text];
+  }));
+}
+
 const markdownContracts = (reader) => findMarkdownContracts((base) => reader.exists(`spec/${base}`));
 
 // Every kind in SKILL.md's Kinds table, or null for a spec/ that holds none's contract.

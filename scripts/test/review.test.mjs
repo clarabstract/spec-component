@@ -7,6 +7,7 @@ import YAML from 'yaml';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { lifecycleDiagram } from '../lifecycle-diagram.mjs';
+import { filesReader, folderReader } from 'review-viewer/readers.mjs';
 import adapter from '../review-adapter.mjs';
 
 const EXAMPLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../references/example/room-booking-service');
@@ -141,4 +142,33 @@ test('the header line about choices to tick is left to the page to count, over t
   for (const t of targets) assert.ok(adapter.targets(model).notes.some((n) => `note:${n.note}` === t), `${t} is a choice with a verdict box`);
   assert.match(line, /data-one="\{n\} choice was made here without a requirement saying so: tick it first\."/);
   assert.doesNotMatch(html.replace(line, ''), /tick (it|them) first/); // not said in the summary, which can't know what is rated Skip or decided
+});
+
+test('a later visit compares with the files the page reads: a finding that cites code has not changed, nor has the page when an unread file does', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'kept-'));
+  try {
+    cpSync(EXAMPLE, dir, { recursive: true });
+    const write = (rel, text) => { mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); writeFileSync(path.join(dir, rel), text); };
+    write('src/hold.ts', 'export const hold = 1;\n');
+    write('package.json', '{ "name": "room-booking", "version": "1.0.0" }');
+    write('spec/conventions/style.md', 'Not on the page.\n');
+    write('spec/plan/room-booking/README.md', 'Not on the page.\n');
+    const finding = (line) => write('review/findings.yaml', YAML.stringify({ mode: 'code', findings: [{ id: 'one', kind: 'code', severity: 'high', text: 'Wrong.', cite: [`src/hold.ts:${line}`] }] }));
+    finding(1);
+    const kept = adapter.files.kept(folderReader(dir));
+    assert.deepEqual(Object.keys(kept).filter((rel) => /conventions|README|^src/.test(rel)), []);
+    assert.ok(kept['review/findings.yaml'] && kept['spec/schema.graphql']);
+    assert.equal(kept['package.json'], '{"name":"room-booking"}');
+    const compare = () => adapter.compare(dir, 'last-visit', Object.assign(folderReader(dir), { lastVisit: { reader: filesReader(new Map(Object.entries(kept))) } }));
+    write('src/hold.ts', 'export const hold = 2;\n');
+    write('package.json', '{ "name": "room-booking", "version": "1.0.1" }');
+    assert.deepEqual(adapter.files.kept(folderReader(dir)), kept);
+    let cmp = await compare();
+    assert.deepEqual([cmp.items, cmp.gone, cmp.sections, cmp.notice], [[], [], [], undefined]);
+    finding(2);
+    cmp = await compare();
+    assert.deepEqual(cmp.items.map((i) => [i.id, i.fields.map((f) => f.label)]), [['finding:one', ['Evidence']]], 'another citation is a change');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

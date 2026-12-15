@@ -14,7 +14,7 @@ import { loadRater } from 'review-viewer/attention.mjs';
 import { docAdapter } from 'review-viewer/review-doc.mjs';
 import { folderReader } from 'review-viewer/readers.mjs';
 import { contractDoc } from './review-doc.mjs';
-import { SpecLoadError, contractFiles, loadContract } from './review-model.mjs';
+import { SpecLoadError, contractFiles, keptFiles, loadContract } from './review-model.mjs';
 import { classifyChanges } from './breaking-changes.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,6 +41,7 @@ export default docAdapter({
     watch: ['spec/**', 'review/provenance.yaml', 'review/findings.yaml', 'review/attention.json', 'spec-locations.yaml', 'package.json', 'SKILL.md'],
     state: (rel) => STATE.test(rel),
     snapshot: (reader) => contractFiles(reader),
+    kept: (reader) => keptFiles(reader),
     // drafts are what is under review, not a state to compare against
     drafts: () => [],
   },
