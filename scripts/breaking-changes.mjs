@@ -260,8 +260,11 @@ const SECTION_RULES = {
   Promises: { removed: ['major', 'the promise was dropped'], added: ['minor', 'a new promise'], changed: 'the promise changed: promising less is major' },
 };
 const NONE = /^(none|no default|n\/a|-|\u2013|\u2014)?\.?$/i;
-const isRequired = (item) => /^yes\b/i.test(item.cells?.Required ?? '');
-const cell = (item, name) => oneLine(item.cells?.[name]);
+// text as a caller reads it: code and bold marks are only how it is written
+const plain = (s) => oneLine(String(s ?? '').replace(/`|\*\*/g, ''));
+const cell = (item, name) => plain(item.cells?.[name]);
+// yes, no, or null when the contract doesn't say one or the other
+const isRequired = (item) => (/^yes\b/i.test(cell(item, 'Required')) ? true : /^no\b/i.test(cell(item, 'Required')) ? false : null);
 
 function markdownChanges(before, after) {
   const out = [];
@@ -272,7 +275,7 @@ function markdownChanges(before, after) {
   for (const [ref, i] of now) {
     const rules = SECTION_RULES[i.section];
     const old = was.get(ref);
-    if (!old) push(ref, isRequired(i) && rules.required ? rules.required : rules.added);
+    if (!old) push(ref, !rules.required || isRequired(i) === false ? rules.added : isRequired(i) ? rules.required : ['check', 'new, and the contract does not say plainly whether callers must give it: major if they must']);
     else out.push(...itemChanges(ref, old, i, rules));
   }
 
@@ -284,8 +287,8 @@ function markdownChanges(before, after) {
   } else if (oneLine(before.title) !== oneLine(after.title)) push('about', ['major', `the command was ${before.title} and is ${after.title}`]);
 
   // text that is in no item but still says how it behaves
-  if (oneLine(before.intro) !== oneLine(after.intro)) push('about', ['check', 'what it is for was reworded']);
-  const notes = (m) => new Map(m.sections.map((s) => [s.key, oneLine(s.notes.filter((l) => !NONE.test(l.trim())).join(' '))]));
+  if (plain(before.intro) !== plain(after.intro)) push('about', ['check', 'what it is for was reworded']);
+  const notes = (m) => new Map(m.sections.map((s) => [s.key, plain([...s.notes, ...s.notesAfter].filter((l) => !NONE.test(l.trim())).join(' '))]));
   const oldNotes = notes(before);
   const newNotes = notes(after);
   for (const key of new Set([...oldNotes.keys(), ...newNotes.keys()])) {
@@ -298,14 +301,14 @@ function markdownChanges(before, after) {
 function itemChanges(ref, a, b, rules) {
   const out = [];
   const add = (verdict, why) => out.push({ ref, verdict, why });
-  const becameOptional = isRequired(a) && !isRequired(b);
-  if (!isRequired(a) && isRequired(b)) add('major', 'it is now required');
+  const becameOptional = isRequired(a) === true && isRequired(b) === false;
+  if (isRequired(a) === false && isRequired(b)) add('major', 'it is now required');
   else if (becameOptional) add('minor', 'it is now optional');
-  else if (cell(a, 'Required') !== cell(b, 'Required')) add('check', `when it is required changed: it was "${cell(a, 'Required')}" and is "${cell(b, 'Required')}"`);
+  else if (cell(a, 'Required').toLowerCase() !== cell(b, 'Required').toLowerCase()) add('check', `when it is required changed: it was "${cell(a, 'Required')}" and is "${cell(b, 'Required')}"`);
   const [da, db] = [cell(a, 'Default'), cell(b, 'Default')];
   // a default it gets on becoming optional is new, not changed
   if (da !== db && !(NONE.test(da) && NONE.test(db)) && !(becameOptional && NONE.test(da))) add('major', `its default was ${NONE.test(da) ? 'none' : da} and is ${NONE.test(db) ? 'none' : db}`);
-  const rest = (i) => oneLine([i.text, ...Object.entries(i.cells ?? {}).slice(1).filter(([name]) => !['Required', 'Default', 'Serves'].includes(name)).map(([name, value]) => `${name}: ${value}`)].join(' '));
+  const rest = (i) => plain([i.text, i.code ?? '', ...Object.entries(i.cells ?? {}).slice(1).filter(([name]) => !['Required', 'Default', 'Serves'].includes(name)).map(([name, value]) => `${name}: ${value}`)].join(' '));
   if (rest(a) !== rest(b)) add('check', rules.changed ?? 'its meaning changed: accepting less, or doing something else with it, is major');
   return out;
 }

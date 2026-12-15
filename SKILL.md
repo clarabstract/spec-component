@@ -120,7 +120,7 @@ Two files in `review/` are records: `review/provenance.yaml` and `review/attenti
 - each time you apply the person's answers, and whenever you see the page has written a decision to the provenance record. The page only writes the file. You commit it;
 - whenever you change either record outside a review.
 
-**On approval,** commit the contract with its records in one commit: everything under `spec/`, `spec-locations.yaml`, and the two records, with a message saying what was approved. Commit only those paths, and leave anything else that's changed in the package alone. The provenance record belongs with the contract it describes, so the two go in together.
+**On approval,** commit the contract with its records in one commit: everything under `spec/`, `spec-locations.yaml`, the two records, and for a skill its `SKILL.md`, whose name and description are part of the contract, with a message saying what was approved. Commit only those paths, and leave anything else that's changed in the package alone. The provenance record belongs with the contract it describes, so the two go in together.
 
 **In a public repository,** the next push publishes what you commit, and that can't be undone. The contract, the slices and the two records are meant to be publishable, so being public is no reason to leave them out, but three things change:
 

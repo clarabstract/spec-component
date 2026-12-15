@@ -93,8 +93,15 @@ if (kind === 'skill') {
   if (!skillFile) {
     error('Skill', 'SKILL.md is missing; its frontmatter holds the name and description', 'SKILL.md', 1);
   } else {
-    const data = readSkillFrontmatter(fs.readFileSync(skillFile, 'utf8'));
-    if (!data) error('Skill', 'SKILL.md has no frontmatter', 'SKILL.md', 1);
+    let data = null;
+    let broken = null;
+    try {
+      data = readSkillFrontmatter(fs.readFileSync(skillFile, 'utf8'));
+    } catch (e) {
+      broken = String(e.message).split('\n')[0];
+    }
+    if (broken) error('Skill', `SKILL.md's frontmatter isn't valid YAML: ${broken}`, 'SKILL.md', 1);
+    else if (!data) error('Skill', 'SKILL.md has no frontmatter', 'SKILL.md', 1);
     else {
       if (title && data.name !== title.text) {
         error('Skill', `SKILL.md's name is ${data.name}, but the contract's title is ${title.text}`, 'SKILL.md', 2);

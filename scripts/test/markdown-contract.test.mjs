@@ -9,7 +9,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { folderReader } from 'review-viewer/readers.mjs';
 import { classifyChanges } from '../breaking-changes.mjs';
-import { parseMarkdownContract } from '../markdown-contract.mjs';
+import { parseMarkdownContract, readSkillFrontmatter } from '../markdown-contract.mjs';
 import adapter from '../review-adapter.mjs';
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
@@ -46,6 +46,72 @@ test('reading: items by section and name, escaped pipes kept, CRLF files the sam
 test('reading: an item listed twice is a problem, since its key no longer names one thing', () => {
   const { problems } = parseMarkdownContract('# x\n\n## Writes\n\n- `stdout`: a\n- `stdout`: b\n', 'script');
   assert.ok(problems.some((p) => p.check === 'Items' && /writes\.stdout is listed twice/.test(p.message) && p.line === 6));
+});
+
+const FORMAT = `- \`stdout\`: one JSON object:
+
+  \`\`\`json
+  { "room": "2.14",
+    "status": "held" }
+  \`\`\`
+
+  Its keys:
+
+  - room: the code
+  - status: held or confirmed
+- \`nothing else\`: no file`;
+const withFormat = (t) => t.replace(/- `stdout`:[\s\S]*?(?=\n## Exit)/, `${FORMAT}\n\nOutput is UTF-8 {always}.\n`);
+
+test('reading: a list item keeps its fenced format, its inner list and the paragraphs under it', () => {
+  const { items, problems, sections } = parseMarkdownContract(`# x\n\n## Writes\n\n${FORMAT}\n\nOutput is UTF-8.\n`, 'script');
+  assert.deepEqual(problems.filter((p) => p.check === 'Items'), []);
+  assert.deepEqual(items.map((i) => i.name), ['writes.stdout', 'writes.nothing else']);
+  assert.equal(items[0].code, '{ "room": "2.14",\n  "status": "held" }');
+  assert.match(items[0].text, /Its keys:\n\n\u2022 room: the code\n\n\u2022 status: held or confirmed$/);
+  assert.equal(sections.find((x) => x.key === 'writes').notesAfter.join('').trim(), 'Output is UTF-8.');
+});
+
+test('reading: what looks like an item inside a fenced block is not one', () => {
+  const { items } = parseMarkdownContract('# x\n\n## Writes\n\n```\n- `fake`: no\n| `fake` | no |\n## Reads\n```\n\n- `stdout`: a\n', 'script');
+  assert.deepEqual(items.map((i) => i.name), ['writes.stdout']);
+});
+
+const TABLE = (rows) => `# x\n\n## Arguments and options\n\n${rows.join('\n')}\n`;
+const itemsOf = (rows) => {
+  const { items, problems } = parseMarkdownContract(TABLE(rows), 'script');
+  return { items, said: problems.filter((p) => !/no "## /.test(p.message)).map((p) => p.message).join('\n') };
+};
+const HEAD = ['| Name | Required | Default | Meaning |', '| --- | --- | --- | --- |'];
+test('reading: a table that can not be read says so, and loses no row silently', () => {
+  assert.match(itemsOf(['| `--a` | no | 1 | A |', '| `--b` | no | 2 | B |']).said, /under no heading row/);
+  assert.match(itemsOf(['| Name | Meaning |', '| --- | --- |', '| `--a` | A |']).said, /has no Required column[\s\S]*has no Default column/);
+  assert.match(itemsOf([...HEAD, '| `--a` | no | 1 | a|b |']).said, /5 cells and its table 4 columns/);
+  assert.match(itemsOf([...HEAD, '|  | no | 1 | A |']).said, /this one is empty/);
+});
+test('reading: column names count however they are cased', () => {
+  const { items } = itemsOf(['| name | REQUIRED | default | meaning |', HEAD[1], '| `--a` | yes | None | A |']);
+  assert.equal(items[0].cells.Required, 'yes');
+  assert.equal(items[0].cells.Meaning, 'A');
+});
+
+test('reading: a section written twice is a problem, and each keeps its own address', () => {
+  const { sections, problems } = parseMarkdownContract('# x\n\n## Writes\n\n- `a`: a\n\n## Writes\n\n- `b`: b\n', 'script');
+  assert.ok(problems.some((p) => /two "## Writes" sections/.test(p.message)));
+  assert.deepEqual(sections.map((x) => x.key), ['writes', 'writes-2']);
+});
+
+test('reading: SKILL.md frontmatter that is broken throws; a value that is not text counts as missing', () => {
+  assert.throws(() => readSkillFrontmatter('---\nname: [x\n---\n'));
+  assert.deepEqual(readSkillFrontmatter('---\nname: x\ndescription: 0\n---\n'), { name: 'x', description: null });
+  assert.equal(readSkillFrontmatter('no frontmatter'), null);
+});
+
+test('a script page shows a fenced format as written, the text below the items, and {braces} as text', () => {
+  const { model } = adapter.load(edited('script', withFormat));
+  const html = adapter.render(model, {});
+  const page = text(html).replace(/&quot;/g, '"').replace(/\uFEFF/g, '');
+  for (const said of ['"status": "held" }', 'status: held or confirmed', 'Output is UTF-8 {always}.']) assert.ok(page.includes(said), `says ${said}`);
+  assert.ok(page.lastIndexOf('Output is UTF-8') > page.lastIndexOf('no file'), 'text under the items stays under them');
 });
 
 test('a script page: everything the contract says is on it', () => {
@@ -89,6 +155,8 @@ const CHANGES = [
   ['script', "a section's own text changed", (t) => t.replace('counts as not set', 'is an error'), 'environment', 'check'],
   ['script', 'the usage line changed', (t) => t.replace('[--format <name>]\n', '--format <name>\n'), 'usage', 'check'],
   ['script', 'the command renamed', (t) => t.replace('# export-day-plan', '# print-day-plan'), 'about', 'major'],
+  ['script', 'a variable whose Required is unclear', (t) => t.replace(/^(\| `BOOKING_TOKEN`.*\n)/m, '$1| `REGION` | with a token | Where | x |\n'), 'environment.REGION', 'check'],
+  ['script', 'text added below the items', (t) => t.replace('\n## Exit', '\nOutput is UTF-8.\n\n## Exit'), 'writes', 'check'],
   ['skill', 'a promise dropped', (t) => t.replace(/- `asks-first`[^\0]*$/, 'None\n'), 'promises.asks-first', 'major'],
   ['skill', 'an output with a new format version', (t) => t.replace('v1.0', 'v2.0'), 'outputs.held-rooms', 'check'],
   ['skill', 'a new promise', (t) => `${t}- \`is-quick\`: answers at once\n`, 'promises.is-quick', 'minor'],
@@ -105,4 +173,22 @@ for (const [kind, what, fn, ref, verdict, file] of CHANGES) {
 test('breaking changes: markers, line wrapping and an unchanged contract are none', () => {
   const serves = edited('script', (t) => t.replace('@spec(partly: "room-booking:requirements.access.two-roles")', '@spec(room-booking:requirements.access.two-roles)').replace('start, end and status.', 'start,\n  end and status.'));
   assert.equal(classifyChanges(folderReader(path.join(FIXTURES, 'script')), folderReader(serves)).effect, 'none');
+});
+
+test('breaking changes: a fenced format that changes inside an item is seen', () => {
+  const was = edited('script', withFormat);
+  const now = edited('script', (t) => withFormat(t).replace('"status": "held"', '"state": "held"'));
+  assert.deepEqual(classifyChanges(folderReader(was), folderReader(now)).changes.map((c) => [c.ref, c.verdict]), [['writes.stdout', 'check']]);
+});
+
+test('breaking changes: code marks, bold and letter case in Required are only formatting', () => {
+  const now = edited('script', (t) => t.replace('| `<room>` | yes |', '| `<room>` | **Yes** |').replace('The bookings were', '**The bookings** were').replace('| no | `text` |', '| no | text |'));
+  assert.equal(classifyChanges(folderReader(path.join(FIXTURES, 'script')), folderReader(now)).effect, 'none');
+});
+
+test('a draft beside the final contract is what the page shows', () => {
+  const dir = edited('script', (t) => `${t}\n`);
+  writeFileSync(path.join(dir, 'spec/cli.draft.md'), readFileSync(path.join(dir, FILE.script), 'utf8').replace('one line per booking', 'one row per booking'));
+  const page = text(adapter.render(adapter.load(dir).model, {}));
+  assert.ok(page.includes('one row per booking') && !page.includes('one line per booking'));
 });

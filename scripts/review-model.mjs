@@ -283,6 +283,7 @@ function loadMarkdown(reader, kind, lines) {
     try {
       invocation = reader.exists('SKILL.md') ? readSkillFrontmatter(reader.read('SKILL.md')) : null;
       if (!invocation) lines.push("SKILL.md has no frontmatter to read: its name and description are part of the contract");
+      else for (const key of ['name', 'description']) if (!invocation[key]) lines.push(`SKILL.md has no ${key} in its frontmatter, or it is not text`);
     } catch (e) {
       lines.push(`SKILL.md: its frontmatter is not valid YAML (${String(e.message).split('\n')[0]})`);
     }

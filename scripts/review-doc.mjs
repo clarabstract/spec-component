@@ -17,6 +17,11 @@ const ref = (id) => `{${id}}`;
 // `stdout` alone doesn't say which section it is in, and a key can hold a
 // space, which {} can't
 const keyRef = (key) => `\`${key}\``;
+
+// Contract text as prose. The page reads {word} as a reference, so one the
+// contract wrote itself, outside code, gets an invisible zero-width space
+// (U+FEFF, which a reference can't hold) to keep its braces.
+const asProse = (text) => text.split(/(`[^`]*`)/).map((part, i) => (i % 2 ? part : part.replace(/\{(?=[^{}\s]+\})/g, '{\uFEFF'))).join('');
 const local = (s, section) => (String(s).startsWith(`${section}.`) ? String(s).slice(section.length + 1) : String(s));
 
 function originTag(model, key) {
@@ -402,11 +407,11 @@ function splitLinks(text) {
     return words;
   });
   for (const [href] of plain.matchAll(/https?:\/\/[^\s`)>]+[^\s`)>.,;:]/g)) links.push({ href });
-  return { text: plain, links };
+  return { text: asProse(plain), links };
 }
 
 // The same where there is no field for the links: each address after its words.
-const withAddresses = (text) => text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1 ($2)');
+const withAddresses = (text) => asProse(text).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1 ($2)');
 
 // A section's lines that are no item's, as blocks: paragraphs (one per list
 // line), and code (fenced or indented four spaces). Prose and code only, the
@@ -466,7 +471,7 @@ function markdownDoc(model) {
       body: text,
       tags: required ? [{ text: /^yes$/i.test(required) ? 'required' : /^no$/i.test(required) ? 'optional' : `required: ${required}` }] : [],
       fields: [
-        ...others.map(([label, value]) => ({ label, value })),
+        ...others.map(([label, value]) => ({ label, value: asProse(value) })),
         links.length && { label: links.length === 1 ? 'Link' : 'Links', value: links.length === 1 ? links[0] : links },
         i.markers.length && { label: 'Serves', value: i.markers.map((m) => `${ref(m.reference)}${m.partly ? ', partly' : ''}`) },
       ].filter(Boolean),
@@ -486,6 +491,9 @@ function markdownDoc(model) {
       where: `${file}:${i.line}`,
       body,
       fields,
+      codeText: i.code,
+      codeLabel: 'As written',
+      codeOpen: true,
       target: { on: i.name },
       // its bare name in prose links here, when only one item has it and it reads as a name
       refs: byPlain.get(i.plain) === 1 && /[A-Za-z]{3}/.test(i.plain) ? [i.plain] : [],
@@ -508,23 +516,25 @@ function markdownDoc(model) {
         where: item ? `${file}:${item.line}` : null,
         body: item ? `${keyRef(key)}${body ? `: ${body}` : ''}` : `${keyRef(key)}, which is not on this page.`,
         fields: [...fields, p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean),
+        codeText: item?.code ?? null,
+        codeLabel: 'As written',
+        codeOpen: true,
         target: { note: key, of: key },
       };
     });
 
   const sections = model.sections.map((s) => {
-    const items = model.items.filter((i) => i.section === s.heading).map((i) => cards.get(i));
-    const notes = noteBlocks(s.notes);
+    const items = model.items.filter((i) => i.line > s.line && i.line <= s.end).map((i) => cards.get(i));
     return {
       key: s.known ? s.key : `other-${s.key}`,
       title: s.heading,
       ...(items.length ? { count: items.length } : {}),
-      blocks: [...notes, ...(items.length ? [{ block: 'items', items }] : [])],
+      blocks: [...noteBlocks(s.notes), ...(items.length ? [{ block: 'items', items }] : []), ...noteBlocks(s.notesAfter)],
     };
   });
 
   const counts = model.sections.flatMap((s) => {
-    const n = model.items.filter((i) => i.section === s.heading).length;
+    const n = model.items.filter((i) => i.line > s.line && i.line <= s.end).length;
     const words = ITEM_WORDS[s.heading];
     return n ? [plural(n, words[2], words[3])] : [];
   });
@@ -548,7 +558,7 @@ function markdownDoc(model) {
         key: 'invocation',
         title: 'When it is used',
         text: 'From `SKILL.md`: its name, and the description that decides when it is used.',
-        blocks: [{ block: 'prose', text: `Name: ${invocation.name ? `\`${invocation.name}\`` : 'missing'}` }, { block: 'prose', text: `Description: ${invocation.description ?? 'missing'}` }],
+        blocks: [{ block: 'prose', text: `Name: ${invocation.name ? `\`${invocation.name}\`` : 'missing'}` }, { block: 'prose', text: `Description: ${asProse(invocation.description ?? 'missing')}` }],
       },
       ...sections,
       requirementsSection(model, servedBy, keyRef),
@@ -566,7 +576,7 @@ const KIND_TEXT = { code: 'code', spec: 'contract', plan: 'plan' };
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
 
 function findingItem(model, f, holders) {
-  const refTo = model.items?.some((i) => i.name === holders.get(f.breaks)) ? keyRef : ref;
+  const refTo = model.items?.some((i) => i.name === holders.get(f.breaks)) || /\s/.test(f.breaks ?? '') ? keyRef : ref;
   const told = f.breaks ? model.provenance.get(f.breaks) : null;
   const cited = f.cites.filter((c) => c.text != null);
   return {

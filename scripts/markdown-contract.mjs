@@ -47,6 +47,58 @@ const slug = (heading) => heading.toLowerCase().replace(/[^a-z0-9]+/g, '-').repl
 const cellsOf = (line) =>
   line.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, '|'));
 
+const isSeparator = (line) => /^\s*\|[\s:|-]*-[\s:|-]*\|\s*$/.test(line);
+const isFence = (line) => /^\s*(```|~~~)/.test(line);
+
+/** The line after the fenced block that opens at `from`. */
+function fenceEnd(lines, from, end) {
+  for (let at = from + 1; at < end; at += 1) if (isFence(lines[at])) return at + 1;
+  return end;
+}
+
+// The columns a table needs for the checks to mean anything, by kind and section.
+const COLUMNS = {
+  script: { 'Arguments and options': ['Required', 'Default'], Environment: ['Required'] },
+  skill: { Arguments: ['Required'] },
+};
+const KNOWN_COLUMNS = ['Name', 'Variable', 'Code', 'Required', 'Default', 'Meaning', 'Serves'];
+/** A column's heading, however its letters are cased. */
+const columnName = (text) => KNOWN_COLUMNS.find((name) => name.toLowerCase() === text.replace(/[`*]/g, '').toLowerCase()) ?? text;
+
+/**
+ * A list item from the line that names it: the lines indented under it,
+ * blank ones between them included. Its text has a paragraph per paragraph
+ * and per line of a list inside it; its fenced code is kept apart, as written.
+ */
+function readListItem(lines, from, end, skip) {
+  const paragraphs = [[lines[from].slice(skip)]];
+  const code = [];
+  let last = from + 1;
+  for (let at = from + 1; at < end; at += 1) {
+    const line = lines[at];
+    if (line.trim() === '') {
+      paragraphs.push([]);
+      continue;
+    }
+    if (!/^\s{2,}\S/.test(line)) break;
+    if (isFence(line)) {
+      const close = fenceEnd(lines, at, end);
+      const indent = /^\s*/.exec(line)[0].length;
+      code.push(lines.slice(at + 1, isFence(lines[close - 1]) && close - 1 > at ? close - 1 : close).map((l) => l.slice(Math.min(indent, /^\s*/.exec(l)[0].length))).join('\n'));
+      at = close - 1;
+      last = close;
+      paragraphs.push([]);
+      continue;
+    }
+    const sub = /^\s+([-*]|\d+\.) +(.*)$/.exec(line);
+    if (sub) paragraphs.push([`\u2022 ${sub[2]}`]);
+    else paragraphs.at(-1).push(line);
+    last = at + 1;
+  }
+  const text = paragraphs.map((p) => withoutMarkers(p.join('\n')).replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n\n');
+  return { last, text, code: code.length ? code.join('\n\n') : null };
+}
+
 /** Contract text without its @spec markers. */
 export const withoutMarkers = (text) => text.replace(/[ \t]*@spec\([^()]*\)/g, '');
 
@@ -57,11 +109,11 @@ export const withoutMarkers = (text) => text.replace(/[ \t]*@spec\([^()]*\)/g, '
  *   intro     the text between the title and the first section
  *   sections  [{ heading, key, known, line, start, end, notes }], `known`
  *             when the kind has such a section, `notes` its lines that
- *             belong to no item and no table
- *   items     [{ name, plain, section, line, end, markers, cells, text }],
+ *             belong to no item, `notesAfter` those below its first item
+ *   items     [{ name, plain, section, line, end, markers, cells, text, code }],
  *             `name` the provenance key, `cells` a table row's values by
  *             column heading (null for a list line), `text` a list line's
- *             text after its name, without markers
+ *             text after its name, without markers, `code` the fenced code in it
  *   problems  [{ check, message, line }], what doesn't fit the layout
  */
 export function parseMarkdownContract(source, kind) {
@@ -87,7 +139,7 @@ export function parseMarkdownContract(source, kind) {
     if (h2) {
       sections.push({
         heading: h2[1], key: slug(h2[1]), known: spec.sections.includes(h2[1]),
-        line: index + 1, start: index + 1, end: lines.length, notes: [],
+        line: index + 1, start: index + 1, end: lines.length, notes: [], notesAfter: [],
       });
     }
   });
@@ -95,6 +147,20 @@ export function parseMarkdownContract(source, kind) {
     if (index + 1 < sections.length) section.end = sections[index + 1].line - 1;
   });
   const intro = title ? lines.slice(title.line, sections.length ? sections[0].line - 1 : lines.length).join('\n').trim() : '';
+
+  // A section's key is its address on the review page.
+  const keys = new Set();
+  for (const section of sections) {
+    if (!keys.has(section.key)) {
+      keys.add(section.key);
+      continue;
+    }
+    problem('Sections', `there are two "## ${section.heading}" sections`, section.line);
+    let n = 2;
+    while (keys.has(`${section.key}-${n}`)) n += 1;
+    section.key = `${section.key}-${n}`;
+    keys.add(section.key);
+  }
 
   if (!title) problem('Sections', 'the contract has no `# <name>` title', 1);
 
@@ -129,52 +195,67 @@ export function parseMarkdownContract(source, kind) {
       continue;
     }
     let content = 0;
-    let header = true;
-    let columns = [];
+    let columns = null; // the headings of the table being read, null outside one
+    const note = (line) => (items.some((item) => item.section === section.heading) ? section.notesAfter : section.notes).push(line);
     for (let index = section.start; index < section.end; index += 1) {
       const line = lines[index];
+      const isRow = /^\s*\|/.test(line);
+      if (!isRow) columns = null; // anything else, a blank line too, ends a table
       if (line.trim() === '') {
-        section.notes.push('');
+        note('');
         continue;
       }
       content += 1;
-      if (/^\s*\|/.test(line)) {
-        // The header row and the separator row aren't items.
-        if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) {
-          header = false;
+      if (isFence(line)) {
+        const last = fenceEnd(lines, index, section.end);
+        for (; index < last; index += 1) note(lines[index]);
+        index -= 1;
+        continue;
+      }
+      if (isRow) {
+        if (!columns) {
+          // A table is a heading row with a separator row under it.
+          if (index + 1 < section.end && isSeparator(lines[index + 1]) && !isSeparator(line)) {
+            columns = cellsOf(line).map(columnName);
+            for (const needed of COLUMNS[kind][section.heading] ?? []) {
+              if (!columns.includes(needed)) problem('Sections', `the "${section.heading}" table has no ${needed} column`, index + 1);
+            }
+            index += 1;
+            continue;
+          }
+          problem('Items', 'a table row under no heading row and | --- | row, so it names no item', index + 1);
+          note(line);
           continue;
         }
         const cells = cellsOf(line);
-        if (header) {
-          columns = cells;
-          continue;
-        }
         const plain = cells[0].replace(/`/g, '');
+        claimedLines.add(index);
+        if (!plain) problem('Items', 'a table row opens with its name, and this one is empty', index + 1);
+        if (cells.length > columns.length) problem('Items', `this row has ${cells.length} cells and its table ${columns.length} columns; a | inside a cell is written \\|`, index + 1);
         items.push({
           name: `${section.key}.${plain}`, plain, section: section.heading, line: index + 1, end: index + 1,
           markers: markersIn(index, index + 1),
-          cells: Object.fromEntries(columns.map((column, at) => [column, withoutMarkers(cells[at] ?? '').trim()])),
+          cells: Object.fromEntries(Array.from({ length: Math.max(columns.length, cells.length) }, (_, at) => [columns[at] ?? `Cell ${at + 1}`, withoutMarkers(cells[at] ?? '').trim()])),
           text: '',
+          code: null,
         });
-        claimedLines.add(index);
         continue;
       }
-      header = true;
       const listed = /^[-*] +`([^`]+)`\s*:/.exec(line);
       if (listed) {
-        let last = index + 1;
-        while (last < section.end && /^\s{2,}\S/.test(lines[last])) last += 1;
+        const { last, text: said, code } = readListItem(lines, index, section.end, listed[0].length);
         items.push({
           name: `${section.key}.${listed[1]}`, plain: listed[1], section: section.heading, line: index + 1, end: last,
           markers: markersIn(index, last),
           cells: null,
-          text: withoutMarkers([line.slice(listed[0].length), ...lines.slice(index + 1, last)].join('\n')).replace(/\s+/g, ' ').trim(),
+          text: said,
+          code,
         });
         for (let at = index; at < last; at += 1) claimedLines.add(at);
         index = last - 1;
         continue;
       }
-      section.notes.push(line);
+      note(line);
       if (/^None\.?$/.test(line.trim())) continue;
       if (/^[-*] /.test(line)) {
         problem('Items', 'a list line opens with its name in backticks and a colon: - `name`: ...', index + 1);
@@ -193,10 +274,16 @@ export function parseMarkdownContract(source, kind) {
   return { text, lines, title, intro, sections, items, problems, claimedLines, markersIn };
 }
 
-/** SKILL.md's frontmatter as { name, description }, or null without any. */
+/**
+ * SKILL.md's frontmatter as { name, description }, or null without any. A
+ * value that isn't text is null. Throws when it isn't valid YAML.
+ */
 export function readSkillFrontmatter(source) {
   const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(withoutByteOrderMark(source));
   if (!front) return null;
-  const data = parseDocument(front[1]).toJSON() ?? {};
-  return { name: data.name ?? null, description: data.description == null ? null : String(data.description).trim() };
+  const doc = parseDocument(front[1]);
+  if (doc.errors.length) throw doc.errors[0];
+  const data = doc.toJSON() ?? {};
+  const textOf = (value) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  return { name: textOf(data.name), description: textOf(data.description) };
 }
