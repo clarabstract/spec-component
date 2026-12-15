@@ -7,6 +7,7 @@ import YAML from 'yaml';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { lifecycleDiagram } from '../lifecycle-diagram.mjs';
+import { documentIn } from 'review-viewer/document-data.mjs';
 import { filesReader, folderReader } from 'review-viewer/readers.mjs';
 import adapter from '../review-adapter.mjs';
 
@@ -134,14 +135,13 @@ test('a library page: the values of a union type or enum link to its export, in 
 test('the header line about choices to tick is left to the page to count, over the choices as targets', () => {
   const { model } = adapter.load(EXAMPLE);
   const html = adapter.render(model, {});
-  const line = html.match(/<p[^>]*data-live-left[^>]*>/)[0];
-  // a list separated by spaces, or JSON from the review-viewer that takes keys with spaces
-  const listed = line.match(/data-targets="([^"]*)"/)[1].replace(/&quot;/g, '"');
-  const targets = listed.startsWith('[') ? JSON.parse(listed) : listed.split(' ');
-  assert.deepEqual(targets, ['note:scalars.room-code', 'note:schema.Query.bookings', 'note:schema.Mutation.confirmBooking']);
-  for (const t of targets) assert.ok(adapter.targets(model).notes.some((n) => `note:${n.note}` === t), `${t} is a choice with a verdict box`);
-  assert.match(line, /data-one="\{n\} choice was made here without a requirement saying so: tick it first\."/);
-  assert.doesNotMatch(html.replace(line, ''), /tick (it|them) first/); // not said in the summary, which can't know what is rated Skip or decided
+  // the page says the line itself, once it knows what is decided; its words and what they count are in the page's data
+  assert.match(html, /<p[^>]*data-live-left[^>]*><\/p>/);
+  const { summaryLive } = documentIn(html);
+  assert.deepEqual(summaryLive.targets, ['note:scalars.room-code', 'note:schema.Query.bookings', 'note:schema.Mutation.confirmBooking']);
+  for (const t of summaryLive.targets) assert.ok(adapter.targets(model).notes.some((n) => `note:${n.note}` === t), `${t} is a choice with a verdict box`);
+  assert.equal(summaryLive.one, '{n} choice was made here without a requirement saying so: tick it first.');
+  assert.doesNotMatch(html.replace(/<script[\s\S]*?<\/script>/g, ''), /tick (it|them) first/); // not said in the summary, which can't know what is rated Skip or decided
 });
 
 test('a later visit compares with the files the page reads: a finding that cites code has not changed, nor has the page when an unread file does', async () => {

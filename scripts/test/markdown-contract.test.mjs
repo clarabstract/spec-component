@@ -26,7 +26,8 @@ function edited(kind, fn, file = FILE[kind]) {
   writeFileSync(path.join(dir, file), text);
   return dir;
 }
-const text = (html) => html.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x27;/g, "'").replace(/&amp;/g, '&');
+// what the page says: not the data it carries
+const text = (html) => html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x27;/g, "'").replace(/&amp;/g, '&');
 
 test('reading: items by section and name, escaped pipes kept, CRLF files the same', () => {
   const source = readFileSync(path.join(FIXTURES, FILE.script.replace('spec', 'script/spec')), 'utf8').replace(/\r\n/g, '\n');
