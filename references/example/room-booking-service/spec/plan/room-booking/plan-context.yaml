@@ -1,0 +1,23 @@
+# The parts of the room-booking plan that aren't about room-booking-service alone.
+# For speccing and review on this machine; git ignores this file.
+
+problem: >
+  Staff at a small office book meeting rooms on a whiteboard by the
+  door. Rooms get double-booked, nobody knows which are free, and the
+  list of rooms is out of date. Success means staff hold and confirm
+  a room from chat without clashes, and facilities keep the room list
+  current.
+budget: Half a day of review
+stakes: >
+  A double booking costs a meeting its room; nothing is lost that
+  can't be booked again
+
+constraints:
+  two-credentials:
+    statement: >
+      Staff and facilities reach the service with different
+      credentials
+
+no-gos:
+  recurring-bookings:
+    statement: Booking a room on a repeating schedule

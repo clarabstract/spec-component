@@ -28,139 +28,22 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseDocument } from 'yaml';
-import { findSpecMarkers, withoutByteOrderMark } from 'spec-links';
-import { lineAt, readMarkers, startChecks } from './contract-checks.mjs';
-
-const KINDS = {
-  script: {
-    files: ['cli.draft.md', 'cli.md'],
-    reference: 'script.md',
-    sections: ['Usage', 'Arguments and options', 'Environment', 'Reads', 'Writes', 'Exit codes'],
-    itemless: ['Usage'],
-    callsOnly: [],
-  },
-  skill: {
-    files: ['contract.draft.md', 'contract.md'],
-    reference: 'skill.md',
-    sections: ['Arguments', 'Outputs', 'Calls', 'Promises'],
-    itemless: [],
-    callsOnly: ['Calls'],
-  },
-};
+import { startChecks } from './contract-checks.mjs';
+import { MARKDOWN_KINDS, findMarkdownContracts, parseMarkdownContract, readSkillFrontmatter } from './markdown-contract.mjs';
 
 const checks = startChecks('check-markdown-contract');
 const { specDir, packageRoot, label, error, extra, usage, folders, resolver } = checks;
 
-let kind = null;
-let contract = null;
-for (const [name, spec] of Object.entries(KINDS)) {
-  const found = spec.files.map((base) => path.join(specDir, base)).find((file) => fs.existsSync(file));
-  if (found) {
-    if (contract) usage('spec/ holds both cli.md and contract.md; a component has one kind');
-    kind = name;
-    contract = found;
-  }
-}
-if (!contract) usage(`${folders[0]} holds no cli.md or contract.md, nor a draft of one`);
+const found = findMarkdownContracts((base) => fs.existsSync(path.join(specDir, base)));
+if (found.length > 1) usage('spec/ holds both cli.md and contract.md; a component has one kind');
+if (!found.length) usage(`${folders[0]} holds no cli.md or contract.md, nor a draft of one`);
 
-const spec = KINDS[kind];
+const { kind } = found[0];
+const contract = path.join(specDir, found[0].base);
+const spec = MARKDOWN_KINDS[kind];
 const file = label(contract);
-const text = withoutByteOrderMark(fs.readFileSync(contract, 'utf8'));
-const lines = text.split(/\r?\n/);
-const slug = (heading) => heading.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-
-// ---------------------------------------------------------------------
-// Reading the contract: the title, the sections, and their items
-// ---------------------------------------------------------------------
-
-// Where each line starts in the text, counting CRLF endings as they are.
-const offsets = [0];
-for (let i = 0; i < text.length; i += 1) if (text[i] === '\n') offsets.push(i + 1);
-
-let title = null;
-const sections = [];
-let fence = false;
-lines.forEach((line, index) => {
-  if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-  if (fence) return;
-  const h1 = /^# +(.+?)\s*$/.exec(line);
-  if (h1 && title === null) title = { text: h1[1].replace(/`/g, ''), line: index + 1 };
-  const h2 = /^## +(.+?)\s*$/.exec(line);
-  if (h2) sections.push({ heading: h2[1], line: index + 1, start: index + 1, end: lines.length });
-});
-sections.forEach((section, index) => {
-  if (index + 1 < sections.length) section.end = sections[index + 1].line - 1;
-});
-
-if (!title) error('Sections', 'the contract has no `# <name>` title', file, 1);
-
-// The sections the kind's reference lists, all present, in order.
-const headings = sections.map((section) => section.heading);
-for (const expected of spec.sections) {
-  if (!headings.includes(expected)) error('Sections', `section "## ${expected}" is missing`, file, 1);
-}
-for (const section of sections) {
-  if (!spec.sections.includes(section.heading)) {
-    error('Sections', `"## ${section.heading}" isn't a section of a ${kind} contract`, file, section.line);
-  }
-}
-const order = headings.filter((heading) => spec.sections.includes(heading));
-if (order.join('\n') !== spec.sections.filter((heading) => headings.includes(heading)).join('\n')) {
-  error('Sections', `sections are out of order; they go ${spec.sections.join(', ')}`, file, 1);
-}
-
-/** Markers in lines [from, to) of the file, with file line numbers. */
-function markersIn(from, to) {
-  const start = offsets[from];
-  const body = text.slice(start, to < offsets.length ? offsets[to] : text.length);
-  return readMarkers(body, findSpecMarkers).map((marker) => ({
-    ...marker,
-    line: lineAt(text, start + marker.start),
-  }));
-}
-
-const items = [];
-const claimedLines = new Set();
-for (const section of sections) {
-  if (!spec.sections.includes(section.heading) || spec.itemless.includes(section.heading)) continue;
-  const key = slug(section.heading);
-  let content = 0;
-  let header = true;
-  for (let index = section.start; index < section.end; index += 1) {
-    const line = lines[index];
-    if (line.trim() === '') continue;
-    content += 1;
-    if (/^\s*\|/.test(line)) {
-      // The header row and the separator row aren't items.
-      if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) {
-        header = false;
-        continue;
-      }
-      if (header) continue;
-      const cells = line.trim().replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim());
-      const name = cells[0].replace(/`/g, '');
-      items.push({ name: `${key}.${name}`, plain: name, section: section.heading, line: index + 1, end: index + 1, markers: markersIn(index, index + 1) });
-      claimedLines.add(index);
-      continue;
-    }
-    header = true;
-    const listed = /^[-*] +`([^`]+)`\s*:/.exec(line);
-    if (listed) {
-      let last = index + 1;
-      while (last < section.end && /^\s{2,}\S/.test(lines[last])) last += 1;
-      items.push({ name: `${key}.${listed[1]}`, plain: listed[1], section: section.heading, line: index + 1, end: last, markers: markersIn(index, last) });
-      for (let at = index; at < last; at += 1) claimedLines.add(at);
-      index = last - 1;
-      continue;
-    }
-    if (/^None\.?$/.test(line.trim())) continue;
-    if (/^[-*] /.test(line)) {
-      error('Items', 'a list line opens with its name in backticks and a colon: - `name`: ...', file, index + 1);
-    }
-  }
-  if (content === 0) error('Sections', `"## ${section.heading}" is empty; write "None" if it has nothing`, file, section.line);
-}
+const { text, lines, title, items, problems, claimedLines, markersIn } = parseMarkdownContract(fs.readFileSync(contract, 'utf8'), kind);
+for (const { check, message, line } of problems) error(check, message, file, line);
 
 // ---------------------------------------------------------------------
 // Checks
@@ -210,15 +93,13 @@ if (kind === 'skill') {
   if (!skillFile) {
     error('Skill', 'SKILL.md is missing; its frontmatter holds the name and description', 'SKILL.md', 1);
   } else {
-    const skillText = withoutByteOrderMark(fs.readFileSync(skillFile, 'utf8'));
-    const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(skillText);
-    const data = front ? parseDocument(front[1]).toJSON() ?? {} : {};
-    if (!front) error('Skill', 'SKILL.md has no frontmatter', 'SKILL.md', 1);
+    const data = readSkillFrontmatter(fs.readFileSync(skillFile, 'utf8'));
+    if (!data) error('Skill', 'SKILL.md has no frontmatter', 'SKILL.md', 1);
     else {
       if (title && data.name !== title.text) {
         error('Skill', `SKILL.md's name is ${data.name}, but the contract's title is ${title.text}`, 'SKILL.md', 2);
       }
-      if (!data.description || !String(data.description).trim()) {
+      if (!data.description) {
         error('Skill', 'SKILL.md has no description', 'SKILL.md', 2);
       }
     }

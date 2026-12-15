@@ -2,7 +2,8 @@
 // page, docs/review-doc.md in review-viewer): the choices to tick first, then
 // what the contract offers and which requirements each part serves, then the
 // requirements themselves. Services also get one state diagram per entity
-// lifecycle (lifecycle-diagram.mjs).
+// lifecycle (lifecycle-diagram.mjs). Scripts and skills are drawn section by
+// section, as their Markdown contract is laid out.
 
 import { lifecycleDiagram } from './lifecycle-diagram.mjs';
 
@@ -12,6 +13,10 @@ const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const asList = (v) => (Array.isArray(v) ? v : v == null ? [] : [v]);
 // a reference in prose, which the page links when its item is on the page
 const ref = (id) => `{${id}}`;
+// the same for an item of a Markdown contract, by its whole key: `0` or
+// `stdout` alone doesn't say which section it is in, and a key can hold a
+// space, which {} can't
+const keyRef = (key) => `\`${key}\``;
 const local = (s, section) => (String(s).startsWith(`${section}.`) ? String(s).slice(section.length + 1) : String(s));
 
 function originTag(model, key) {
@@ -23,7 +28,7 @@ function originTag(model, key) {
 // ---- Requirements --------------------------------------------------------
 
 // servedBy: reference -> [{ id, partly, how? }]
-function requirementsSection(model, servedBy) {
+function requirementsSection(model, servedBy, refTo = ref) {
   const refs = [...new Set([...model.requirements.keys(), ...servedBy.keys()])];
   const items = refs.map((r) => {
     const req = model.requirements.get(r);
@@ -41,7 +46,7 @@ function requirementsSection(model, servedBy) {
       code: true,
       tags,
       body: req?.statement ?? null,
-      fields: by.length ? [{ label: 'Served by', value: by.map((b) => `${ref(b.id)}${b.how ? ` (${b.how})` : ''}${b.partly ? ', partly' : ''}`) }] : [],
+      fields: by.length ? [{ label: 'Served by', value: by.map((b) => `${refTo(b.id)}${b.how ? ` (${b.how})` : ''}${b.partly ? ', partly' : ''}`) }] : [],
       target: { on: r },
       open: !by.length || by.every((b) => b.partly) || !req,
     };
@@ -373,6 +378,185 @@ function propertyText(v) {
   return bits.join(', ');
 }
 
+// ---- Scripts and skills --------------------------------------------------
+
+// What an item of each section is: its kind on the page, and in messages.
+const ITEM_WORDS = {
+  'Arguments and options': ['argument', 'an argument or option', 'argument or option', 'arguments and options'],
+  Arguments: ['argument', 'an argument', 'argument'],
+  Environment: ['variable', 'an environment variable', 'environment variable'],
+  Reads: ['input', 'something it reads', 'input'],
+  Writes: ['output', 'something it writes', 'output'],
+  'Exit codes': ['exit-code', 'an exit code', 'exit code'],
+  Outputs: ['output', 'an output', 'output'],
+  Calls: ['call', 'a service call', 'service call'],
+  Promises: ['promise', 'a promise', 'promise'],
+};
+
+// Markdown links as the page's prose can show them: the words stay in the
+// text, and the addresses become link values.
+function splitLinks(text) {
+  const links = [];
+  const plain = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, words, href) => {
+    links.push({ href, text: words.replace(/`/g, '') });
+    return words;
+  });
+  for (const [href] of plain.matchAll(/https?:\/\/[^\s`)>]+[^\s`)>.,;:]/g)) links.push({ href });
+  return { text: plain, links };
+}
+
+// The same where there is no field for the links: each address after its words.
+const withAddresses = (text) => text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1 ($2)');
+
+// A section's lines that are no item's, as blocks: paragraphs (one per list
+// line), and code (fenced or indented four spaces). Prose and code only, the
+// blocks the "what changed" view compares.
+function noteBlocks(lines) {
+  const blocks = [];
+  let run = null; // { type, lines }
+  const end = () => {
+    if (run?.type === 'code') {
+      const text = run.lines.join('\n').replace(/^\n+|\s+$/g, '');
+      if (text) blocks.push({ block: 'code', text });
+    } else if (run?.type === 'list') blocks.push(...run.lines.map((text) => ({ block: 'prose', text: `\u2022 ${withAddresses(text)}` })));
+    else if (run) blocks.push({ block: 'prose', text: withAddresses(run.lines.join(' ')) });
+    run = null;
+  };
+  const add = (type, line) => {
+    if (run?.type !== type) {
+      end();
+      run = { type, lines: [] };
+    }
+    run.lines.push(line);
+  };
+  let fence = false;
+  for (const line of lines) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      end();
+      fence = !fence;
+    } else if (fence || /^\s*\|/.test(line)) add('code', line); // a table outside the items keeps its columns
+    else if (!line.trim()) {
+      if (run?.type === 'code') run.lines.push('');
+      else end();
+    } else if (/^( {4}|\t)/.test(line) && run?.type !== 'prose' && run?.type !== 'list') add('code', line.replace(/^( {4}|\t)/, ''));
+    else if (/^\s*([-*]|\d+\.) /.test(line)) add('list', line.replace(/^\s*([-*]|\d+\.) +/, '').trim());
+    else if (run?.type === 'list') run.lines.push(`${run.lines.pop()} ${line.trim()}`);
+    else add('prose', line.trim());
+  }
+  end();
+  return blocks;
+}
+
+function markdownDoc(model) {
+  const file = model.contract.replace(/^spec\//, '');
+  const servedBy = new Map();
+  for (const i of model.items) for (const m of i.markers) {
+    if (!servedBy.has(m.reference)) servedBy.set(m.reference, []);
+    servedBy.get(m.reference).push({ id: i.name, partly: m.partly });
+  }
+  const byPlain = new Map();
+  for (const i of model.items) byPlain.set(i.plain, (byPlain.get(i.plain) ?? 0) + 1);
+
+  // what both an item's card and its choice say: its text, and its other cells
+  const said = (i) => {
+    const { Meaning: meaning, Required: required, Serves: _serves, ...rest } = i.cells ?? {};
+    const { text, links } = splitLinks(i.cells ? meaning ?? '' : i.text);
+    const others = Object.entries(rest).slice(1).filter(([, v]) => v); // the first column is the name
+    return {
+      body: text,
+      tags: required ? [{ text: /^yes$/i.test(required) ? 'required' : /^no$/i.test(required) ? 'optional' : `required: ${required}` }] : [],
+      fields: [
+        ...others.map(([label, value]) => ({ label, value })),
+        links.length && { label: links.length === 1 ? 'Link' : 'Links', value: links.length === 1 ? links[0] : links },
+        i.markers.length && { label: 'Serves', value: i.markers.map((m) => `${ref(m.reference)}${m.partly ? ', partly' : ''}`) },
+      ].filter(Boolean),
+    };
+  };
+
+  const cards = new Map(model.items.map((i) => {
+    const [kind, what] = ITEM_WORDS[i.section];
+    const { body, tags, fields } = said(i);
+    return [i, {
+      id: i.name,
+      kind,
+      what,
+      title: i.plain,
+      code: true,
+      tags: [...tags, ...originTag(model, i.name), ...(i.markers.length ? [] : [{ text: 'serves nothing', tone: 'warn' }])],
+      where: `${file}:${i.line}`,
+      body,
+      fields,
+      target: { on: i.name },
+      // its bare name in prose links here, when only one item has it and it reads as a name
+      refs: byPlain.get(i.plain) === 1 && /[A-Za-z]{3}/.test(i.plain) ? [i.plain] : [],
+    }];
+  }));
+
+  const byName = new Map(model.items.map((i) => [i.name, i]));
+  const choices = [...model.provenance.entries()]
+    .filter(([, p]) => PROVISIONAL.has(p.origin))
+    .map(([key, p]) => {
+      const item = byName.get(key);
+      const { body, tags, fields } = item ? said(item) : { body: null, tags: [], fields: [] };
+      return {
+        id: `choice:${key}`,
+        kind: 'provisional',
+        what: 'a provisional choice',
+        title: key,
+        code: true,
+        tags: [...choiceTags(p), ...tags],
+        where: item ? `${file}:${item.line}` : null,
+        body: item ? `${keyRef(key)}${body ? `: ${body}` : ''}` : `${keyRef(key)}, which is not on this page.`,
+        fields: [...fields, p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean),
+        target: { note: key, of: key },
+      };
+    });
+
+  const sections = model.sections.map((s) => {
+    const items = model.items.filter((i) => i.section === s.heading).map((i) => cards.get(i));
+    const notes = noteBlocks(s.notes);
+    return {
+      key: s.known ? s.key : `other-${s.key}`,
+      title: s.heading,
+      ...(items.length ? { count: items.length } : {}),
+      blocks: [...notes, ...(items.length ? [{ block: 'items', items }] : [])],
+    };
+  });
+
+  const counts = model.sections.flatMap((s) => {
+    const n = model.items.filter((i) => i.section === s.heading).length;
+    const words = ITEM_WORDS[s.heading];
+    return n ? [plural(n, words[2], words[3])] : [];
+  });
+  const list = counts.length > 1 ? `${counts.slice(0, -1).join(', ')} and ${counts.at(-1)}` : counts[0] ?? 'Nothing listed yet';
+  const slices = model.slices.map((s) => `\`${s.name}\``).join(', ');
+  const { invocation } = model;
+  const noun = model.kind === 'script' ? 'Script' : 'Skill';
+  return {
+    title: model.name,
+    kicker: `${noun} contract`,
+    kindIcon: model.kind,
+    status: model.draft ? { text: 'Draft', draft: true } : { text: 'Approved' },
+    summary: `${list}, serving ${plural(servedBy.size, 'requirement')}${slices ? ` from ${slices}` : ''}.`,
+    summaryLive: tickFirst(choices),
+    counts: `${model.contract}${model.provenance.size ? '' : ' · no provenance record'}`,
+    sections: [
+      choicesSection(choices, 'The spec agent made these choices itself, or built them on something you said: names, values and behaviour that no requirement states.'),
+      model.intro && { key: 'about', title: `What the ${model.kind} is for`, blocks: noteBlocks(model.intro.split('\n')) },
+      // part of a skill's contract, though it is in SKILL.md and has no provenance key
+      invocation && {
+        key: 'invocation',
+        title: 'When it is used',
+        text: 'From `SKILL.md`: its name, and the description that decides when it is used.',
+        blocks: [{ block: 'prose', text: `Name: ${invocation.name ? `\`${invocation.name}\`` : 'missing'}` }, { block: 'prose', text: `Description: ${invocation.description ?? 'missing'}` }],
+      },
+      ...sections,
+      requirementsSection(model, servedBy, keyRef),
+    ].filter(Boolean),
+    aliases: new Map(),
+  };
+}
+
 // ---- Findings ------------------------------------------------------------
 // spec-reviewer's findings (review/findings.yaml): a section of their own,
 // first, which the reviewer approves as a list after dismissing what isn't a
@@ -382,6 +566,7 @@ const KIND_TEXT = { code: 'code', spec: 'contract', plan: 'plan' };
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
 
 function findingItem(model, f, holders) {
+  const refTo = model.items?.some((i) => i.name === holders.get(f.breaks)) ? keyRef : ref;
   const told = f.breaks ? model.provenance.get(f.breaks) : null;
   const cited = f.cites.filter((c) => c.text != null);
   return {
@@ -393,7 +578,7 @@ function findingItem(model, f, holders) {
     tags: [{ icon: 'finding', text: KIND_TEXT[f.kind] }, { text: f.severity, dot: f.severity }],
     body: f.text,
     fields: [
-      f.breaks && { label: 'Breaks', value: holders.get(f.breaks) && holders.get(f.breaks) !== f.breaks ? `\`${f.breaks}\`, in ${ref(holders.get(f.breaks))}` : ref(f.breaks) },
+      f.breaks && { label: 'Breaks', value: holders.get(f.breaks) && holders.get(f.breaks) !== f.breaks ? `\`${f.breaks}\`, in ${refTo(holders.get(f.breaks))}` : refTo(f.breaks) },
       told?.origin === 'told' && told.quote && { label: 'You said', value: `${oneLine(told.quote)}${told.date ? ` (${told.date})` : ''}` },
       f.solution && { label: 'Solution', value: `\`${f.solution}\`` },
       { label: 'Cites', value: f.cites.map((c) => `\`${c.cite}\`${c.problem ? `: ${c.problem}` : ''}`) },
@@ -453,8 +638,10 @@ function markBroken(doc, model) {
   return holders;
 }
 
+const DOCS = { library: libraryDoc, service: serviceDoc, script: markdownDoc, skill: markdownDoc };
+
 export function contractDoc(model) {
-  const doc = model.kind === 'library' ? libraryDoc(model) : serviceDoc(model);
+  const doc = DOCS[model.kind](model);
   if (!model.findings) return doc;
   const holders = markBroken(doc, model);
   const section = findingsSection(model, holders);

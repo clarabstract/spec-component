@@ -30,9 +30,10 @@ Any other kind: stop and say so. A new kind is a change to this skill.
 Only the component's own folder. You never open a solution folder, even if you know where one is, because solution folders hold holdout test cases that must not shape the contract.
 
 - **`spec/plan/<solution>/`, one folder per solution that uses the component.** Each is a slice of that solution's plan, copied in for you, laid out like a cut-down solution folder so references resolve as usual:
-  - `spec/solution-spec.yaml` holds the solution's `problem`, `budget`, `stakes`, constraints and no-gos, this component's entry (its only component), and the connections to or from it. A connection's other end names a component that isn't in the slice. That's expected.
+  - `spec/solution-spec.yaml` holds this component's entry (its only component), and the connections to or from it. A connection's other end names a component that isn't in the slice. That's expected.
+  - `plan-context.yaml` holds the solution's `problem`, `budget`, `stakes`, constraints and no-gos. It's about the whole plan, so git ignores it and a fresh clone lacks it. If it's missing, and `solution-spec.yaml` doesn't hold those sections itself as older slices do, ask for the slice to be copied in again. Never commit it, and never quote or paraphrase it in the contract or the records. A finding may cite it by `path:line`.
   - `spec/requirements.yaml` holds the statements of the requirements on this component, keyed by group and then name, as the plan's statement script prints them. It never holds cases.
-  - `spec/model-providers/` holds any provider specs a service needs.
+  - `spec/model-providers/` holds the plan's provider specs, for a service.
 
   `spec-locations.yaml` at the package root maps each solution's name to its slice, such as `room-booking: spec/plan/room-booking`. Requirements are referenced as `<solution>:requirements.<group>.<name>`. Never edit a slice, and never point `spec-locations.yaml` at a solution folder.
 - **The existing contract** in `spec/`, if there is one. It's authoritative for the component.
@@ -121,7 +122,15 @@ Two files in `review/` are records: `review/provenance.yaml` and `review/attenti
 
 **On approval,** commit the contract with its records in one commit: everything under `spec/`, `spec-locations.yaml`, and the two records, with a message saying what was approved. Commit only those paths, and leave anything else that's changed in the package alone. The provenance record belongs with the contract it describes, so the two go in together.
 
-It prints one line starting `COMMITTED`, `UNCHANGED` or `NO-HISTORY`. `NO-HISTORY` means the records can't be committed, and the line says why: the package isn't in a git repository, its repository ignores `spec/`, which is how a package keeps its contract out of a repository on purpose (the records then stay out with it, and you don't commit the contract either), or its ignore rules keep the records themselves out. Pass that on in the summary, once, in plain words: what has no history, and that nothing can bring it back. Don't create a repository or change its ignore rules to get round it. If it prints no such line or exits with an error, such as during a merge, nothing was committed: tell the person what it said and don't go on as if it had.
+**In a public repository,** the next push publishes what you commit, and that can't be undone. The contract, the slices and the two records are meant to be publishable, so being public is no reason to leave them out, but three things change:
+
+- **The first time, ask.** If the default branch on the remote has no `spec/` yet, ask the person once whether this package's contract and records may be published. Carry on with the review meanwhile, but run neither `commit-records.mjs` nor the approval commit until they say yes, and tell them the records have no history until then. Once `spec/` is on the remote, that yes has been given: don't ask again.
+- **Read the staged diff before every commit,** the records included, so stage them and read them before running `commit-records.mjs`. Look for plan content beyond the component's own entry, connections and statements, test cases, weaknesses the public code and docs don't already show, credentials, people's names and details, and paths on someone's machine. `spec/conventions/`, `spec/contracts/` and `spec/plan/<solution>/spec/model-providers/` are copied in from elsewhere, so read them with the same care. Leave out what you find and say so.
+- **An older slice** still has the whole plan's sections in `solution-spec.yaml`. Have it copied in again before committing. If one has already been pushed, tell the person: replacing it doesn't take it out of the history.
+
+Before a private repository is made public, or one with no remote gets a public one, the same reading covers everything already committed, history included.
+
+`commit-records.mjs` prints one line starting `COMMITTED`, `UNCHANGED` or `NO-HISTORY`. `NO-HISTORY` means the records can't be committed, and the line says why: the package isn't in a git repository, its repository ignores `spec/`, which is how a package keeps its contract out of a repository on purpose (the records then stay out with it, and you don't commit the contract either), or its ignore rules keep the records themselves out. Pass that on in the summary, once, in plain words: what has no history, and that nothing can bring it back. Don't create a repository or change its ignore rules to get round it. If it prints no such line or exits with an error, such as during a merge, nothing was committed: tell the person what it said and don't go on as if it had.
 
 ## Findings
 

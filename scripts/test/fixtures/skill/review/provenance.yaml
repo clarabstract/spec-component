@@ -1,0 +1,12 @@
+arguments.slot:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.view.free-rooms
+outputs.held-rooms:
+  origin: own
+calls.contracts.room-booking-service.schema.Mutation.confirmBooking:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.book.confirm
+promises.asks-first:
+  origin: own

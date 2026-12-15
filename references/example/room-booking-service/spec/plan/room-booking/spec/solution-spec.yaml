@@ -1,17 +1,5 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/clarabstract/solution-planner/v0.3/references/solution-spec.schema.json
 format: https://github.com/clarabstract/solution-planner/blob/v0.3/references/solution-spec-format.md
 solution: room-booking
-
-problem: >
-  Staff at a small office book meeting rooms on a whiteboard by the
-  door. Rooms get double-booked, nobody knows which are free, and the
-  list of rooms is out of date. Success means staff hold and confirm
-  a room from chat without clashes, and facilities keep the room list
-  current.
-budget: Half a day of review
-stakes: >
-  A double booking costs a meeting its room; nothing is lost that
-  can't be booked again
 
 components:
   room-booking-service:
@@ -60,13 +48,3 @@ connections:
     to: components.room-booking-service
     uses: [add a room, remove a room]
     contract-owner: components.room-booking-service
-
-constraints:
-  two-credentials:
-    statement: >
-      Staff and facilities reach the service with different
-      credentials
-
-no-gos:
-  recurring-bookings:
-    statement: Booking a room on a repeating schedule

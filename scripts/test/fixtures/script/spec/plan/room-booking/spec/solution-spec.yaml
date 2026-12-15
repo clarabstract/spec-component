@@ -1,0 +1,9 @@
+solution: room-booking
+components:
+  export-day-plan:
+    kind: script
+    action: build
+    purpose: A small script for the tests
+    requirements:
+      - requirements.view.day-plan
+      - requirements.access.two-roles

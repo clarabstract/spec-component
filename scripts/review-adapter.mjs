@@ -3,7 +3,8 @@
 // choices the spec agent made itself (from review/provenance.yaml) for the
 // reviewer to accept or overrule, what the contract offers and which
 // requirements each part serves, and, for a service, one state diagram per
-// entity lifecycle. It reads only the package folder: never a solution's
+// entity lifecycle. It shows every kind of component: services, libraries,
+// scripts and skills. It reads only the package folder: never a solution's
 // requirement cases.
 
 import { existsSync } from 'node:fs';
@@ -19,7 +20,7 @@ import { classifyChanges } from './breaking-changes.mjs';
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILLS_DIR = path.resolve(SKILL_DIR, '..');
 const fwd = (p) => p.replace(/\\/g, '/');
-const STATE = /^(spec\/|review\/((provenance|findings)\.yaml|attention\.json)$|spec-locations\.yaml$|package\.json$)/;
+const STATE = /^(spec\/|review\/((provenance|findings)\.yaml|attention\.json)$|spec-locations\.yaml$|package\.json$|SKILL\.md$)/;
 
 export default docAdapter({
   name: 'spec-component',
@@ -37,7 +38,7 @@ export default docAdapter({
   check: (dir) => (existsSync(path.join(dir, 'spec')) ? null : `${dir} has no spec/ folder`),
 
   files: {
-    watch: ['spec/**', 'review/provenance.yaml', 'review/findings.yaml', 'review/attention.json', 'spec-locations.yaml', 'package.json'],
+    watch: ['spec/**', 'review/provenance.yaml', 'review/findings.yaml', 'review/attention.json', 'spec-locations.yaml', 'package.json', 'SKILL.md'],
     state: (rel) => STATE.test(rel),
     snapshot: (reader) => contractFiles(reader),
     // drafts are what is under review, not a state to compare against
@@ -49,7 +50,7 @@ export default docAdapter({
   doc: contractDoc,
   // breaking-change verdicts in the "what changed" view (breaking-changes.mjs)
   classify: (oldReader, newReader, dir) => classifyChanges(oldReader, newReader, dir).changes,
-  codeFiles: [new URL('./review-doc.mjs', import.meta.url), new URL('./review-model.mjs', import.meta.url), new URL('./lifecycle-diagram.mjs', import.meta.url), new URL('./library-api.mjs', import.meta.url), new URL('./breaking-changes.mjs', import.meta.url)],
+  codeFiles: [new URL('./review-doc.mjs', import.meta.url), new URL('./review-model.mjs', import.meta.url), new URL('./lifecycle-diagram.mjs', import.meta.url), new URL('./library-api.mjs', import.meta.url), new URL('./markdown-contract.mjs', import.meta.url), new URL('./contract-checks.mjs', import.meta.url), new URL('./breaking-changes.mjs', import.meta.url)],
 
   answerer: {
     readFirst: (dir) => `You are a new session and know only what is on disk. Before answering, read the contract in ${fwd(path.join(dir, 'spec'))} (drafts shadow their finals), the provenance record ${fwd(path.join(dir, 'review', 'provenance.yaml'))}, and ${fwd(path.join(SKILL_DIR, 'SKILL.md'))} with the reference for the component's kind in ${fwd(path.join(SKILL_DIR, 'references'))}.`,

@@ -1,0 +1,4 @@
+book:
+  confirm: A held booking can be confirmed.
+view:
+  free-rooms: Staff can find the rooms free for a given slot.

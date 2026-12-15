@@ -1,0 +1,9 @@
+solution: room-booking
+components:
+  book-a-room:
+    kind: skill
+    action: build
+    purpose: A small skill for the tests
+    requirements:
+      - requirements.book.confirm
+      - requirements.view.free-rooms

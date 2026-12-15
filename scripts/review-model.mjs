@@ -1,6 +1,6 @@
 // Reads a component's contract for its review page: a library's exports with
-// their @spec markers, or a service's operations, entities and lifecycles,
-// plus the provenance record (review/provenance.yaml) and the requirement
+// their @spec markers, a service's operations, entities and lifecycles, or
+// the sections and items of a script's or a skill's Markdown contract, plus the provenance record (review/provenance.yaml) and the requirement
 // statements of each slice. Everything is read through a reader (the review
 // viewer's readers.mjs), so a revision in progress or a git commit reads
 // like the disk. Nothing outside the package folder is read.
@@ -9,6 +9,7 @@ import path from 'node:path';
 import { parse as parseGraphql, print, valueFromASTUntyped } from 'graphql';
 import YAML from 'yaml';
 import { parseLibraryApi, traceHelpers } from './library-api.mjs';
+import { MARKDOWN_KINDS, findMarkdownContracts, parseMarkdownContract, readSkillFrontmatter } from './markdown-contract.mjs';
 
 const ts = (await import('typescript')).default;
 
@@ -27,8 +28,9 @@ function readYaml(reader, rel, lines) {
   }
 }
 
-// The files a page reads: every file under spec/, the provenance record and
-// the two files that name the package and its slices.
+// The files a page reads: every file under spec/, the provenance record, the
+// two files that name the package and its slices, and for a skill its
+// SKILL.md, whose name and description are part of the contract.
 export function contractFiles(reader) {
   const out = [];
   const walk = (rel) => {
@@ -40,13 +42,18 @@ export function contractFiles(reader) {
   };
   walk('spec');
   for (const rel of ['review/provenance.yaml', 'review/findings.yaml', 'review/attention.json', 'spec-locations.yaml', 'package.json']) if (reader.exists(rel)) out.push(rel);
+  if (kindOf(reader) === 'skill' && reader.exists('SKILL.md')) out.push('SKILL.md');
   return out;
 }
 
+const markdownContracts = (reader) => findMarkdownContracts((base) => reader.exists(`spec/${base}`));
+
+// Every kind in SKILL.md's Kinds table, or null for a spec/ that holds none's contract.
+export const COMPONENT_KINDS = ['service', 'library', ...Object.keys(MARKDOWN_KINDS)];
 export function kindOf(reader) {
   if (LIBRARY_CONTRACTS.some((rel) => reader.exists(rel))) return 'library';
   if (reader.exists('spec/schema.graphql') || reader.exists('spec/schema.draft.graphql') || reader.list('spec/entities').length) return 'service';
-  return null;
+  return markdownContracts(reader)[0]?.kind ?? null;
 }
 
 // ---- Shared parts ------------------------------------------------------------
@@ -263,6 +270,26 @@ function loadService(reader, lines) {
   return { ...schema, entities, scalars, valueTypes, draft };
 }
 
+// ---- Scripts and skills ------------------------------------------------------
+
+function loadMarkdown(reader, kind, lines) {
+  const found = markdownContracts(reader);
+  if (found.length > 1) lines.push(`spec/ holds both cli.md and contract.md, and a component has one kind: this page shows the ${kind}`);
+  const rel = `spec/${found[0].base}`;
+  const { title, intro, sections, items, problems } = parseMarkdownContract(reader.read(rel), kind);
+  for (const p of problems) lines.push(`${rel}:${p.line}: ${p.message}`);
+  let invocation = null;
+  if (kind === 'skill') {
+    try {
+      invocation = reader.exists('SKILL.md') ? readSkillFrontmatter(reader.read('SKILL.md')) : null;
+      if (!invocation) lines.push("SKILL.md has no frontmatter to read: its name and description are part of the contract");
+    } catch (e) {
+      lines.push(`SKILL.md: its frontmatter is not valid YAML (${String(e.message).split('\n')[0]})`);
+    }
+  }
+  return { contract: rel, draft: rel.includes('.draft.'), title: title?.text ?? null, intro, sections, items, invocation };
+}
+
 // ---- The model ---------------------------------------------------------------
 
 export function loadContract(dir, reader) {
@@ -270,12 +297,12 @@ export function loadContract(dir, reader) {
   if (!reader.exists('spec') && !reader.list('spec').length) throw new SpecLoadError(`${reader.describe('spec')} is missing`);
   const kind = kindOf(reader);
   if (!kind) {
-    throw new SpecLoadError(`${reader.describe('spec')} holds neither a library contract (api.d.ts or api.md, or a draft of one) nor a service's schema.graphql or entities/. This page shows libraries and services only.`);
+    throw new SpecLoadError(`${reader.describe('spec')} holds no contract this page knows: a service's schema.graphql or entities/, a library's api.d.ts or api.md, a script's cli.md, or a skill's contract.md (or a draft of one).`);
   }
   const provenance = readProvenance(reader, lines);
   const { requirements, slices } = readRequirements(reader, lines);
   const findings = readFindings(reader, lines);
   const model = { dir, name: packageName(reader, dir), kind, provenance, requirements, slices, findings };
-  Object.assign(model, kind === 'library' ? loadLibrary(reader, lines) : loadService(reader, lines));
+  Object.assign(model, kind === 'library' ? loadLibrary(reader, lines) : kind === 'service' ? loadService(reader, lines) : loadMarkdown(reader, kind, lines));
   return { model, lines };
 }

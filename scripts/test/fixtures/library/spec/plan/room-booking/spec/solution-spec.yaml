@@ -1,0 +1,8 @@
+solution: room-booking
+components:
+  room-codes:
+    kind: library
+    action: build
+    purpose: A small library for the tests
+    requirements:
+      - requirements.rooms.code-format

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Which changes to a component's contract break its callers: the verdict on
 // each changed item, from the rules in the kind's reference (references/
-// library.md and service.md, "Breaking changes"), and the version effect.
+// library.md, service.md, script.md and skill.md, "Breaking changes"), and
+// the version effect.
 //
 //   node breaking-changes.mjs <package folder> [--against <git ref>]
 //
@@ -17,7 +18,7 @@
 // breaking-change flags.
 //
 // classifyChanges(oldReader, newReader) is the same, for code: readers are
-// review-viewer's (readers.mjs). Libraries and services only, as the page.
+// review-viewer's (readers.mjs). It covers every kind, as the page does.
 
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -44,8 +45,7 @@ export function classifyChanges(oldReader, newReader, dir = '.') {
   const after = loadContract(dir, newReader).model;
   let changes;
   if (before.kind !== after.kind) changes = [{ ref: after.name, verdict: 'major', why: `the contract was a ${before.kind} and is now a ${after.kind}` }];
-  else if (after.kind === 'library') changes = libraryChanges(before, after);
-  else changes = serviceChanges(before, after, oldReader, newReader);
+  else changes = CHANGES[after.kind](before, after, oldReader, newReader);
   changes.sort((a, b) => RANK[a.verdict] - RANK[b.verdict] || a.ref.localeCompare(b.ref));
   return { kind: after.kind, changes, effect: changes.length ? changes[0].verdict : 'none' };
 }
@@ -242,6 +242,75 @@ function entityChanges(ref, a, b) {
   if (!same(a.identity, b.identity)) out.push({ ref, verdict: 'check', why: 'what makes two of them the same changed' });
   return out;
 }
+
+// ---- Scripts and skills ------------------------------------------------------
+
+// What adding or removing an item of each section means to callers:
+// [verdict, why]. Where the kind's reference leaves it to what depends on the
+// item, the verdict is check. An item a caller must give has `required` too.
+const SECTION_RULES = {
+  'Arguments and options': { removed: ['major', 'the argument or option was removed'], added: ['minor', 'a new optional argument or option'], required: ['major', 'a new required argument or option'] },
+  Arguments: { removed: ['major', 'the argument was removed'], added: ['minor', 'a new optional argument'], required: ['major', 'a new required argument'] },
+  Environment: { removed: ['major', 'the variable was removed'], added: ['minor', 'a new optional variable'], required: ['major', 'a new required variable'] },
+  Reads: { removed: ['check', 'it no longer reads this: major if something relied on that'], added: ['check', 'it reads something new: major if callers must now provide it'], changed: 'what it reads changed: needing more than before is major' },
+  Writes: { removed: ['check', 'it no longer writes this: major if something parses or relies on it'], added: ['minor', 'a new output'], changed: 'what it writes changed: a new format is major if something parses it' },
+  'Exit codes': { removed: ['check', 'the exit code was removed: major if it now ends another way in the same case'], added: ['check', 'a new exit code: minor if the case had no specific code before, major if it had'], changed: 'the meaning of the exit code changed: reworded is minor, anything else is major' },
+  Outputs: { removed: ['major', 'the output was removed'], added: ['minor', 'a new output'], changed: "the output changed: a format that existing readers can't read is major" },
+  Calls: { removed: ['check', 'it no longer calls this operation: major if a promise or a caller relied on it'], added: ['check', 'it calls another operation: whether anyone must allow or expect that is for a person'], changed: 'why it calls this operation changed' },
+  Promises: { removed: ['major', 'the promise was dropped'], added: ['minor', 'a new promise'], changed: 'the promise changed: promising less is major' },
+};
+const NONE = /^(none|no default|n\/a|-|\u2013|\u2014)?\.?$/i;
+const isRequired = (item) => /^yes\b/i.test(item.cells?.Required ?? '');
+const cell = (item, name) => oneLine(item.cells?.[name]);
+
+function markdownChanges(before, after) {
+  const out = [];
+  const was = new Map(before.items.map((i) => [i.name, i]));
+  const now = new Map(after.items.map((i) => [i.name, i]));
+  const push = (ref, [verdict, why]) => out.push({ ref, verdict, why });
+  for (const [ref, i] of was) if (!now.has(ref)) push(ref, SECTION_RULES[i.section].removed);
+  for (const [ref, i] of now) {
+    const rules = SECTION_RULES[i.section];
+    const old = was.get(ref);
+    if (!old) push(ref, isRequired(i) && rules.required ? rules.required : rules.added);
+    else out.push(...itemChanges(ref, old, i, rules));
+  }
+
+  // what a skill is called, and when it is used
+  if (after.kind === 'skill') {
+    const [a, b] = [before.invocation, after.invocation];
+    if (oneLine(a?.name) !== oneLine(b?.name)) push('invocation', ['major', `the skill was ${a?.name ?? 'unnamed'} and is ${b?.name ?? 'unnamed'}`]);
+    if (oneLine(a?.description) !== oneLine(b?.description)) push('invocation', ['check', 'its description changed: no longer triggering where it used to is major']);
+  } else if (oneLine(before.title) !== oneLine(after.title)) push('about', ['major', `the command was ${before.title} and is ${after.title}`]);
+
+  // text that is in no item but still says how it behaves
+  if (oneLine(before.intro) !== oneLine(after.intro)) push('about', ['check', 'what it is for was reworded']);
+  const notes = (m) => new Map(m.sections.map((s) => [s.key, oneLine(s.notes.filter((l) => !NONE.test(l.trim())).join(' '))]));
+  const oldNotes = notes(before);
+  const newNotes = notes(after);
+  for (const key of new Set([...oldNotes.keys(), ...newNotes.keys()])) {
+    if ((oldNotes.get(key) ?? '') !== (newNotes.get(key) ?? '')) push(key, ['check', "the section's own text changed: asking more of callers or doing less for them is major"]);
+  }
+  return out;
+}
+
+// Which requirements an item serves is no concern of its callers, so a change in its markers alone is none.
+function itemChanges(ref, a, b, rules) {
+  const out = [];
+  const add = (verdict, why) => out.push({ ref, verdict, why });
+  const becameOptional = isRequired(a) && !isRequired(b);
+  if (!isRequired(a) && isRequired(b)) add('major', 'it is now required');
+  else if (becameOptional) add('minor', 'it is now optional');
+  else if (cell(a, 'Required') !== cell(b, 'Required')) add('check', `when it is required changed: it was "${cell(a, 'Required')}" and is "${cell(b, 'Required')}"`);
+  const [da, db] = [cell(a, 'Default'), cell(b, 'Default')];
+  // a default it gets on becoming optional is new, not changed
+  if (da !== db && !(NONE.test(da) && NONE.test(db)) && !(becameOptional && NONE.test(da))) add('major', `its default was ${NONE.test(da) ? 'none' : da} and is ${NONE.test(db) ? 'none' : db}`);
+  const rest = (i) => oneLine([i.text, ...Object.entries(i.cells ?? {}).slice(1).filter(([name]) => !['Required', 'Default', 'Serves'].includes(name)).map(([name, value]) => `${name}: ${value}`)].join(' '));
+  if (rest(a) !== rest(b)) add('check', rules.changed ?? 'its meaning changed: accepting less, or doing something else with it, is major');
+  return out;
+}
+
+const CHANGES = { library: libraryChanges, service: serviceChanges, script: markdownChanges, skill: markdownChanges };
 
 // ---- Command line ------------------------------------------------------------
 

@@ -1,0 +1,26 @@
+arguments-and-options.<room>:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.view.day-plan
+arguments-and-options.--format <name>:
+  origin: own
+environment.BOOKING_TOKEN:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.access.two-roles
+reads.contracts.room-booking-service.schema.Query.bookings:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.view.day-plan
+writes.stdout:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.view.day-plan
+writes.nothing else:
+  origin: own
+exit-codes.0:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.view.day-plan
+exit-codes.2:
+  origin: own
