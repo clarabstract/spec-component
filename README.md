@@ -57,7 +57,7 @@ Ask your agent to write the spec for a service in a solution spec, and give it t
 
 For a library, `scripts/check-library.mjs` does the same job for the API declaration file: it type-checks it against the contracts of the packages it calls, checks every `@spec(...)` marker resolves to a requirement on the component, that every requirement is served (fully or `partly`), that every export serves one or is used by one that does, and that the provenance record names every export. For a script or a skill, whose contract is a Markdown file of fixed sections (`spec/cli.md` or `spec/contract.md`), `scripts/check-markdown-contract.mjs` checks the sections, that every row and line carries a `@spec(...)` marker for a requirement on the component, that every service operation it names exists in the callee's contract, coverage, and the provenance record; for a skill, also that `SKILL.md` has the contract's name and a description. `scripts/list-exports.mjs` derives the list of exports and the requirements each serves from the markers, as text or `--json`.
 
-Every run also writes `review/provenance.yaml` at the package root: where each item came from (the plan, the person, or the agent alone), so a reviewer can find the agent's own decisions.
+Every run also writes `review/provenance.yaml` at the package root: where each item came from (the plan, the person, or the agent alone), so a reviewer can find the agent's own decisions. That file and `review/attention.json` are records: the skill commits them (`scripts/commit-records.mjs`) before the review starts, whenever the review changes them, and with the contract on approval. The rest of `review/` is working state, which the same script adds to the package's `.gitignore`.
 
 ## Versions
 
