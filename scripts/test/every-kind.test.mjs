@@ -25,7 +25,7 @@ const SERVER = path.join(SCRIPTS, 'review-server.mjs');
 const CASES = {
   service: {
     from: path.join(SKILL, 'references/example/room-booking-service'),
-    checker: null, // its arguments differ; the example's own checks cover it
+    checker: 'check-spec.mjs --slices',
     kicker: 'Service contract',
     choice: 'schema.Mutation.confirmBooking',
     contract: 'spec/schema.graphql',
@@ -137,9 +137,10 @@ test('the commands here are the commands the server has', () => {
 });
 
 for (const [kind, c] of Object.entries(CASES)) {
-  describe(`a ${kind}`, () => {
-    test('its check script accepts the package these tests use', { skip: !c.checker }, () => {
-      execFileSync(process.execPath, [path.join(SCRIPTS, c.checker), path.join(c.from, 'spec')], { encoding: 'utf8' });
+  describe(`a ${kind}`, { concurrency: 4 }, () => {
+    test('its check script accepts the package these tests use', () => {
+      const [script, ...flags] = c.checker.split(' ');
+      execFileSync(process.execPath, [path.join(SCRIPTS, script), path.join(c.from, 'spec'), ...flags], { encoding: 'utf8' });
     });
 
     test('the page: its contract, every recorded item, the choice, the finding, the rating', () => {
@@ -190,8 +191,8 @@ for (const [kind, c] of Object.entries(CASES)) {
       };
       const { ask } = await send('mutation($t: ID!) { ask(target: $t, text: "Why?") { id } }', { t: `on:${c.choice}` });
       await watcher.until(new RegExp(`QUESTION .*"id":"${ask.id}"`));
-      await send('mutation($i: AnswerInput!) { answer(input: $i) { target } }', { i: { target: `note:${c.choice}`, verdict: 'ACCEPT' } });
-      await send('mutation($i: AnswerInput!) { answer(input: $i) { target } }', { i: { target: 'at:findings', verdict: 'ACCEPT' } });
+      await send('mutation($i: AnswerInput!) { answer(input: $i) { target } }', { i: { target: `note:${c.choice}`, verdict: 'accept' } });
+      await send('mutation($i: AnswerInput!) { answer(input: $i) { target } }', { i: { target: 'at:findings', verdict: 'accept' } });
       const saved = answers(dir);
       assert.equal(saved.find((a) => a.note === c.choice).verdict, 'accept');
       assert.equal(saved.find((a) => a.at === 'findings').verdict, 'accept');
@@ -202,7 +203,7 @@ for (const [kind, c] of Object.entries(CASES)) {
       await watcher.exited();
     });
 
-    test('revising and revised: the page holds the old version, then says what is wrong with nothing', () => {
+    test('revising and revised: the old version is kept aside, then let go', () => {
       const dir = packageOf(c);
       ok('revising', dir);
       assert.ok(existsSync(path.join(dir, 'review/revising-snapshot', c.contract)));
@@ -236,7 +237,7 @@ for (const [kind, c] of Object.entries(CASES)) {
       assert.equal(r.kind, kind);
       assert.ok(r.changes.some((x) => x.ref === broken && x.verdict === 'major'), JSON.stringify(r.changes));
       assert.match(execFileSync(process.execPath, [path.join(SCRIPTS, 'breaking-changes.mjs'), dir], { encoding: 'utf8' }), /^MAJOR: .*\n[\s\S]*EFFECT: major/);
-      const cmp = await adapter.compare(dir, 'HEAD', folderReader(dir));
+      const cmp = await adapter.compare(dir, 'uncommitted', folderReader(dir));
       assert.equal(cmp.effect, 'major');
       assert.equal([...cmp.items, ...cmp.gone].find((i) => i.id === broken).breaking.verdict, 'major');
     });

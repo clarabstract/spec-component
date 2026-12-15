@@ -1,6 +1,6 @@
 # Component spec skill (spec-component)
 
-> **Draft. Formerly `spec-service`.** The skill now covers four kinds of component (service, library, script, skill) and reads only the component's own folder: one slice per solution that uses it, in `spec/plan/<solution>/`. The checker reads slices (`--slices`), but its contract checks still cover services only. The rest of this README describes the service kind as it was in v0.2.
+> **Draft. Formerly `spec-service`.** The skill now covers four kinds of component (service, library, script, skill) and reads only the component's own folder: one slice per solution that uses it, in `spec/plan/<solution>/`. Each kind has its own check script, and the review page and the breaking-change checker cover all four. The rest of this README describes the service kind as it was in v0.2.
 
 An agent skill that writes the contract of one component. For a service, that's one entity spec per entity the service owns, a spec for each custom scalar and each value type, and a GraphQL schema holding the operations, roles and errors. For a library, it's its public API; for a script, its CLI usage; for a skill, its invocation and output formats. It's the stage after the [solution planner](https://github.com/clarabstract/solution-planner), and handles both `build` and `modify`. See the [entity spec format](references/entity-spec-format.md), the [operation spec format](references/operation-spec-format.md) and the [example](references/example/).
 

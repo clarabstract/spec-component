@@ -134,7 +134,9 @@ test('the header line about choices to tick is left to the page to count, over t
   const { model } = adapter.load(EXAMPLE);
   const html = adapter.render(model, {});
   const line = html.match(/<p[^>]*data-live-left[^>]*>/)[0];
-  const targets = line.match(/data-targets="([^"]*)"/)[1].split(' ');
+  // a list separated by spaces, or JSON from the review-viewer that takes keys with spaces
+  const listed = line.match(/data-targets="([^"]*)"/)[1].replace(/&quot;/g, '"');
+  const targets = listed.startsWith('[') ? JSON.parse(listed) : listed.split(' ');
   assert.deepEqual(targets, ['note:scalars.room-code', 'note:schema.Query.bookings', 'note:schema.Mutation.confirmBooking']);
   for (const t of targets) assert.ok(adapter.targets(model).notes.some((n) => `note:${n.note}` === t), `${t} is a choice with a verdict box`);
   assert.match(line, /data-one="\{n\} choice was made here without a requirement saying so: tick it first\."/);

@@ -23,7 +23,7 @@ The flow below is the same for every kind. What the contract holds, its format a
 | `script` | Its CLI usage: arguments, environment, inputs, outputs, exit codes | [references/script.md](references/script.md) |
 | `skill` | How it's invoked, and the formats of the files it writes. Not its procedure | [references/skill.md](references/skill.md) |
 
-Any other kind: stop and say so. A new kind is a change to this skill.
+Any other kind: stop and say so. A new kind is a change to this skill, its review page and its checks included: `scripts/test/every-kind.test.mjs` fails until each of them knows it.
 
 ## What you read
 
@@ -81,7 +81,7 @@ A contract changes for one of two reasons:
 Either way:
 
 - Nothing the change doesn't name gets removed, renamed or reworded.
-- **Assess whether it breaks callers,** using the kind's reference. For a library or a service, start from `node <skill>/scripts/breaking-changes.mjs <package> [--against <git ref>]`: one `MAJOR`, `CHECK` or `MINOR` line per changed item, then the version effect. A `CHECK` line is yours to decide, and the script can't see behaviour a description or doc comment only implies, so read those changes yourself. The review page's "what changed" view shows the same verdicts. If it would break any slice's requirements, write a finding for each affected solution and stop, unless the person has already agreed the break with those solutions.
+- **Assess whether it breaks callers,** using the kind's reference. Start from `node <skill>/scripts/breaking-changes.mjs <package> [--against <git ref>]`: one `MAJOR`, `CHECK` or `MINOR` line per changed item, then the version effect. A `CHECK` line is yours to decide, and the script can't see behaviour a description or doc comment only implies, so read those changes yourself. The review page's "what changed" view shows the same verdicts. If it would break any slice's requirements, write a finding for each affected solution and stop, unless the person has already agreed the break with those solutions.
 - **Public users count only with evidence:** downloads beyond the person's own, dependents, or issues and questions from others. Being published isn't enough. With evidence, the contract keeps what it has committed to, or the change comes with a deprecation plan, or at the very least it's announced and bumps the major version. Propose the additive alternative first where one exists, such as a new field or export beside the old one, marked deprecated. Without evidence, the slices are the only commitments.
 - **A slice that has been removed** frees what only it needed, unless there's evidence of public use. Anything else no remaining slice asks for shows up in the "nothing extra" check, and you propose removing it.
 - Write only the files you change, add or remove. If `spec/` is tracked by git, edit in place so the person reviews a diff, after asking about any uncommitted changes to those files. Otherwise write `.draft.` siblings, with an empty draft marking a removed file.
@@ -89,7 +89,7 @@ Either way:
 
 ## Provenance record
 
-Every item you write gets an entry in `review/provenance.yaml` at the package root, saying where it came from, so a reviewer can tell what the person decided from what you decided alone. Write each entry when you write the item, never from memory afterwards. Keys are the kind's items: an export name for a library, an entity or operation path for a service. The kind's reference says which.
+Every item you write gets an entry in `review/provenance.yaml` at the package root, saying where it came from, so a reviewer can tell what the person decided from what you decided alone. Write each entry when you write the item, never from memory afterwards. Keys are the kind's items: an export name for a library, an entity or operation path for a service, `<section>.<name>` for a script or a skill. The kind's reference says which.
 
 | `origin` | Means | Also records |
 | --- | --- | --- |
