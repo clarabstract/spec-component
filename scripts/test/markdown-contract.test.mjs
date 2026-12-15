@@ -124,7 +124,7 @@ test('a script page: everything the contract says is on it', () => {
   ]) assert.ok(page.includes(said), `says "${said}"`);
   assert.ok(!page.includes('@spec('), 'markers are shown as what an item serves, not as text');
   const html = adapter.render(model, {});
-  assert.match(html, /Served by[\s\S]*?<a class="ref" href="#output-writes-nothing-else"><code>writes\.nothing else<\/code><\/a>/);
+  assert.match(html, /Served by[\s\S]*?<a class="ref" href="#output-writes-nothing-else"><span class="kind-icon".*?<\/span><code>writes\.nothing else<\/code><\/a>/);
   const at = adapter.targets(model).walkthrough.map((w) => w.at);
   for (const key of ['about', 'usage', 'arguments-and-options', 'environment', 'reads', 'writes', 'exit-codes']) assert.ok(at.includes(key), `${key} takes a comment`);
 });

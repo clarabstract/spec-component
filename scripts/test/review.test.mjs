@@ -123,10 +123,10 @@ test('a library page: the values of a union type or enum link to its export, in 
     const html = adapter.render(model, {});
     assert.match(html, /id="export-wallcheck"/);
     const { markdown } = await import('review-viewer/markdown.mjs');
-    const reply = markdown('`login_bypasses_rls` and `WallError` and `other`', adapter.richText(model));
-    assert.match(reply, /<a class="ref" href="#export-wallcheck"><code>login_bypasses_rls<\/code><\/a>/);
-    assert.match(reply, /<a class="ref" href="#export-wallerror"><code>WallError<\/code><\/a>/);
-    assert.match(reply, /<code>other<\/code>/);
+    const { linkOf } = await import('review-viewer/document-data.mjs');
+    const reply = markdown('`login_bypasses_rls` and `WallError` and `other`', (name) => linkOf(documentIn(html), name)).children[0];
+    const said = (n) => n.value ?? n.children.map(said).join('');
+    assert.deepEqual(reply.children.filter((n) => n.tagName).map((n) => [n.properties.href ?? null, said(n)]), [['#export-wallcheck', 'login_bypasses_rls'], ['#export-wallerror', 'WallError'], [null, 'other']]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
