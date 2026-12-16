@@ -2541,10 +2541,12 @@ function checkCoverage(options, solutions, schemaBuilt) {
 
 // The provenance record, review/provenance.yaml at the package root:
 // every entity, scalar, value type and operation has an entry saying
-// where it came from; any other key names something in the spec; each
-// entry is well formed. See SKILL.md, "Provenance record".
+// where it came from; any other key names something in the spec, or is
+// a decision on a finding (finding:<id>, whose list git doesn't hold,
+// so the id isn't looked up); each entry is well formed. See SKILL.md, "Provenance record".
 const PROVENANCE_FILE = 'review/provenance.yaml';
 const ORIGINS = ['told', 'built-on', 'own', 'from-solution', 'specialist'];
+const FINDING_KEY = /^finding:[a-z0-9]+(-[a-z0-9]+)*$/;
 let builtSchema = null;
 
 function checkProvenance(solutions) {
@@ -2576,7 +2578,7 @@ function checkProvenance(solutions) {
     const key = String(pair.key?.value);
     const line = lineOfNode(pair.key);
     recorded.add(key);
-    if (!items.includes(key) && !resolver.resolve(key, from).ok) {
+    if (!FINDING_KEY.test(key) && !items.includes(key) && !resolver.resolve(key, from).ok) {
       error('Provenance', `${key} names nothing in the spec`, PROVENANCE_FILE, line);
     }
     const entry = pair.value?.toJSON?.() ?? {};

@@ -14,6 +14,7 @@ const SPEC_FOLDER = 'spec';
 const PLAN_FOLDER = 'plan';
 const ORIGINS = ['told', 'built-on', 'own', 'from-solution', 'specialist'];
 const PROVENANCE = path.join('review', 'provenance.yaml');
+const FINDING_KEY = /^finding:[a-z0-9]+(-[a-z0-9]+)*$/;
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** 1-based line of an offset. */
@@ -200,7 +201,8 @@ export function startChecks(tool) {
 
   /**
    * The record at review/provenance.yaml names every item but those in
-   * `exempt`, and only items; each entry is well formed, and a
+   * `exempt`, and only items, apart from decisions on findings
+   * (finding:<id>); each entry is well formed, and a
    * from-solution entry's requirements are among the item's markers.
    */
   function checkProvenance(items, required, contract, itemWord, exempt = new Set()) {
@@ -223,7 +225,7 @@ export function startChecks(tool) {
       const key = String(pair.key.value);
       const line = lineOf(pair.key);
       recorded.add(key);
-      if (!byName.has(key)) error('Provenance', `${key} isn't ${/^[aeiou]/.test(itemWord) ? 'an' : 'a'} ${itemWord} of the contract`, shown, line);
+      if (!byName.has(key) && !FINDING_KEY.test(key)) error('Provenance', `${key} isn't ${/^[aeiou]/.test(itemWord) ? 'an' : 'a'} ${itemWord} of the contract`, shown, line);
       const entry = pair.value?.toJSON?.() ?? {};
       if (!ORIGINS.includes(entry.origin)) {
         error('Provenance', `${key}: origin must be one of ${ORIGINS.join(', ')}`, shown, line);

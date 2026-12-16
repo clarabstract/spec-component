@@ -570,7 +570,7 @@ function markdownDoc(model) {
 // ---- Findings ------------------------------------------------------------
 // spec-reviewer's findings (review/findings.yaml): a section of their own,
 // first, which the reviewer approves as a list after dismissing what isn't a
-// problem; and on each item a finding breaks, a tag and a link to it.
+// problem, in groups by what each is about; and on each item a finding breaks, a tag and a link to it.
 
 const KIND_TEXT = { code: 'code', spec: 'contract', plan: 'plan' };
 // what the two tags on a finding mean (spec-reviewer's docs/findings-format.md)
@@ -579,8 +579,16 @@ const KIND_WHY = {
   spec: { title: 'About the contract', text: 'The contract itself is what\u2019s wrong. The fix goes to the contract.' },
   plan: { title: 'About the plan', text: 'A requirement in the plan is what\u2019s wrong. The fix goes to the plan.' },
 };
+// the groups, in order: what each is about, and where an agreed finding goes
+const GROUPS = [
+  ['spec', () => 'The contract itself is wrong or unclear. The spec agent fixes the agreed ones in it. If a fix settles something you haven\u2019t decided, it comes back to you as a choice to tick.'],
+  ['code', () => 'The code doesn\u2019t do what the contract says. The agreed ones go back to the build, and the contract stays as it is.'],
+  ['plan', (solutions) => `A requirement in ${solutions.length ? `the plan${solutions.length === 1 ? '' : 's'} for ${solutions.map((s) => `\`${s}\``).join(' and ')}` : 'the plan'} is the problem. The agreed ones go to its planner, and the change to the plan comes back to you separately.`],
+];
 const SEVERITY_WHY = 'How much harm spec-reviewer thinks it would do if left: high, medium or low. It isn\u2019t an attention rating. If you disagree, comment on the finding, or dismiss it.';
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
+const LEVEL_RANK = { review: 0, maybe: 2, skip: 3 }; // an unrated one waits too, so it comes after those rated Look
+const rankOf = (f) => LEVEL_RANK[f.level] ?? 1;
 
 function findingItem(model, f, holders) {
   const refTo = model.items?.some((i) => i.name === holders.get(f.breaks)) || /\s/.test(f.breaks ?? '') ? keyRef : ref;
@@ -589,10 +597,10 @@ function findingItem(model, f, holders) {
   return {
     id: `finding:${f.id}`,
     kind: 'finding',
-    what: 'a finding',
+    what: `a ${KIND_TEXT[f.kind]} finding`,
     title: f.id,
     code: true,
-    tags: [{ icon: 'finding', text: KIND_TEXT[f.kind], why: KIND_WHY[f.kind] }, { text: f.severity, dot: f.severity, why: { title: `Severity: ${f.severity}`, text: SEVERITY_WHY } }],
+    tags: [{ icon: 'finding', text: KIND_TEXT[f.kind], why: KIND_WHY[f.kind], group: true }, { text: f.severity, dot: f.severity, why: { title: `Severity: ${f.severity}`, text: SEVERITY_WHY } }],
     body: f.text,
     fields: [
       f.breaks && { label: 'Affects', value: holders.get(f.breaks) && holders.get(f.breaks) !== f.breaks ? `\`${f.breaks}\`, in ${refTo(holders.get(f.breaks))}` : refTo(f.breaks) },
@@ -612,7 +620,7 @@ function findingItem(model, f, holders) {
 function findingsSection(model, holders) {
   const r = model.findings;
   if (!r) return null;
-  const list = [...r.findings].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+  const list = [...r.findings].sort((a, b) => rankOf(a) - rankOf(b) || SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
   const when = [r.mode === 'code' ? 'the code against the contract' : r.mode === 'spec' ? 'the contract against its slices' : null, r.commit ? `at \`${r.commit}\`${r.dirty ? ' with uncommitted changes' : ''}` : null, r.date].filter(Boolean).join(', ');
   return {
     key: 'findings',
@@ -620,9 +628,12 @@ function findingsSection(model, holders) {
     count: list.length,
     accepts: ['verdict', 'comment'],
     text: list.length
-      ? `spec-reviewer checked ${when || 'this component'}. Each finding is agreed unless you dismiss it: dismiss the ones that aren't problems, then approve the list. A comment on a finding goes to whoever fixes it.`
+      ? `spec-reviewer checked ${when || 'this component'}. Each finding is agreed unless you dismiss it: dismiss the ones that aren't problems, then approve the list. ${list.some((f) => f.level) ? 'Those rated Skip go ahead without waiting for that. ' : ''}A comment on a finding goes to whoever fixes it.`
       : `spec-reviewer checked ${when || 'this component'} and found nothing.`,
-    blocks: list.length ? [{ block: 'items', items: list.map((f) => findingItem(model, f, holders)) }] : [],
+    blocks: GROUPS.map(([kind, text]) => [kind, text, list.filter((f) => f.kind === kind)]).filter(([, , fs]) => fs.length).map(([kind, text, fs]) => ({
+      block: 'items', group: 'level', noun: 'findings', title: KIND_WHY[kind].title, text: text([...new Set(fs.map((f) => f.solution).filter(Boolean))]),
+      items: fs.map((f) => findingItem(model, f, holders)),
+    })),
   };
 }
 

@@ -14,13 +14,13 @@ import { loadRater } from 'review-viewer/attention.mjs';
 import { docAdapter } from 'review-viewer/review-doc.mjs';
 import { folderReader } from 'review-viewer/readers.mjs';
 import { contractDoc } from './review-doc.mjs';
-import { SpecLoadError, contractFiles, keptFiles, loadContract } from './review-model.mjs';
+import { FINDING_RATINGS, SpecLoadError, contractFiles, keptFiles, loadContract } from './review-model.mjs';
 import { classifyChanges } from './breaking-changes.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILLS_DIR = path.resolve(SKILL_DIR, '..');
 const fwd = (p) => p.replace(/\\/g, '/');
-const STATE = /^(spec\/|review\/((provenance|findings)\.yaml|attention\.json)$|spec-locations\.yaml$|package\.json$|SKILL\.md$)/;
+const STATE = /^(spec\/|review\/((provenance|findings)\.yaml|(findings-)?attention\.json)$|spec-locations\.yaml$|package\.json$|SKILL\.md$)/;
 
 export default docAdapter({
   name: 'spec-component',
@@ -28,9 +28,12 @@ export default docAdapter({
   url: import.meta.url,
   cli: fileURLToPath(new URL('./review-server.mjs', import.meta.url)),
   // rated refs are the provenance keys: an item's `on:` target, and its
-  // `note:` target when it is also a choice to tick
+  // `note:` target when it is also a choice to tick. A finding's is
+  // `finding:<id>`, and the findings' ratings are a file of their own: git
+  // leaves it out, as it does the findings, and each review run replaces both
   attention: {
-    targetOf: (ref) => [`on:${ref}`, `note:${ref}`],
+    file: ['review/attention.json', FINDING_RATINGS],
+    targetOf: (ref) => (ref.startsWith('finding:') ? ref : [`on:${ref}`, `note:${ref}`]),
     rater: () => loadRater([process.env.ATTENTION_RATER_DIR, path.join(SKILLS_DIR, 'attention-rater')]),
   },
   words: { agent: 'spec agent', work: 'contract' },
@@ -38,7 +41,7 @@ export default docAdapter({
   check: (dir) => (existsSync(path.join(dir, 'spec')) ? null : `${dir} has no spec/ folder`),
 
   files: {
-    watch: ['spec/**', 'review/provenance.yaml', 'review/findings.yaml', 'review/attention.json', 'spec-locations.yaml', 'package.json', 'SKILL.md'],
+    watch: ['spec/**', 'review/provenance.yaml', 'review/findings.yaml', 'review/attention.json', FINDING_RATINGS.file, 'spec-locations.yaml', 'package.json', 'SKILL.md'],
     state: (rel) => STATE.test(rel),
     snapshot: (reader) => contractFiles(reader),
     kept: (reader) => keptFiles(reader),

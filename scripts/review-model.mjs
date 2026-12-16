@@ -8,12 +8,16 @@
 import path from 'node:path';
 import { parse as parseGraphql, print, valueFromASTUntyped } from 'graphql';
 import YAML from 'yaml';
+import { readRatings } from 'review-viewer/attention.mjs';
 import { parseLibraryApi, traceHelpers } from './library-api.mjs';
 import { MARKDOWN_KINDS, findMarkdownContracts, parseMarkdownContract, readSkillFrontmatter } from './markdown-contract.mjs';
 
 const ts = (await import('typescript')).default;
 
 export class SpecLoadError extends Error {}
+
+// the ratings of spec-reviewer's findings, which count only for the findings they were made from
+export const FINDING_RATINGS = { file: 'review/findings-attention.json', of: 'review/findings.yaml' };
 
 const LIBRARY_CONTRACTS = ['spec/api.draft.d.ts', 'spec/api.d.ts', 'spec/api.draft.md', 'spec/api.md'];
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -41,7 +45,7 @@ export function contractFiles(reader) {
     }
   };
   walk('spec');
-  for (const rel of ['review/provenance.yaml', 'review/findings.yaml', 'review/attention.json', 'spec-locations.yaml', 'package.json']) if (reader.exists(rel)) out.push(rel);
+  for (const rel of ['review/provenance.yaml', 'review/findings.yaml', 'review/attention.json', FINDING_RATINGS.file, 'spec-locations.yaml', 'package.json']) if (reader.exists(rel)) out.push(rel);
   if (kindOf(reader) === 'skill' && reader.exists('SKILL.md')) out.push('SKILL.md');
   return out;
 }
@@ -83,7 +87,7 @@ function packageName(reader, dir) {
   return path.basename(dir);
 }
 
-// key -> { origin, requirements, quote?, date? }
+// key -> { origin, requirements, quote?, date? }, for the contract's items; a decision on a finding (finding:<id>) is the rating popup's to show
 function readProvenance(reader, lines) {
   const rel = 'review/provenance.yaml';
   if (!reader.exists(rel)) {
@@ -92,7 +96,7 @@ function readProvenance(reader, lines) {
   }
   const raw = readYaml(reader, rel, lines);
   if (!isObject(raw)) return new Map();
-  return new Map(Object.entries(raw).filter(([, v]) => isObject(v)).map(([k, v]) => [k, { origin: String(v.origin ?? ''), requirements: asList(v.requirements).map(String), quote: v.quote ?? null, date: v.date == null ? null : String(v.date instanceof Date ? v.date.toISOString().slice(0, 10) : v.date) }]));
+  return new Map(Object.entries(raw).filter(([k, v]) => isObject(v) && !k.startsWith('finding:')).map(([k, v]) => [k, { origin: String(v.origin ?? ''), requirements: asList(v.requirements).map(String), quote: v.quote ?? null, date: v.date == null ? null : String(v.date instanceof Date ? v.date.toISOString().slice(0, 10) : v.date) }]));
 }
 
 // The slices' requirement statements: reference -> { slice, key, statement }.
@@ -130,7 +134,8 @@ function readRequirements(reader, lines) {
 // spec-reviewer's findings (review/findings.yaml, spec-reviewer's
 // docs/findings-format.md), each with the lines it cites, read from the
 // package. A citation outside the package is shown as written, never read.
-// null when there is no findings file.
+// null when there is no findings file. `level`: its rating (review, maybe or
+// skip), null when nobody has rated the findings as they are now.
 const KINDS = ['code', 'spec', 'plan'];
 const SEVERITIES = ['high', 'medium', 'low'];
 function readFindings(reader, lines) {
@@ -138,6 +143,10 @@ function readFindings(reader, lines) {
   if (!reader.exists(rel)) return null;
   const raw = readYaml(reader, rel, lines);
   if (!isObject(raw)) return null;
+  let rated = {};
+  try {
+    rated = readRatings('', reader, FINDING_RATINGS.file, FINDING_RATINGS.of)?.items ?? {};
+  } catch {} // the review server says what is wrong with them
   const findings = [];
   const seen = new Set();
   for (const [i, f] of asList(raw.findings).entries()) {
@@ -151,6 +160,7 @@ function readFindings(reader, lines) {
     for (const c of cites) if (c.problem) lines.push(`${rel}: ${f.id}: ${c.problem}`);
     findings.push({
       id: f.id,
+      level: rated[`finding:${f.id}`]?.level ?? null,
       kind: KINDS.includes(f.kind) ? f.kind : 'code',
       severity: SEVERITIES.includes(f.severity) ? f.severity : 'medium',
       text: String(f.text ?? '').trim(),

@@ -121,7 +121,7 @@ function start(...args) {
 }
 
 // What the commands are, from the usage text: the server itself, then each.
-const COMMANDS = ['serve', 'watch', 'reply', 'outcome', 'revising', 'revised', 'calibrate', 'reviewer'];
+const COMMANDS = ['serve', 'watch', 'reply', 'outcome', 'revising', 'revised', 'calibrate', 'findings', 'reviewer'];
 
 test('the kinds here are the kinds the skill has', () => {
   const table = readFileSync(path.join(SKILL, 'SKILL.md'), 'utf8').split('## Kinds')[1].split('\n## ')[0];
@@ -201,6 +201,20 @@ for (const [kind, c] of Object.entries(CASES)) {
       assert.match(JSON.stringify(questions), /Because\./);
       server.process.kill();
       await watcher.exited();
+    });
+
+    test('findings: one nobody has rated waits; a decision on it keeps the contract\'s checks clean', () => {
+      const dir = packageOf(c);
+      assert.equal(ok('findings', dir).out, 'WAIT too-vague (a contract finding): not rated\nWAITING FOR THE REVIEWER: 1\n');
+      const decided = 'finding:too-vague:\n  origin: specialist\n  specialist: security\n  decision: Upheld\n  why: For the test\n  checked: [x]\n  date: 2026-12-15\n';
+      writeFileSync(path.join(dir, 'review/provenance.yaml'), `${readFileSync(path.join(dir, 'review/provenance.yaml'), 'utf8').trimEnd()}\n${decided}`);
+      const [script, ...flags] = c.checker.split(' ');
+      const check = () => spawnSync(process.execPath, [path.join(SCRIPTS, script), path.join(dir, 'spec'), ...flags], { encoding: 'utf8' }).stdout;
+      assert.doesNotMatch(check(), /^Provenance:/m); // the copy lacks the packages beside it, which the check also says
+      writeFileSync(path.join(dir, 'review/provenance.yaml'), readFileSync(path.join(dir, 'review/provenance.yaml'), 'utf8').replace('origin: specialist\n  specialist: security', 'origin: somebody'));
+      assert.match(check(), /finding:too-vague: origin must be one of/);
+      // it is the rating popup's to show: nothing on the page is drawn for it
+      assert.ok(!adapter.load(dir).model.provenance.has('finding:too-vague'));
     });
 
     test('revising and revised: the old version is kept aside, then let go', () => {
