@@ -63,7 +63,7 @@ If the component's folder or its key is missing, ask for them before reading any
 
    **The review page.** The drafts are for reference; the review page is what the person decides on. Start `node scripts/review-server.mjs <package>` as a background process (it needs Node, and `npm install` run once in `scripts/`), fix what it reports, and give the person its URL along with the summary. If you're a Claude Code session, start it with `--wake-command` running `scripts/wake-claude-code.mjs`, so questions asked while nobody watches still get answered. Watch it with its `watch` command while they review, and answer each `QUESTION` line with its `reply` command, as short as the question allows. Never write the person's verdicts or answers yourself. A `QUESTION` with `"kind": "find-decision"` means the person says they already decided that item: find their own words for it in your conversation and reply with `--propose-quote "<their words>"` (and `--propose-date` when you know the day), or say you found nothing; the server writes the `told` entry in `review/provenance.yaml` when they confirm it. The page writes that file and never commits it, so that is yours to do: see [Review records](#review-records). Whenever you edit the drafts while the page is up, run its `revising` command before the first edit and `revised` once the checks pass, so the page never shows a half-applied contract.
 
-   **Applying their answers.** When they say they're done, read `review/answers.yaml` at the package root and apply it like spoken feedback. If any entry has `factors` (their corrections to the attention ratings), first run `node scripts/review-server.mjs calibrate <package> --reviewers-root <root> --reviewer <name>`, which writes the corrections to their calibration log. Write an outcome with the `outcome` command for every comment and every overruled item (on a spec-reviewer finding, add `--status fixed`, `moot` or `not-fixed`: only the first two take it off their list), then remove the entries you applied once the person has seen the outcomes. Never remove `factors` entries without calibrating, or the corrections are lost. Then run `node scripts/commit-records.mjs <package>` again, which picks up anything the page wrote to the provenance record and the ratings you changed. If you can't keep a background process running, take their answers in chat instead.
+   **Applying their answers.** When they say they're done, read `review/answers.yaml` at the package root and apply it like spoken feedback. If any entry has `factors` (their corrections to the attention ratings), first run `node scripts/review-server.mjs calibrate <package> --reviewers-root <root> --reviewer <name>`, which writes the corrections to their calibration log. Write an outcome with the `outcome` command for every comment and every overruled item, saying only what changed, where, and what is still to do, in a sentence or two, then remove the entries you applied once the person has seen the outcomes. Never remove `factors` entries without calibrating, or the corrections are lost. Then run `node scripts/commit-records.mjs <package>` again, which picks up anything the page wrote to the provenance record and the ratings you changed. If you can't keep a background process running, take their answers in chat instead. If `review/findings.yaml` lists anything, follow [A reviewer's findings](#a-reviewers-findings) too: those don't all wait for the person.
 
 7. **Write the files.** On approval, rename each draft to its final name and run the checker again. A provisional decision the person changed becomes `told`, with their words. Then commit the approved contract together with its records, as [Review records](#review-records) says.
 
@@ -108,15 +108,16 @@ Caller:
     - framework-runtime:requirements.auth.caller-from-token
 ```
 
-An item whose requirements say what it is but not every value or behaviour a caller would notice, such as a table of codes or a limit, is `own`. Naming an item, or choosing how to group capabilities into items, doesn't make it `own` by itself. A helper that exists only to type another item needs no entry. Claim `told` only with a quote that covers the whole item. When the item changes, change its entry; when it's removed, remove the entry.
+An item whose requirements say what it is but not every value or behaviour a caller would notice, such as a table of codes or a limit, is `own`. Naming an item, or choosing how to group capabilities into items, doesn't make it `own` by itself. A helper that exists only to type another item needs no entry. A decision on a reviewer's finding is recorded here too, under `finding:<id>` (the attention-rater skill's provenance format, "Findings"). Claim `told` only with a quote that covers the whole item. When the item changes, change its entry; when it's removed, remove the entry.
 
 ## Review records
 
-Two files in `review/` are records: `review/provenance.yaml` and `review/attention.json`. Nothing can rebuild them (the provenance record holds the person's and the specialists' decisions, and a later rating starts from the earlier one), so they're committed, and kept after approval. Everything else in `review/` is working state that stays out of git: the person's answers and questions (you apply and remove them, and no later stage waits on a verdict that stays, unlike a plan's "cases reviewed" ticks), a reviewer's `findings.yaml`, which each review run replaces, and the server's own files. So is `findings/`.
+Two files in `review/` are records: `review/provenance.yaml` and `review/attention.json`. Nothing can rebuild them (the provenance record holds the person's and the specialists' decisions, and a later rating starts from the earlier one), so they're committed, and kept after approval. Everything else in `review/` is working state that stays out of git: the person's answers and questions (you apply and remove them, and no later stage waits on a verdict that stays, unlike a plan's "cases reviewed" ticks), a reviewer's `findings.yaml` and its ratings, `findings-attention.json`, which each review run replaces, and the server's own files. So is `findings/`.
 
 `node scripts/commit-records.mjs <package>` does both halves. It commits the two records and nothing else, whatever is changed or staged, so a contract edited in place still shows as an uncommitted diff, and it adds the ignore lines the package's `.gitignore` lacks. Run it:
 
 - in step 6, once the rater has run and any specialist decision is recorded, before you start the review page;
+- when you record a decision on a finding, except one that shows a weakness in a repository others can read: run it once the fix is in;
 - each time you apply the person's answers, and whenever you see the page has written a decision to the provenance record. The page only writes the file. You commit it;
 - whenever you change either record outside a review.
 
@@ -142,6 +143,32 @@ When speccing shows that a slice is wrong, write a short Markdown file in the pa
 - **A change would break a solution's requirements.**
 
 The finding is carried to that solution's planner. Once its plan is revised and the slice copied in again, this skill runs again in a new session.
+
+## A reviewer's findings
+
+spec-reviewer writes what it finds to `review/findings.yaml`: about the contract (`kind: spec`), the code (`code`) or a solution's plan (`plan`). The thread that works on them follows this section: the spec thread after a review of the contract, the build thread after a review of the code. The contract's own approval is separate (step 6).
+
+1. **Have them rated first,** before fixing or showing anything. Run the attention-rater as an independent subagent, as in step 6: never rate them yourself, because you're the one who will fix them. Give it the package folder, the items (`finding:<id>`, each read from `review/findings.yaml`), the reviewer, `review/findings-attention.json` as the output, and `review/findings.yaml` as what they're rated from. Rate the whole list again after every review run, with no previous ratings: ids are kept from run to run, what they say may not be. Until that's done the old ratings count for nothing and every finding waits. A finding it routes to a specialist goes there as in step 6. Record the decision in the provenance record under `finding:<id>`, then rate again.
+
+2. **See what goes ahead:** `node scripts/review-server.mjs findings <package>`. It reads the findings, their ratings, the provenance record and the person's answers the way the review page does, and prints a line for each finding. **The rule: a finding goes ahead without the person when it's rated Skip or a specialist that decides alone has decided it. One rated Look or Maybe, or not rated, waits until they agree with it or approve the list. One they dismissed is left alone, whatever its rating.** Act on what the command prints, never on your own reading of the files:
+
+   | It prints | Do |
+   | --- | --- |
+   | `GO` | Work on it now, even while others wait. If a specialist decided it, do what its decision says, which may be nothing |
+   | `WAIT` | Leave it for the person, on the review page |
+   | `SPECIALIST` | Have the specialist look at it. The person isn't asked |
+   | `UNDO` | They dismissed it after you fixed it. Take that fix back, and nothing else. If something built since relies on it, say so in the outcome and ask before undoing more. If it was a plan finding, delete its file from `findings/`, or if the planner already has it, have the planner told. Then write an outcome without a status |
+   | `DISMISSED`, `DONE` | Nothing |
+
+3. **Work on those that go ahead:** contract findings in the contract (with `revising` and `revised`), code findings in the code. What isn't yours to change goes to the thread that can change it: a contract finding from a review of the code goes to the spec thread. Plan findings come last, because a file in `findings/` stops this component: write `findings/<id>.md` for each, as [Findings](#findings) says, with the person's comment on it if there is one. Then it's routed like any other.
+
+4. **If it prints `WAITING FOR THE REVIEWER: none`, carry on** with the next step. Tell the person in a line or two what was found and done, as a note and not a request. Otherwise give them the page's URL and how many wait. When their answers are in, run the command again and start over from step 2.
+
+5. **Write an outcome on each finding you finished,** with the `outcome` command: what changed, where, and what is still to do, in a sentence or two ("`confirmBooking` now refuses a cancelled booking, in `confirm-booking.ts`. The README still describes the old behaviour."). Add `--status fixed`, `moot` (it no longer applies) or `not-fixed` (you disagree, or it's theirs to decide: this one waits for them whatever its rating). Not who decided it, why, whether it needs them, or that a reviewer confirmed it: the provenance record and the rating say that, and the page shows both.
+
+**A fix that settles something new is a choice, not an outcome.** When the contract change goes further than the finding and the person's decisions, such as a value nobody gave, record the changed item as `own` or `built-on`, remove any earlier verdict on it from `review/answers.yaml`, and run the attention-rater on it again with the contract's ratings. It's then on the page's list of choices to tick, whether or not the findings were approved, and its rating says whether it waits. Never ask for agreement in an outcome: nobody is shown it as a question.
+
+When a review run no longer lists a finding, remove its entry from the provenance record.
 
 ## Checks
 
