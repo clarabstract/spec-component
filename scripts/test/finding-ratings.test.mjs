@@ -134,6 +134,27 @@ test('a choice recorded after the list was approved still waits for the reviewer
   assert.deepEqual(left(), ['note:parseRoomCode']);
 });
 
+test('a comment is answered by an outcome that gives its sum back, and by no other', { skip: !RATER && 'no attention-rater skill' }, () => {
+  const dir = folder({ rated: RATINGS, answers: [{ finding: 'spec-high-skip', comment: 'Leave it' }] });
+  const line = (id) => said(run('findings', dir).stdout, id);
+  assert.match(line('spec-high-skip'), /^ANSWER/);
+  assert.match(run('outcome', dir, '--finding', 'spec-high-skip', '--status', 'fixed', '--text', 'Done.').stderr, /STILL HAS NO ANSWER/);
+  assert.match(line('spec-high-skip'), /^ANSWER/);
+  const sum = /^  COMMENT \[answers (\S+)\]: Leave it$/m.exec(run('findings', dir).stdout)[1];
+  assert.doesNotMatch(run('outcome', dir, '--finding', 'spec-high-skip', '--answers', sum, '--status', 'not-fixed', '--text', 'Taken back.').stderr, /NO ANSWER/);
+  assert.match(line('spec-high-skip'), /^WAIT .*handed back/);
+});
+
+test('a record of decisions that can\'t be read is said, and stops everything', () => {
+  for (const name of ['findings-provenance.yaml', 'provenance.yaml']) {
+    const dir = folder({ rated: RATINGS });
+    writeFileSync(path.join(dir, 'review', name), 'finding:a: {origin: own\n  bad');
+    const r = spawnSync(process.execPath, [SERVER, 'findings', dir], { encoding: 'utf8' });
+    assert.equal(r.status, 1, name);
+    assert.ok(r.stderr.includes(`review/${name}`), r.stderr);
+  }
+});
+
 // ---- a second run, with what the first one left ----
 
 const commit = (dir) => {
