@@ -125,7 +125,7 @@ test('a choice recorded after the list was approved still waits for the reviewer
   const dir = folder({ rated: RATINGS, answers });
   const file = path.join(dir, 'review/provenance.yaml');
   const record = YAML.parse(readFileSync(file, 'utf8'));
-  const left = () => selectReview(adapter.targets(adapter.load(dir).model), { answers, attention: null }).rows.map((r) => r.id);
+  const left = () => selectReview(adapter.targets(adapter.load(dir).model), { answers: answers.map((a) => ({ ...a, outdated: [] })), attention: null }).rows.map((r) => r.id);
   for (const k of Object.keys(record)) if (record[k].origin !== 'told') record[k] = { origin: 'told', quote: 'yes', date: '2026-12-15' };
   writeFileSync(file, YAML.stringify(record));
   assert.deepEqual(left(), [], 'everything is settled');
