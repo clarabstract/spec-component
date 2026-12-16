@@ -15,6 +15,25 @@ const PLAN_FOLDER = 'plan';
 const ORIGINS = ['told', 'built-on', 'own', 'from-solution', 'specialist'];
 const PROVENANCE = path.join('review', 'provenance.yaml');
 const FINDING_KEY = /^finding:[a-z0-9]+(-[a-z0-9]+)*$/;
+
+// What is wrong in review/findings-provenance.yaml, the decisions on findings
+// that are still open, when it is there: [{ message, file, line }].
+export function openDecisionProblems(packageRoot) {
+  const shown = 'review/findings-provenance.yaml';
+  const file = path.join(packageRoot, ...shown.split('/'));
+  if (!fs.existsSync(file)) return [];
+  const text = fs.readFileSync(file, 'utf8');
+  const doc = parseDocument(text);
+  if (doc.errors.length || (doc.contents && !isMap(doc.contents))) return [{ message: `${shown} isn't a mapping of finding:<id> to decisions`, file: shown, line: 1 }];
+  return (doc.contents?.items ?? []).flatMap((pair) => {
+    const key = String(pair.key?.value);
+    const entry = pair.value?.toJSON?.() ?? {};
+    const problem = !FINDING_KEY.test(key) ? `${key} isn't finding:<id>; only decisions on findings go here`
+      : !ORIGINS.includes(entry.origin) ? `${key}: origin must be one of ${ORIGINS.join(', ')}`
+        : entry.origin === 'told' && !(entry.quote && entry.date) ? `${key}: told needs the person's quote and the date` : null;
+    return problem ? [{ message: problem, file: shown, line: text.slice(0, pair.key?.range?.[0] ?? 0).split('\n').length }] : [];
+  });
+}
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** 1-based line of an offset. */
@@ -206,6 +225,7 @@ export function startChecks(tool) {
    * from-solution entry's requirements are among the item's markers.
    */
   function checkProvenance(items, required, contract, itemWord, exempt = new Set()) {
+    for (const p of openDecisionProblems(packageRoot)) error('Provenance', p.message, p.file, p.line);
     const file = path.join(packageRoot, PROVENANCE);
     const shown = PROVENANCE.split(path.sep).join('/');
     if (!fs.existsSync(file)) {

@@ -70,6 +70,7 @@ import {
   visit as visitYaml,
 } from 'yaml';
 import { createResolver, pathKey, withoutByteOrderMark } from 'spec-links';
+import { openDecisionProblems } from './contract-checks.mjs';
 
 // ---------------------------------------------------------------------
 // Tables. These mirror references/entity-spec-format.md: every YAML
@@ -2550,6 +2551,7 @@ const FINDING_KEY = /^finding:[a-z0-9]+(-[a-z0-9]+)*$/;
 let builtSchema = null;
 
 function checkProvenance(solutions) {
+  for (const p of openDecisionProblems(ownRoot)) error('Provenance', p.message, p.file, p.line);
   const absolute = path.join(ownRoot, ...PROVENANCE_FILE.split('/'));
   if (!fs.existsSync(absolute)) {
     error('Provenance', `${PROVENANCE_FILE} is missing; it records where each item came from`, PROVENANCE_FILE, 1);

@@ -192,7 +192,7 @@ for (const [kind, c] of Object.entries(CASES)) {
       const { ask } = await send('mutation($t: ID!) { ask(target: $t, text: "Why?") { id } }', { t: `on:${c.choice}` });
       await watcher.until(new RegExp(`QUESTION .*"id":"${ask.id}"`));
       await send('mutation($i: AnswerInput!) { answer(input: $i) { target } }', { i: { target: `note:${c.choice}`, verdict: 'accept' } });
-      await send('mutation($i: AnswerInput!) { answer(input: $i) { target } }', { i: { target: 'at:findings', verdict: 'accept' } });
+      await send('mutation($i: AnswerInput!, $v: String) { answer(input: $i, seenVersion: $v) { target } }', { i: { target: 'at:findings', verdict: 'accept' }, v: (await send('{ review { version } }')).review.version });
       const saved = answers(dir);
       assert.equal(saved.find((a) => a.note === c.choice).verdict, 'accept');
       assert.equal(saved.find((a) => a.at === 'findings').verdict, 'accept');
@@ -213,6 +213,9 @@ for (const [kind, c] of Object.entries(CASES)) {
       assert.doesNotMatch(check(), /^Provenance:/m); // the copy lacks the packages beside it, which the check also says
       writeFileSync(path.join(dir, 'review/provenance.yaml'), readFileSync(path.join(dir, 'review/provenance.yaml'), 'utf8').replace('origin: specialist\n  specialist: security', 'origin: somebody'));
       assert.match(check(), /finding:too-vague: origin must be one of/);
+      writeFileSync(path.join(dir, 'review/findings-provenance.yaml'), 'finding:other-one:\n  origin: nobody\nthing:\n  origin: own\n');
+      assert.match(check(), /finding:other-one: origin must be one of[^\n]*findings-provenance\.yaml:1/);
+      assert.match(check(), /thing isn't finding:<id>/);
       // it is the rating popup's to show: nothing on the page is drawn for it
       assert.ok(!adapter.load(dir).model.provenance.has('finding:too-vague'));
     });

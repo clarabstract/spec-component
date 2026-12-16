@@ -20,7 +20,7 @@ import { classifyChanges } from './breaking-changes.mjs';
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILLS_DIR = path.resolve(SKILL_DIR, '..');
 const fwd = (p) => p.replace(/\\/g, '/');
-const STATE = /^(spec\/|review\/((provenance|findings)\.yaml|(findings-)?attention\.json)$|spec-locations\.yaml$|package\.json$|SKILL\.md$)/;
+const STATE = /^(spec\/|review\/((provenance|findings|findings-provenance)\.yaml|(findings-)?attention\.json)$|spec-locations\.yaml$|package\.json$|SKILL\.md$)/;
 
 export default docAdapter({
   name: 'spec-component',
@@ -41,7 +41,7 @@ export default docAdapter({
   check: (dir) => (existsSync(path.join(dir, 'spec')) ? null : `${dir} has no spec/ folder`),
 
   files: {
-    watch: ['spec/**', 'review/provenance.yaml', 'review/findings.yaml', 'review/attention.json', FINDING_RATINGS.file, 'spec-locations.yaml', 'package.json', 'SKILL.md'],
+    watch: ['spec/**', 'review/provenance.yaml', 'review/findings.yaml', 'review/findings-provenance.yaml', 'review/attention.json', FINDING_RATINGS.file, 'spec-locations.yaml', 'package.json', 'SKILL.md'],
     state: (rel) => STATE.test(rel),
     snapshot: (reader) => contractFiles(reader),
     kept: (reader) => keptFiles(reader),
@@ -57,7 +57,7 @@ export default docAdapter({
   codeFiles: [new URL('./review-doc.mjs', import.meta.url), new URL('./review-model.mjs', import.meta.url), new URL('./lifecycle-diagram.mjs', import.meta.url), new URL('./library-api.mjs', import.meta.url), new URL('./markdown-contract.mjs', import.meta.url), new URL('./contract-checks.mjs', import.meta.url), new URL('./breaking-changes.mjs', import.meta.url)],
 
   answerer: {
-    readFirst: (dir) => `You are a new session and know only what is on disk. Before answering, read the contract in ${fwd(path.join(dir, 'spec'))} (drafts shadow their finals), the provenance record ${fwd(path.join(dir, 'review', 'provenance.yaml'))}, and ${fwd(path.join(SKILL_DIR, 'SKILL.md'))} with the reference for the component's kind in ${fwd(path.join(SKILL_DIR, 'references'))}.`,
+    readFirst: (dir) => `You are a new session and know only what is on disk. Before answering, read the contract in ${fwd(path.join(dir, 'spec'))} (drafts shadow their finals), the provenance record ${fwd(path.join(dir, 'review', 'provenance.yaml'))}, for a question on a finding the decisions on open findings in ${fwd(path.join(dir, 'review', 'findings-provenance.yaml'))} if it's there, and ${fwd(path.join(SKILL_DIR, 'SKILL.md'))} with the reference for the component's kind in ${fwd(path.join(SKILL_DIR, 'references'))}.`,
     readable: (dir) => [dir, SKILL_DIR],
     held: (copy) => `The spec agent is revising the contract right now, so the files in spec/ may be half-edited. The reviewer sees the version from before the revision, and asks about that one. It is copied, with the same layout, to ${copy}: read the contract and the provenance record from there instead, and answer about that version. If the question touches something the revision may change, say so briefly.`,
     unfinished: "The spec agent's last revision of the contract didn't finish cleanly, so the files may be half-edited. If something in them looks inconsistent, say so rather than explaining it away.",

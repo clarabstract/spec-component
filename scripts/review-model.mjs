@@ -181,13 +181,21 @@ function readFindings(reader, lines) {
   const reviewed = isObject(raw.reviewed) ? raw.reviewed : {};
   return {
     broken,
-    run: textSum(reader.read(rel)),
+    run: textSum(JSON.stringify(plain(raw))), // the run as it reads, however the file is laid out
     mode: raw.mode === 'spec' || raw.mode === 'code' ? raw.mode : null,
     commit: reviewed.commit == null ? null : String(reviewed.commit),
     dirty: reviewed.dirty === true,
     date: reviewed.date == null ? null : String(reviewed.date instanceof Date ? reviewed.date.toISOString().slice(0, 10) : reviewed.date),
     findings,
   };
+}
+
+// A value with its keys in order and the white space in its text collapsed.
+function plain(v) {
+  if (v instanceof Date) return v.toISOString();
+  if (Array.isArray(v)) return v.map(plain);
+  if (isObject(v)) return Object.fromEntries(Object.keys(v).sort().map((k) => [k, plain(v[k])]));
+  return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : v;
 }
 
 // "path:line" or "path:line-line", relative to the package root

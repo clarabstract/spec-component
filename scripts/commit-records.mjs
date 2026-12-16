@@ -11,10 +11,11 @@
 // questions that are applied and removed, the server's own files, a
 // reviewer's findings list that each review run replaces.
 //
-// A decision on a reviewer's finding (a finding:<id> entry of the provenance
-// record) can describe a weakness that is still there, so it is left out of
-// the commit until the finding's outcome is fixed or moot, as the `findings`
-// command has it (DONE). The file itself keeps it, and shows as changed.
+// A decision on a reviewer's finding can describe a weakness that is still
+// there, so while the finding is open its entry is in a file git never gets,
+// review/findings-provenance.yaml. Once the finding is fixed or moot, as the
+// `findings` command has it, this moves the entry to the provenance record
+// and commits it with the rest.
 //
 // It commits only the records (and the .gitignore lines it adds), whatever
 // else is staged or changed, so it is safe to run while a contract is
@@ -24,14 +25,13 @@
 //   UNCHANGED                 they were already committed as they are
 //   NO-HISTORY <why>          they could not be committed; tell the person
 //
-// and, before it, a HELD line for each decision left out, and an IGNORED
+// and, before it, a MOVED line for each decision moved, and an IGNORED
 // line for each record the repository's ignore rules keep out. A repository that ignores spec/ keeps the contract out
 // on purpose, and the records stay out with it.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -45,9 +45,9 @@ export const IGNORE_LINES = [
 ];
 const IGNORE_COMMENT = '# Review working files. The review records are committed.';
 
-function git(dir, args, { index, input } = {}) {
+function git(dir, args) {
   try {
-    const out = execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', input: input ?? '', stdio: ['pipe', 'pipe', 'pipe'], ...(index ? { env: { ...process.env, GIT_INDEX_FILE: index } } : {}) });
+    const out = execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     return { code: 0, out };
   } catch (error) {
     if (typeof error.status !== 'number') throw error;
@@ -55,8 +55,8 @@ function git(dir, args, { index, input } = {}) {
   }
 }
 
-function must(dir, args, opts) {
-  const result = git(dir, args, opts);
+function must(dir, args) {
+  const result = git(dir, args);
   if (result.code !== 0) throw new Error(`git ${args.join(' ')} failed: ${(result.err || result.out).trim()}`);
   return result.out;
 }
@@ -87,48 +87,38 @@ function ensureIgnoreLines(dir, lines) {
 }
 
 const PROVENANCE = 'review/provenance.yaml';
+export const OPEN_DECISIONS = 'review/findings-provenance.yaml';
 
-// The provenance record without the decisions on findings that aren't in
-// `settled`, every other byte as it was: { text, held }, or null when there is nothing to leave out.
-function withoutOpen(file, settled) {
-  const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-  if (!text.includes('finding:')) return null;
-  const doc = createRequire(import.meta.url)('yaml').parseDocument(text);
-  const pairs = doc.contents?.items;
-  if (doc.errors.length || !Array.isArray(pairs) || doc.contents.flow) throw new Error(`${PROVENANCE} can't be read entry by entry, and may hold decisions on open findings. Nothing was committed.`);
-  const starts = pairs.map((p) => p.key.range[0]);
-  const held = [];
-  let out = text.slice(0, starts[0]);
-  pairs.forEach((p, i) => {
-    const key = String(p.key.value);
-    if (key.startsWith('finding:') && !settled.has(key.slice('finding:'.length))) held.push(key);
-    else out += text.slice(starts[i], starts[i + 1] ?? text.length);
-  });
-  return held.length ? { text: out, held } : null;
-}
-
-// Commits `paths` with `text` in place of the provenance record's, from an
-// index of its own, so neither the file nor what is staged is touched.
-// Returns whether there was anything to commit.
-function commitWith(dir, paths, text, message) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-records-index-'));
-  const own = { index: path.join(tmp, 'index') };
-  try {
-    if (git(dir, ['rev-parse', '--verify', '-q', 'HEAD']).code === 0) must(dir, ['read-tree', 'HEAD'], own);
-    const others = paths.filter((p) => p !== PROVENANCE);
-    if (others.length) must(dir, ['add', '-A', '-f', '--', ...others], own);
-    const at = `${must(dir, ['rev-parse', '--show-prefix']).trim()}${PROVENANCE}`;
-    if (text.trim()) {
-      const blob = must(dir, ['hash-object', '-w', '--stdin', `--path=${PROVENANCE}`], { input: text }).trim();
-      must(dir, ['update-index', '--add', '--cacheinfo', `100644,${blob},${at}`], own);
-    } else git(dir, ['rm', '-q', '--cached', '--ignore-unmatch', '--', PROVENANCE], own);
-    if (git(dir, ['diff', '--cached', '--quiet', '--', ...paths], own).code === 0) return false;
-    must(dir, ['commit', '-q', '-m', message], own);
-    git(dir, ['reset', '-q', '--', ...paths]); // the real index follows the commit
-    return true;
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+// Moves the decisions on findings in `settled` (their ids) from the file of
+// open ones to the provenance record, which git gets. As data: a comment in
+// the open file stays behind. The record is written first, so a decision is
+// never in neither file. Returns the keys moved.
+function moveSettled(dir, settled) {
+  const from = path.join(dir, OPEN_DECISIONS);
+  if (!settled.size || !fs.existsSync(from)) return [];
+  const { isMap, parseDocument, stringify } = createRequire(import.meta.url)('yaml');
+  const read = (file) => {
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    const doc = parseDocument(text);
+    if (doc.errors.length || (doc.contents && !isMap(doc.contents))) throw new Error(`${path.relative(dir, file).replace(/\\/g, '/')} can't be read as a mapping of entries. Nothing was moved or committed.`);
+    return { text, doc, entries: doc.toJS() ?? {} };
+  };
+  const open = read(from);
+  const keys = Object.keys(open.entries).filter((k) => k.startsWith('finding:') && settled.has(k.slice('finding:'.length)));
+  if (!keys.length) return [];
+  const to = path.join(dir, PROVENANCE);
+  const record = read(to);
+  const moved = Object.fromEntries(keys.map((k) => [k, open.entries[k]]));
+  let text;
+  if (record.doc.contents?.flow || keys.some((k) => k in record.entries)) {
+    for (const k of keys) record.doc.set(k, record.doc.createNode(moved[k]));
+    text = record.doc.toString({ lineWidth: 0 });
+  } else text = `${record.text}${!record.text || record.text.endsWith('\n') ? '' : '\n'}${stringify(moved, { lineWidth: 0 })}`; // every other byte as it was
+  fs.writeFileSync(to, text);
+  for (const k of keys) open.doc.delete(k);
+  if (open.doc.contents.items.length) fs.writeFileSync(from, open.doc.toString({ lineWidth: 0 }));
+  else fs.rmSync(from);
+  return keys;
 }
 
 // `settled`: the ids of the findings whose outcome is fixed or moot.
@@ -151,6 +141,7 @@ export function commitRecords(folder, {
   }
   const stopped = inProgress(dir);
   if (stopped) throw new Error(`A merge, rebase or cherry-pick is in progress in this repository (${stopped}). Finish or abort it, then run this again. Nothing was changed.`);
+  for (const key of moveSettled(dir, settled)) notes.push(`MOVED ${key} to ${PROVENANCE} (it's fixed or moot)`);
   // A record that is gone from disk but still tracked counts: its deletion
   // is committed, so git doesn't keep answers that were applied and removed.
   const present = records.filter((record) => fs.existsSync(path.join(dir, record)) || tracked(dir, record));
@@ -165,8 +156,6 @@ export function commitRecords(folder, {
   }
 
   const paths = [...kept];
-  const open = kept.includes(PROVENANCE) ? withoutOpen(path.join(dir, PROVENANCE), settled) : null;
-  for (const key of open?.held ?? []) notes.push(`HELD ${key} (its outcome isn't fixed or moot, so git doesn't get it yet: run this again when it is)`);
   // Leave the ignore file alone where the repository already has its own
   // rule for a record, and never fold the person's uncommitted edits to it
   // into this commit.
@@ -178,17 +167,15 @@ export function commitRecords(folder, {
     }
   }
 
+  if (fs.existsSync(path.join(dir, OPEN_DECISIONS)) && (!ignored(dir, OPEN_DECISIONS) || tracked(dir, OPEN_DECISIONS))) notes.push(`NOTE git doesn't ignore ${OPEN_DECISIONS}, which may describe open weaknesses: ignore it, and don't commit it`);
+
   // -f: a record that is already tracked can sit under a directory rule
   // check-ignore doesn't report. -A: a tracked record deleted from disk.
-  if (open) {
-    if (!commitWith(dir, paths, open.text, message)) return { status: 'UNCHANGED', notes };
-  } else {
-    must(dir, ['add', '-A', '-f', '--', ...paths]);
-    if (git(dir, ['diff', '--cached', '--quiet', '--', ...paths]).code === 0) {
-      return { status: 'UNCHANGED', notes };
-    }
-    must(dir, ['commit', '-q', '-m', message, '--only', '--', ...paths]);
+  must(dir, ['add', '-A', '-f', '--', ...paths]);
+  if (git(dir, ['diff', '--cached', '--quiet', '--', ...paths]).code === 0) {
+    return { status: 'UNCHANGED', notes };
   }
+  must(dir, ['commit', '-q', '-m', message, '--only', '--', ...paths]);
   const sha = must(dir, ['rev-parse', '--short', 'HEAD']).trim();
   return { status: 'COMMITTED', detail: `${sha} ${paths.join(' ')}`, notes };
 }
@@ -198,7 +185,7 @@ async function settledIn(dir) {
   try {
     const [{ findingsNow }, { default: adapter }] = await Promise.all([import('review-viewer/review-server.mjs'), import('./review-adapter.mjs')]);
     const { findings, broken } = await findingsNow(dir, { adapter });
-    return new Set(broken.length ? [] : findings.filter((f) => f.does === 'done').map((f) => f.id));
+    return new Set(broken.length ? [] : findings.filter((f) => f.finished).map((f) => f.id));
   } catch {
     return new Set();
   }
@@ -217,8 +204,7 @@ export async function runCli(argv, options) {
     return 2;
   }
   try {
-    const provenance = path.join(path.resolve(rest[0]), PROVENANCE);
-    const decisions = fs.existsSync(provenance) && fs.readFileSync(provenance, 'utf8').includes('finding:');
+    const decisions = fs.existsSync(path.join(path.resolve(rest[0]), OPEN_DECISIONS));
     const result = commitRecords(rest[0], { ...(decisions ? { settled: await settledIn(rest[0]) } : {}), ...options, ...(message ? { message } : {}) });
     for (const note of result.notes) console.log(note);
     console.log(result.detail ? `${result.status} ${result.detail}` : result.status);

@@ -632,7 +632,7 @@ function findingsSection(model, holders) {
     text: r.broken.length
       ? `spec-reviewer\u2019s findings can\u2019t all be read, so nothing here goes ahead on its rating until they are put right: ${r.broken.join('; ')}.`
       : list.length
-      ? `spec-reviewer checked ${when || 'this component'}. Each finding is agreed unless you dismiss it: dismiss the ones that aren't problems, then approve the list. ${list.some((f) => f.level) ? 'Those rated Skip go ahead without waiting for that. ' : ''}A comment on a finding goes to whoever fixes it.`
+      ? `spec-reviewer checked ${when || 'this component'}. Each finding is agreed unless you dismiss it: dismiss the ones that aren't problems, then approve the list. ${list.some((f) => f.level) ? 'Those rated Skip go ahead without waiting for that. ' : ''}A comment on a finding gets an answer before anything else is done there.`
       : `spec-reviewer checked ${when || 'this component'} and found nothing.`,
     blocks: GROUPS.map(([kind, text]) => [kind, text, list.filter((f) => f.kind === kind)]).filter(([, , fs]) => fs.length).map(([kind, text, fs]) => ({
       block: 'items', group: 'level', noun: 'findings', title: KIND_WHY[kind].title, text: text([...new Set(fs.map((f) => f.solution).filter(Boolean))]),

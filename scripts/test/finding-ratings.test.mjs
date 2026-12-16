@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { textSum } from 'review-viewer/attention.mjs';
 import { stamp } from 'review-viewer/finding-records.mjs';
+import { startServer } from 'review-viewer/review-server.mjs';
 import { selectReview } from 'review-viewer/select-review.mjs';
 import adapter from '../review-adapter.mjs';
 import { RECORDS } from '../commit-records.mjs';
@@ -148,15 +149,18 @@ test('a decision and an outcome of the first run say nothing of the second, and 
   const found = [f('token-check', 'code', 'high'), f('other', 'code', 'low')];
   const dir = folder({ found, rated: { 'token-check': 'look', other: 'look' } });
   const of = /\[of (\S+)\]/.exec(said(run('findings', dir).stdout, 'token-check'))[1];
-  const record = path.join(dir, 'review/provenance.yaml');
-  writeFileSync(record, `${readFileSync(record, 'utf8').trimEnd()}\nfinding:token-check:\n  origin: specialist\n  specialist: security\n  decision: refuse an expired token\n  why: w\n  checked: [x]\n  date: 2026-12-15\n  of: ${of}\n`);
+  const record = path.join(dir, 'review/findings-provenance.yaml');
+  writeFileSync(record, `finding:token-check:\n  origin: specialist\n  specialist: security\n  decision: refuse an expired token\n  why: w\n  checked: [x]\n  date: 2026-12-15\n  of: ${of}\n`);
   assert.match(said(run('findings', dir).stdout, 'token-check'), /^GO .*decided by the security specialist/);
   const held = commit(dir);
-  assert.match(held.out, /^HELD finding:token-check/m);
+  assert.doesNotMatch(held.out, /MOVED/);
   assert.doesNotMatch(held.kept, /token-check|expired/);
   run('outcome', dir, '--finding', 'token-check', '--status', 'fixed', '--text', 'An expired token is refused.');
   assert.match(said(run('findings', dir).stdout, 'token-check'), /^DONE/);
-  assert.match(commit(dir).kept, /refuse an expired token/);
+  const settled = commit(dir);
+  assert.match(settled.out, /^MOVED finding:token-check/m);
+  assert.match(settled.kept, /refuse an expired token/);
+  assert.equal(existsSync(record), false);
 
   // the second run: first in the same words, so the fix didn't hold but the decision stands
   const review = (name) => path.join(dir, 'review', name);
@@ -169,7 +173,26 @@ test('a decision and an outcome of the first run say nothing of the second, and 
   const next = folder({ found: [{ ...found[0], text: 'A token of another tenant is taken.' }, found[1]], rated: { 'token-check': 'look', other: 'look' } });
   for (const name of ['findings.yaml', 'findings-attention.json']) cpSync(path.join(next, 'review', name), path.join(dir, 'review', name));
   assert.match(said(run('findings', dir).stdout, 'token-check'), /^WAIT/);
-  assert.match(commit(dir).out, /^HELD finding:token-check/m);
+
+  // laid out another way it is the same run: what is fixed stays so
+  run('outcome', dir, '--finding', 'other', '--status', 'fixed', '--text', 'Done.');
+  const run2 = YAML.parse(readFileSync(review('findings.yaml'), 'utf8'));
+  const other = YAML.stringify({ ...run2, findings: run2.findings.map((x) => Object.fromEntries(Object.entries(x).reverse())) }, { lineWidth: 30 }).replace(/\n/g, '\r\n');
+  writeFileSync(review('findings.yaml'), other);
+  writeFileSync(review('findings-attention.json'), JSON.stringify({ ...JSON.parse(readFileSync(review('findings-attention.json'), 'utf8')), of: textSum(other) }));
+  assert.match(said(run('findings', dir).stdout, 'other'), /^DONE/);
+});
+
+test('a refusal says why on this skill\'s page, which has its own copy of graphql', async () => {
+  const s = await startServer(folder({ rated: RATINGS }), { adapter, out: () => {}, log: () => {}, watchFiles: false });
+  try {
+    const r = await fetch(`${s.url}graphql`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: 'mutation { answer(input: { target: "at:findings", verdict: "accept" }, seenVersion: "old") { target } }' }) });
+    const { errors } = await r.json();
+    assert.match(errors[0].message, /have changed since this page was drawn/);
+    assert.equal(errors[0].extensions.code, 'CONFLICT');
+  } finally {
+    await s.close();
+  }
 });
 
 test('a findings file that can\'t be read whole stops the command and says why on the page; one with none in it doesn\'t', () => {

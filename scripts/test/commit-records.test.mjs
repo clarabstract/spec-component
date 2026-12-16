@@ -132,30 +132,41 @@ test('spec/* counts as keeping the contract out, even before spec/ exists', () =
   assert.equal(commitRecords(dir).status, 'NO-HISTORY');
 });
 
-test('a decision on a finding stays out of git until its outcome is fixed or moot, and the rest of the record goes in', () => {
+test('a decision on an open finding is in a file git never gets, and moves to the record once it is settled', () => {
   const dir = folder();
+  const OPEN = 'review/findings-provenance.yaml';
   const entry = (id, what) => `finding:${id}:\n  origin: specialist\n  decision: ${what}\n`;
-  const record = `# kept\nA:\n  origin: own\n\n${entry('open', 'the token check is skipped')}B:\n  origin: own # why\n${entry('closed', 'refuse it')}`;
+  const record = '# kept\nA:\n  origin: own # why\n';
+  const at = (file) => path.join(dir, file);
   write(dir, 'review/provenance.yaml', record);
-  write(dir, 'src/staged.ts', '1\n');
-  git(dir, 'add', 'src/staged.ts', 'review/provenance.yaml');
-  const held = commitRecords(dir, { settled: new Set(['closed']) });
-  assert.equal(held.status, 'COMMITTED');
-  assert.match(held.notes.join('\n'), /^HELD finding:open \(/m);
-  assert.equal(git(dir, 'show', 'HEAD:review/provenance.yaml'), `# kept\nA:\n  origin: own\n\nB:\n  origin: own # why\n${entry('closed', 'refuse it')}`.trim());
-  assert.deepEqual(git(dir, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort(), ['.gitignore', 'review/attention.json', 'review/provenance.yaml']);
-  // the file is as it was, and what else was staged stays staged
-  assert.equal(fs.readFileSync(path.join(dir, 'review/provenance.yaml'), 'utf8'), record);
-  assert.match(git(dir, 'status', '--porcelain'), /^A  src\/staged\.ts$/m);
-  assert.match(execFileSync('git', ['-C', dir, 'status', '--porcelain'], { encoding: 'utf8' }), /^ M review\/provenance\.yaml$/m);
+  write(dir, OPEN, `${entry('open', 'the token check is skipped')}# the hole is in auth.ts\n${entry('closed', 'refuse it')}`);
+  // never ignored before the first run; then a plain `git add -A` leaves it out
+  const first = commitRecords(dir, { settled: new Set(['closed']) });
+  assert.deepEqual([first.status, first.notes], ['COMMITTED', ["MOVED finding:closed to review/provenance.yaml (it's fixed or moot)"]]);
+  assert.equal(git(dir, 'show', 'HEAD:review/provenance.yaml'), `${record}${entry('closed', 'refuse it')}`.trim());
+  git(dir, 'add', '-A');
+  assert.doesNotMatch(git(dir, 'diff', '--cached', '--name-only'), /review\//);
+  assert.doesNotMatch(git(dir, 'log', '-p'), /token check|auth\.ts/);
+  assert.match(fs.readFileSync(at(OPEN), 'utf8'), /finding:open:/);
+  assert.doesNotMatch(fs.readFileSync(at(OPEN), 'utf8'), /finding:closed/);
   assert.equal(commitRecords(dir, { settled: new Set(['closed']) }).status, 'UNCHANGED');
-  // fixed, it goes in as it is
-  const all = commitRecords(dir, { settled: new Set(['closed', 'open']) });
-  assert.deepEqual([all.status, all.notes], ['COMMITTED', []]);
-  assert.equal(git(dir, 'show', 'HEAD:review/provenance.yaml'), record.trim());
-  // and without being told which are settled, none are
-  write(dir, 'review/provenance.yaml', `${record}${entry('new', 'x')}`);
-  assert.equal(commitRecords(dir).notes.length, 3);
-  write(dir, 'review/provenance.yaml', '{ finding:a: {');
-  assert.throws(() => commitRecords(dir), /Nothing was committed/);
+  // without being told which are settled, none are
+  assert.deepEqual(commitRecords(dir).notes, []);
+  assert.deepEqual(commitRecords(dir, { settled: new Set(['closed', 'open']) }).notes.length, 1);
+  assert.equal(fs.existsSync(at(OPEN)), false);
+  // found again and settled again: the later decision takes the earlier one's place
+  write(dir, OPEN, entry('open', 'check the issuer too'));
+  commitRecords(dir, { settled: new Set(['open']) });
+  const kept = git(dir, 'show', 'HEAD:review/provenance.yaml');
+  assert.match(kept, /check the issuer too/);
+  assert.doesNotMatch(kept, /token check/);
+  assert.match(kept, /^# kept\nA:\n {2}origin: own # why/);
+});
+
+test('a file of decisions that can\'t be read is left as it is, and one git would take is said', () => {
+  const dir = folder();
+  write(dir, 'review/findings-provenance.yaml', '{ finding:a: {');
+  assert.throws(() => commitRecords(dir, { settled: new Set(['a']) }), /Nothing was moved or committed/);
+  write(dir, 'review/findings-provenance.yaml', 'finding:a:\n  origin: own\n');
+  assert.match(commitRecords(dir, { ignoreLines: null }).notes.join(), /^NOTE git doesn't ignore review\/findings-provenance\.yaml/);
 });
