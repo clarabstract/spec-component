@@ -117,7 +117,7 @@ Two files in `review/` are records: `review/provenance.yaml` and `review/attenti
 `node scripts/commit-records.mjs <package>` does both halves. It commits the two records and nothing else, whatever is changed or staged, so a contract edited in place still shows as an uncommitted diff, and it adds the ignore lines the package's `.gitignore` lacks. Run it:
 
 - in step 6, once the rater has run and any specialist decision is recorded, before you start the review page;
-- when you record a decision on a finding, except one that shows a weakness in a repository others can read: run it once the fix is in;
+- when you record a decision on a finding, and again once the finding's outcome is written. Until that outcome is `fixed` or `moot` the script leaves the decision out of the commit and prints `HELD finding:<id>`, because it can describe a weakness that's still there. Never commit a held entry by hand;
 - each time you apply the person's answers, and whenever you see the page has written a decision to the provenance record. The page only writes the file. You commit it;
 - whenever you change either record outside a review.
 
@@ -148,23 +148,28 @@ The finding is carried to that solution's planner. Once its plan is revised and 
 
 spec-reviewer writes what it finds to `review/findings.yaml`: about the contract (`kind: spec`), the code (`code`) or a solution's plan (`plan`). The thread that works on them follows this section: the spec thread after a review of the contract, the build thread after a review of the code. The contract's own approval is separate (step 6).
 
-1. **Have them rated first,** before fixing or showing anything. Run the attention-rater as an independent subagent, as in step 6: never rate them yourself, because you're the one who will fix them. Give it the package folder, the items (`finding:<id>`, each read from `review/findings.yaml`), the reviewer, `review/findings-attention.json` as the output, and `review/findings.yaml` as what they're rated from. Rate the whole list again after every review run, with no previous ratings: ids are kept from run to run, what they say may not be. Until that's done the old ratings count for nothing and every finding waits. A finding it routes to a specialist goes there as in step 6. Record the decision in the provenance record under `finding:<id>`, then rate again.
+1. **Have them rated first,** before fixing or showing anything. Run the attention-rater as an independent subagent, as in step 6: never rate them yourself, because you're the one who will fix them. Give it the package folder, the items (`finding:<id>`, each read from `review/findings.yaml`), the reviewer, `review/findings-attention.json` as the output, and `review/findings.yaml` as what they're rated from (it takes the file's sum before it reads it, and starts over if the file changes meanwhile). Rate the whole list again after every review run, with no previous ratings: ids are kept from run to run, what they say may not be. Until that's done the old ratings count for nothing and every finding waits. A finding it routes to a specialist goes there as in step 6. Record the decision in the provenance record under `finding:<id>`, with the sum the next step's command prints for it as `of`, then rate again. A decision without that sum, or about an earlier wording, doesn't count.
 
-2. **See what goes ahead:** `node scripts/review-server.mjs findings <package>`. It reads the findings, their ratings, the provenance record and the person's answers the way the review page does, and prints a line for each finding. **The rule: a finding goes ahead without the person when it's rated Skip or a specialist that decides alone has decided it. One rated Look or Maybe, or not rated, waits until they agree with it or approve the list. One they dismissed is left alone, whatever its rating.** Act on what the command prints, never on your own reading of the files:
+2. **See what goes ahead:** `node scripts/review-server.mjs findings <package>`. It reads the findings, their ratings, the provenance record and the person's answers the way the review page does, and prints a line for each finding. **The rule: a finding goes ahead without the person when it's rated Skip or a specialist that decides alone (by the reviewer's profile) has decided it, and the person has no comment or question on it that's still unanswered. One rated Look or Maybe, or not rated, waits until they agree with it or approve the list, and so does one you hand back with `not-fixed`, approved before or not. An approval, a dismissal, a decision or an outcome counts only for the wording it was given on. One they dismissed is left alone, whatever its rating.** Act on what the command prints, never on your own reading of the files:
 
    | It prints | Do |
    | --- | --- |
-   | `GO` | Work on it now, even while others wait. If a specialist decided it, do what its decision says, which may be nothing |
-   | `WAIT` | Leave it for the person, on the review page |
-   | `SPECIALIST` | Have the specialist look at it. The person isn't asked |
-   | `UNDO` | They dismissed it after you fixed it. Take that fix back, and nothing else. If something built since relies on it, say so in the outcome and ask before undoing more. If it was a plan finding, delete its file from `findings/`, or if the planner already has it, have the planner told. Then write an outcome without a status |
-   | `DISMISSED`, `DONE` | Nothing |
+   | `GO` | Work on it now, even while others wait. If a specialist decided it, do what its decision says, which may be nothing. A `COMMENT` line under it is the person's: follow it |
+   | `WAIT` | Leave it for the person, on the review page. Answer a question under it with `reply` |
+   | `SPECIALIST` | Have the specialist look at it. The person isn't asked. This work isn't finished while one waits |
+   | `DISMISSED` | Don't work on it, and take back anything already done for it, finished or not: the fix, and nothing else. If something built since relies on it, say so in the outcome and ask before undoing more. If it was a plan finding, delete its file from `findings/`, or if the planner already has it, have the planner told |
+   | `UNDO` | As `DISMISSED`: they dismissed it after you wrote that it was fixed. Once it's taken back, write an outcome without a status |
+   | `DONE` | Nothing |
+
+   If it exits with an error, or says it can't tell, stop: nothing goes ahead. A `review/findings.yaml` that can't be read whole goes back to the spec-reviewer thread, never yours to mend.
 
 3. **Work on those that go ahead:** contract findings in the contract (with `revising` and `revised`), code findings in the code. What isn't yours to change goes to the thread that can change it: a contract finding from a review of the code goes to the spec thread. Plan findings come last, because a file in `findings/` stops this component: write `findings/<id>.md` for each, as [Findings](#findings) says, with the person's comment on it if there is one. Then it's routed like any other.
 
-4. **If it prints `WAITING FOR THE REVIEWER: none`, carry on** with the next step. Tell the person in a line or two what was found and done, as a note and not a request. Otherwise give them the page's URL and how many wait. When their answers are in, run the command again and start over from step 2.
+4. **If its last line is `WAITING FOR THE REVIEWER: none` and nothing more, carry on** with the next step. If that line names specialists, their findings are still open: get those decisions first. Tell the person in a line or two what was found and done, as a note and not a request. Otherwise give them the page's URL and how many wait. When their answers are in, run the command again and start over from step 2.
 
 5. **Write an outcome on each finding you finished,** with the `outcome` command: what changed, where, and what is still to do, in a sentence or two ("`confirmBooking` now refuses a cancelled booking, in `confirm-booking.ts`. The README still describes the old behaviour."). Add `--status fixed`, `moot` (it no longer applies) or `not-fixed` (you disagree, or it's theirs to decide: this one waits for them whatever its rating). Not who decided it, why, whether it needs them, or that a reviewer confirmed it: the provenance record and the rating say that, and the page shows both.
+
+6. **Run `findings` once more before you finish,** after the last outcome. The person can dismiss or comment while you work: do what it says now, and only then report.
 
 **A fix that settles something new is a choice, not an outcome.** When the contract change goes further than the finding and the person's decisions, such as a value nobody gave, record the changed item as `own` or `built-on`, remove any earlier verdict on it from `review/answers.yaml`, and run the attention-rater on it again with the contract's ratings. It's then on the page's list of choices to tick, whether or not the findings were approved, and its rating says whether it waits. Never ask for agreement in an outcome: nobody is shown it as a question.
 
