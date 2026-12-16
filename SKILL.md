@@ -155,10 +155,10 @@ spec-reviewer writes what it finds to `review/findings.yaml`: about the contract
    | It prints | Do |
    | --- | --- |
    | `GO` | Work on it now, even while others wait. If a specialist decided it, do what its decision says, which may be nothing. A `COMMENT` line under it is the person's, already answered: do what was agreed there |
-   | `ANSWER` | The person wrote something there that has no answer yet. Answer it before anything else on this finding, whatever its level: a comment with `outcome`, a question with `reply`. If the comment objects, or asks for something else than the finding proposes, hand it back with `--status not-fixed`, saying what you'd do, and it waits for them. Otherwise write the outcome without a status, and the finding goes back to where it stood, also one that was fixed. Then run the command again |
+   | `ANSWER` | The person wrote something there that has no answer yet. Answer it before anything else on this finding, whatever its level: a comment with `outcome`, a question with `reply`. If the comment objects, or asks for something else than the finding proposes, hand it back with `--status not-fixed`, saying what you'd do, and it waits for them. Otherwise write the outcome without a status, and the finding goes back to where it stood. On one that's already fixed or moot (the line says so) always leave the status out: it stays finished. Then run the command again |
    | `WAIT` | Leave it for the person, on the review page |
    | `SPECIALIST` | Have the specialist look at it. The person isn't asked. This work isn't finished while one waits |
-   | `DISMISSED` | Don't work on it, and take back anything already done for it, finished or not: the fix, and nothing else. If something built since relies on it, say so in the outcome and ask before undoing more. If it was a plan finding, delete its file from `findings/`, or if the planner already has it, have the planner told |
+   | `DISMISSED` | Don't work on it, and take back anything already done for it, finished or not: the fix, and nothing else. If something built since relies on it, say so in the outcome and ask before undoing more. If it was a plan finding, delete its file from `findings/`, or if the planner already has it, have the planner told. Answer a `QUESTION` under it that has no answer with `reply` |
    | `UNDO` | As `DISMISSED`: they dismissed it after you wrote that it was fixed. Once it's taken back, write an outcome without a status |
    | `DONE` | Nothing |
 
