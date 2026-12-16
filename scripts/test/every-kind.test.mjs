@@ -205,7 +205,7 @@ for (const [kind, c] of Object.entries(CASES)) {
 
     test('findings: one nobody has rated waits; a decision on it keeps the contract\'s checks clean', () => {
       const dir = packageOf(c);
-      assert.equal(ok('findings', dir).out, 'WAIT too-vague (a contract finding): not rated\nWAITING FOR THE REVIEWER: 1\n');
+      assert.match(ok('findings', dir).out, /^WAIT too-vague \(a contract finding\): not rated \[of [\w-]{16}\]\nWAITING FOR THE REVIEWER: 1\n$/);
       const decided = 'finding:too-vague:\n  origin: specialist\n  specialist: security\n  decision: Upheld\n  why: For the test\n  checked: [x]\n  date: 2026-12-15\n';
       writeFileSync(path.join(dir, 'review/provenance.yaml'), `${readFileSync(path.join(dir, 'review/provenance.yaml'), 'utf8').trimEnd()}\n${decided}`);
       const [script, ...flags] = c.checker.split(' ');

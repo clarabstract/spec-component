@@ -602,6 +602,7 @@ function findingItem(model, f, holders) {
     code: true,
     tags: [{ icon: 'finding', text: KIND_TEXT[f.kind], why: KIND_WHY[f.kind], group: true }, { text: f.severity, dot: f.severity, why: { title: `Severity: ${f.severity}`, text: SEVERITY_WHY } }],
     body: f.text,
+    run: model.findings.run, // an outcome is of the run it was written for (review-viewer's finding-records.mjs)
     fields: [
       f.breaks && { label: 'Affects', value: holders.get(f.breaks) && holders.get(f.breaks) !== f.breaks ? `\`${f.breaks}\`, in ${refTo(holders.get(f.breaks))}` : refTo(f.breaks) },
       told?.origin === 'told' && told.quote && { label: 'You said', value: `${oneLine(told.quote)}${told.date ? ` (${told.date})` : ''}` },
@@ -627,7 +628,10 @@ function findingsSection(model, holders) {
     title: 'Findings',
     count: list.length,
     accepts: ['verdict', 'comment'],
-    text: list.length
+    broken: r.broken,
+    text: r.broken.length
+      ? `spec-reviewer\u2019s findings can\u2019t all be read, so nothing here goes ahead on its rating until they are put right: ${r.broken.join('; ')}.`
+      : list.length
       ? `spec-reviewer checked ${when || 'this component'}. Each finding is agreed unless you dismiss it: dismiss the ones that aren't problems, then approve the list. ${list.some((f) => f.level) ? 'Those rated Skip go ahead without waiting for that. ' : ''}A comment on a finding goes to whoever fixes it.`
       : `spec-reviewer checked ${when || 'this component'} and found nothing.`,
     blocks: GROUPS.map(([kind, text]) => [kind, text, list.filter((f) => f.kind === kind)]).filter(([, , fs]) => fs.length).map(([kind, text, fs]) => ({

@@ -11,6 +11,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { textSum } from 'review-viewer/attention.mjs';
+import { stamp } from 'review-viewer/finding-records.mjs';
 import { selectReview } from 'review-viewer/select-review.mjs';
 import adapter from '../review-adapter.mjs';
 import { RECORDS } from '../commit-records.mjs';
@@ -22,6 +23,12 @@ const RATER = [process.env.ATTENTION_RATER_DIR, path.resolve(HERE, '../../../att
 const temps = [];
 after(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
 const temp = () => { const d = mkdtempSync(path.join(os.tmpdir(), 'finding-ratings-')); temps.push(d); return d; };
+
+// the reviewer the ratings are for, and the specialists that decide alone, whatever is set on the machine
+const PEOPLE = temp();
+mkdirSync(path.join(PEOPLE, 'tester'));
+writeFileSync(path.join(PEOPLE, 'tester/profile.md'), '| Area | Specialist | Decides alone |\n| --- | --- | --- |\n| Auth | Specialist agent: security | Yes |\n');
+Object.assign(process.env, { REVIEWERS_ROOT: PEOPLE, REVIEWER: 'tester' });
 
 const f = (id, kind, severity, over = {}) => ({ id, kind, severity, text: `${id} is wrong.`, cite: ['spec/api.d.ts:1'], breaks: 'parseRoomCode', ...over });
 const FOUND = [
@@ -47,7 +54,7 @@ function folder({ found = FOUND, rated = {}, answers = null, extra = {} } = {}) 
     version: 1, reviewer: 'tester', skill: 'spec-reviewer', scope: 'pkg', rated: '2026-12-15', of: textSum(text), ...extra,
     items: Object.fromEntries(Object.entries(rated).map(([id, l]) => [`finding:${id}`, { factors: RATED[l], specialist: null, level: LEVEL[l], route: 'reviewer', step: 4 }])),
   }));
-  if (answers) writeFileSync(path.join(dir, 'review/answers.yaml'), YAML.stringify({ answers }));
+  if (answers) writeFileSync(path.join(dir, 'review/answers.yaml'), YAML.stringify({ answers: stamp(adapter.targets(adapter.load(dir).model), [], answers) }));
   return dir;
 }
 const section = (dir) => contractDoc(adapter.load(dir).model).sections[0];
@@ -91,7 +98,7 @@ test('git keeps the contract\'s ratings and never the findings\' (the findings a
 
 test('the findings command, with the rater\'s own rule: Skip goes ahead while the rest waits, and corrections and dismissals count', { skip: !RATER && 'no attention-rater skill' }, () => {
   const out = run('findings', folder({ rated: RATINGS, answers: [{ finding: 'code-one', factors: { impact: 'high', leverage: 'high' } }, { finding: 'spec-low-skip', verdict: 'overrule' }] })).stdout;
-  const word = Object.fromEntries(out.trim().split('\n').slice(0, -1).map((l) => l.split(' ').slice(0, 2).reverse()));
+  const word = Object.fromEntries(out.trim().split('\n').filter((l) => /^[A-Z]+ [a-z]/.test(l)).map((l) => l.split(' ').slice(0, 2).reverse()));
   assert.deepEqual(word, { 'spec-low-look': 'WAIT', 'spec-high-skip': 'GO', 'spec-high-maybe': 'WAIT', 'spec-low-skip': 'DISMISSED', 'spec-unrated': 'WAIT', 'spec-high-look': 'WAIT', 'plan-one': 'GO', 'plan-two': 'WAIT', 'code-one': 'WAIT' });
   assert.match(out, /^WAITING FOR THE REVIEWER: 6$/m);
   const all = Object.fromEntries(FOUND.map((x) => [x.id, 'skip']));
@@ -101,7 +108,8 @@ test('the findings command, with the rater\'s own rule: Skip goes ahead while th
 test('the rater\'s script ties the ratings to the findings, and calibrate logs a correction of one', { skip: !RATER && 'no attention-rater skill' }, () => {
   const dir = folder({ rated: RATINGS, extra: { of: undefined }, answers: [{ finding: 'spec-high-skip', factors: { impact: 'high' } }] });
   const file = path.join(dir, 'review/findings-attention.json');
-  const r = spawnSync(process.execPath, [path.join(RATER, 'scripts/apply-rule.mjs'), file, '--of', path.join(dir, 'review/findings.yaml')], { encoding: 'utf8' });
+  const rule = (...args) => spawnSync(process.execPath, [path.join(RATER, 'scripts/apply-rule.mjs'), ...args, '--of', path.join(dir, 'review/findings.yaml')], { encoding: 'utf8' });
+  const r = rule(file, '--sum', rule().stdout.trim());
   assert.equal(r.status, 0, r.stderr);
   assert.match(run('findings', dir).stdout, /GO spec-high-skip/);
   const root = temp();
@@ -123,4 +131,67 @@ test('a choice recorded after the list was approved still waits for the reviewer
   assert.deepEqual(left(), [], 'everything is settled');
   writeFileSync(file, YAML.stringify({ ...record, parseRoomCode: { origin: 'built-on', on: 'other', added: 'an empty code is refused' } }));
   assert.deepEqual(left(), ['note:parseRoomCode']);
+});
+
+// ---- a second run, with what the first one left ----
+
+const commit = (dir) => {
+  const git = (...a) => spawnSync('git', ['-C', dir, '-c', 'user.name=T', '-c', 'user.email=t@example.com', ...a], { encoding: 'utf8' }).stdout.trim();
+  if (!existsSync(path.join(dir, '.git'))) { git('init', '-q'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@example.com'); git('config', 'commit.gpgsign', 'false'); }
+  const r = spawnSync(process.execPath, [path.join(HERE, '../commit-records.mjs'), dir], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return { out: r.stdout, kept: git('show', 'HEAD:review/provenance.yaml') };
+};
+const said = (out, id) => out.split('\n').find((l) => new RegExp(`^[A-Z]+ ${id} `).test(l));
+
+test('a decision and an outcome of the first run say nothing of the second, and git gets the decision only once its finding is done', () => {
+  const found = [f('token-check', 'code', 'high'), f('other', 'code', 'low')];
+  const dir = folder({ found, rated: { 'token-check': 'look', other: 'look' } });
+  const of = /\[of (\S+)\]/.exec(said(run('findings', dir).stdout, 'token-check'))[1];
+  const record = path.join(dir, 'review/provenance.yaml');
+  writeFileSync(record, `${readFileSync(record, 'utf8').trimEnd()}\nfinding:token-check:\n  origin: specialist\n  specialist: security\n  decision: refuse an expired token\n  why: w\n  checked: [x]\n  date: 2026-12-15\n  of: ${of}\n`);
+  assert.match(said(run('findings', dir).stdout, 'token-check'), /^GO .*decided by the security specialist/);
+  const held = commit(dir);
+  assert.match(held.out, /^HELD finding:token-check/m);
+  assert.doesNotMatch(held.kept, /token-check|expired/);
+  run('outcome', dir, '--finding', 'token-check', '--status', 'fixed', '--text', 'An expired token is refused.');
+  assert.match(said(run('findings', dir).stdout, 'token-check'), /^DONE/);
+  assert.match(commit(dir).kept, /refuse an expired token/);
+
+  // the second run: the same id, about something else
+  const next = folder({ found: [{ ...found[0], text: 'A token of another tenant is taken.' }, found[1]], rated: { 'token-check': 'look', other: 'look' } });
+  for (const name of ['findings.yaml', 'findings-attention.json']) cpSync(path.join(next, 'review', name), path.join(dir, 'review', name));
+  assert.match(said(run('findings', dir).stdout, 'token-check'), /^WAIT/);
+  assert.match(commit(dir).out, /^HELD finding:token-check/m);
+});
+
+test('a findings file that can\'t be read whole stops the command and says why on the page; one with none in it doesn\'t', () => {
+  const bad = {
+    'not YAML': ['findings: [', /not valid YAML/],
+    empty: ['', /no list of findings/],
+    'a list': ['- id: a\n', /no list of findings/],
+    'no list': ['package: pkg\n', /no list of findings/],
+    'a mapping': ['findings:\n  a: { id: a }\n', /no list of findings/],
+    'a bad id': [YAML.stringify({ findings: [f('Bad Id', 'code', 'low'), f('ok', 'code', 'low')] }), /no kebab-case id/],
+    'no id': [YAML.stringify({ findings: [{ kind: 'code', text: 'x' }] }), /no kebab-case id/],
+    'an id twice': [YAML.stringify({ findings: [f('ok', 'code', 'low'), f('ok', 'code', 'high')] }), /used twice/],
+    'no kind': [YAML.stringify({ findings: [{ id: 'ok', text: 'x' }] }), /kind should be/],
+    'no text': [YAML.stringify({ findings: [{ id: 'ok', kind: 'code' }] }), /has no text/],
+  };
+  for (const [name, [text, why]] of Object.entries(bad)) {
+    const dir = folder({ rated: { ok: 'skip' }, extra: { of: textSum(text) } });
+    writeFileSync(path.join(dir, 'review/findings.yaml'), text);
+    const r = spawnSync(process.execPath, [SERVER, 'findings', dir], { encoding: 'utf8' });
+    assert.equal(r.status, 1, name);
+    assert.match(r.stderr, why, name);
+    assert.doesNotMatch(r.stdout, /^GO|none/m, name);
+    const { model } = adapter.load(dir);
+    assert.match(section(dir).text, why, name);
+    assert.ok(selectReview(adapter.targets(model), { answers: [], attention: null }).rows.some((x) => x.id === 'at:findings'), `${name}: the list is left`);
+  }
+  assert.match(run('findings', folder({ found: [] })).stdout, /WAITING FOR THE REVIEWER: none/);
+  const none = folder();
+  rmSync(path.join(none, 'review/findings.yaml'));
+  const r = spawnSync(process.execPath, [SERVER, 'findings', none], { encoding: 'utf8' });
+  assert.deepEqual([r.status, /There is no review\/findings\.yaml/.test(r.stderr)], [1, true], r.stderr);
 });

@@ -131,3 +131,31 @@ test('spec/* counts as keeping the contract out, even before spec/ exists', () =
   write(dir, '.gitignore', 'spec/*\n');
   assert.equal(commitRecords(dir).status, 'NO-HISTORY');
 });
+
+test('a decision on a finding stays out of git until its outcome is fixed or moot, and the rest of the record goes in', () => {
+  const dir = folder();
+  const entry = (id, what) => `finding:${id}:\n  origin: specialist\n  decision: ${what}\n`;
+  const record = `# kept\nA:\n  origin: own\n\n${entry('open', 'the token check is skipped')}B:\n  origin: own # why\n${entry('closed', 'refuse it')}`;
+  write(dir, 'review/provenance.yaml', record);
+  write(dir, 'src/staged.ts', '1\n');
+  git(dir, 'add', 'src/staged.ts', 'review/provenance.yaml');
+  const held = commitRecords(dir, { settled: new Set(['closed']) });
+  assert.equal(held.status, 'COMMITTED');
+  assert.match(held.notes.join('\n'), /^HELD finding:open \(/m);
+  assert.equal(git(dir, 'show', 'HEAD:review/provenance.yaml'), `# kept\nA:\n  origin: own\n\nB:\n  origin: own # why\n${entry('closed', 'refuse it')}`.trim());
+  assert.deepEqual(git(dir, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort(), ['.gitignore', 'review/attention.json', 'review/provenance.yaml']);
+  // the file is as it was, and what else was staged stays staged
+  assert.equal(fs.readFileSync(path.join(dir, 'review/provenance.yaml'), 'utf8'), record);
+  assert.match(git(dir, 'status', '--porcelain'), /^A  src\/staged\.ts$/m);
+  assert.match(execFileSync('git', ['-C', dir, 'status', '--porcelain'], { encoding: 'utf8' }), /^ M review\/provenance\.yaml$/m);
+  assert.equal(commitRecords(dir, { settled: new Set(['closed']) }).status, 'UNCHANGED');
+  // fixed, it goes in as it is
+  const all = commitRecords(dir, { settled: new Set(['closed', 'open']) });
+  assert.deepEqual([all.status, all.notes], ['COMMITTED', []]);
+  assert.equal(git(dir, 'show', 'HEAD:review/provenance.yaml'), record.trim());
+  // and without being told which are settled, none are
+  write(dir, 'review/provenance.yaml', `${record}${entry('new', 'x')}`);
+  assert.equal(commitRecords(dir).notes.length, 3);
+  write(dir, 'review/provenance.yaml', '{ finding:a: {');
+  assert.throws(() => commitRecords(dir), /Nothing was committed/);
+});

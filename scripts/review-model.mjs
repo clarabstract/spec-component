@@ -8,7 +8,7 @@
 import path from 'node:path';
 import { parse as parseGraphql, print, valueFromASTUntyped } from 'graphql';
 import YAML from 'yaml';
-import { readRatings } from 'review-viewer/attention.mjs';
+import { readRatings, textSum } from 'review-viewer/attention.mjs';
 import { parseLibraryApi, traceHelpers } from './library-api.mjs';
 import { MARKDOWN_KINDS, findMarkdownContracts, parseMarkdownContract, readSkillFrontmatter } from './markdown-contract.mjs';
 
@@ -134,27 +134,35 @@ function readRequirements(reader, lines) {
 // spec-reviewer's findings (review/findings.yaml, spec-reviewer's
 // docs/findings-format.md), each with the lines it cites, read from the
 // package. A citation outside the package is shown as written, never read.
-// null when there is no findings file. `level`: its rating (review, maybe or
+// null when there is no findings file. `broken`: why the list can't be read
+// whole, in words for the reviewer; nothing in it goes ahead then on its
+// rating. `run`: the sum of the file, which each review run replaces. `level`: its rating (review, maybe or
 // skip), null when nobody has rated the findings as they are now.
 const KINDS = ['code', 'spec', 'plan'];
 const SEVERITIES = ['high', 'medium', 'low'];
 function readFindings(reader, lines) {
   const rel = 'review/findings.yaml';
   if (!reader.exists(rel)) return null;
-  const raw = readYaml(reader, rel, lines);
-  if (!isObject(raw)) return null;
+  const broken = [];
+  const wrong = (what) => { broken.push(`${rel}${what}`); lines.push(`${rel}${what}`); };
+  const unread = lines.length;
+  const read = readYaml(reader, rel, lines);
+  if (lines.length > unread) broken.push(...lines.slice(unread));
+  else if (!isObject(read) || !Array.isArray(read.findings)) wrong(': there is no list of findings in it (findings: [] when there are none)');
+  const raw = isObject(read) ? read : {};
   let rated = {};
   try {
     rated = readRatings('', reader, FINDING_RATINGS.file, FINDING_RATINGS.of)?.items ?? {};
   } catch {} // the review server says what is wrong with them
   const findings = [];
   const seen = new Set();
-  for (const [i, f] of asList(raw.findings).entries()) {
-    const where = `${rel}: finding ${i + 1}`;
-    if (!isObject(f) || typeof f.id !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.id)) { lines.push(`${where} has no kebab-case id`); continue; }
-    if (seen.has(f.id)) { lines.push(`${where}: the id ${f.id} is used twice`); continue; }
+  for (const [i, f] of (Array.isArray(raw.findings) ? raw.findings : []).entries()) {
+    const where = `: finding ${i + 1}`;
+    if (!isObject(f) || typeof f.id !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.id)) { wrong(`${where} has no kebab-case id`); continue; }
+    if (seen.has(f.id)) { wrong(`${where}: the id ${f.id} is used twice`); continue; }
     seen.add(f.id);
-    if (!KINDS.includes(f.kind)) lines.push(`${rel}: ${f.id}: kind should be ${KINDS.join(', ')}`);
+    if (!KINDS.includes(f.kind)) wrong(`: ${f.id}: kind should be ${KINDS.join(', ')}`);
+    if (typeof f.text !== 'string' || !f.text.trim()) wrong(`: ${f.id} has no text`);
     if (!SEVERITIES.includes(f.severity)) lines.push(`${rel}: ${f.id}: severity should be ${SEVERITIES.join(', ')}`);
     const cites = asList(f.cite).map(String).map((c) => readCite(reader, c));
     for (const c of cites) if (c.problem) lines.push(`${rel}: ${f.id}: ${c.problem}`);
@@ -172,6 +180,8 @@ function readFindings(reader, lines) {
   }
   const reviewed = isObject(raw.reviewed) ? raw.reviewed : {};
   return {
+    broken,
+    run: textSum(reader.read(rel)),
     mode: raw.mode === 'spec' || raw.mode === 'code' ? raw.mode : null,
     commit: reviewed.commit == null ? null : String(reviewed.commit),
     dirty: reviewed.dirty === true,
