@@ -5,7 +5,7 @@
   "description": "Checks a component spec folder against the spec-component formats, and serves its review page.",
   "dependencies": {
     "graphql": "^16.9",
-    "review-viewer": "github:clarabstract/review-viewer#v0.17.0",
+    "review-viewer": "github:clarabstract/review-viewer#v0.18.0",
     "spec-links": "github:clarabstract/spec-links#v0.2",
     "typescript": "^5.9.3",
     "yaml": "^2.6"
