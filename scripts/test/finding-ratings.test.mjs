@@ -158,7 +158,14 @@ test('a decision and an outcome of the first run say nothing of the second, and 
   assert.match(said(run('findings', dir).stdout, 'token-check'), /^DONE/);
   assert.match(commit(dir).kept, /refuse an expired token/);
 
-  // the second run: the same id, about something else
+  // the second run: first in the same words, so the fix didn't hold but the decision stands
+  const review = (name) => path.join(dir, 'review', name);
+  const again = readFileSync(review('findings.yaml'), 'utf8').replace('4e1c9a7', '5f2d0b8');
+  writeFileSync(review('findings.yaml'), again);
+  writeFileSync(review('findings-attention.json'), JSON.stringify({ ...JSON.parse(readFileSync(review('findings-attention.json'), 'utf8')), of: textSum(again) }));
+  assert.match(said(run('findings', dir).stdout, 'token-check'), /^GO/);
+
+  // then the same id, about something else
   const next = folder({ found: [{ ...found[0], text: 'A token of another tenant is taken.' }, found[1]], rated: { 'token-check': 'look', other: 'look' } });
   for (const name of ['findings.yaml', 'findings-attention.json']) cpSync(path.join(next, 'review', name), path.join(dir, 'review', name));
   assert.match(said(run('findings', dir).stdout, 'token-check'), /^WAIT/);
