@@ -573,6 +573,13 @@ function markdownDoc(model) {
 // problem; and on each item a finding breaks, a tag and a link to it.
 
 const KIND_TEXT = { code: 'code', spec: 'contract', plan: 'plan' };
+// what the two tags on a finding mean (spec-reviewer's docs/findings-format.md)
+const KIND_WHY = {
+  code: { title: 'About the code', text: 'The code doesn\u2019t do what the contract says. The fix goes to the build.' },
+  spec: { title: 'About the contract', text: 'The contract itself is what\u2019s wrong. The fix goes to the contract.' },
+  plan: { title: 'About the plan', text: 'A requirement in the plan is what\u2019s wrong. The fix goes to the plan.' },
+};
+const SEVERITY_WHY = 'How much harm spec-reviewer thinks it would do if left: high, medium or low. It isn\u2019t an attention rating. If you disagree, comment on the finding, or dismiss it.';
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
 
 function findingItem(model, f, holders) {
@@ -585,7 +592,7 @@ function findingItem(model, f, holders) {
     what: 'a finding',
     title: f.id,
     code: true,
-    tags: [{ icon: 'finding', text: KIND_TEXT[f.kind] }, { text: f.severity, dot: f.severity }],
+    tags: [{ icon: 'finding', text: KIND_TEXT[f.kind], why: KIND_WHY[f.kind] }, { text: f.severity, dot: f.severity, why: { title: `Severity: ${f.severity}`, text: SEVERITY_WHY } }],
     body: f.text,
     fields: [
       f.breaks && { label: 'Affects', value: holders.get(f.breaks) && holders.get(f.breaks) !== f.breaks ? `\`${f.breaks}\`, in ${refTo(holders.get(f.breaks))}` : refTo(f.breaks) },
