@@ -77,6 +77,14 @@ test('findings are in groups by what they are about: Look, the unrated, Maybe, t
   assert.deepEqual(s.accepts, ['verdict', 'comment'], 'one list to approve');
 });
 
+test('a finding without a rating says so where the rating would be, and severity is a detail, never a pill', () => {
+  const items = section(folder({ rated: RATINGS })).blocks[0].items;
+  const tags = (id) => items.find((i) => i.title === id).tags.map((t) => t.text);
+  assert.deepEqual(tags('spec-unrated'), ['contract', 'Not rated']);
+  assert.deepEqual(tags('spec-high-skip'), ['contract']);
+  assert.match(items.find((i) => i.title === 'spec-high-skip').fields.find((x) => x.label === 'Severity').value, /^high,/);
+});
+
 test('a group with nothing in it is left out, and one alone keeps its heading; unrated, nothing is said of Skip', () => {
   const s = section(folder({ found: [f('only', 'plan', 'low', { solution: 'room-booking' })] }));
   assert.deepEqual(s.blocks.map((b) => b.title), ['About the plan']);

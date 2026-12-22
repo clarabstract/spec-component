@@ -573,7 +573,7 @@ function markdownDoc(model) {
 // problem, in groups by what each is about; and on each item a finding breaks, a tag and a link to it.
 
 const KIND_TEXT = { code: 'code', spec: 'contract', plan: 'plan' };
-// what the two tags on a finding mean (spec-reviewer's docs/findings-format.md)
+// what the kind tag on a finding means (spec-reviewer's docs/findings-format.md)
 const KIND_WHY = {
   code: { title: 'About the code', text: 'The code doesn\u2019t do what the contract says. The fix goes to the build.' },
   spec: { title: 'About the contract', text: 'The contract itself is what\u2019s wrong. The fix goes to the contract.' },
@@ -585,7 +585,8 @@ const GROUPS = [
   ['code', () => 'The code doesn\u2019t do what the contract says. The agreed ones go back to the build, and the contract stays as it is.'],
   ['plan', (solutions) => `A requirement in ${solutions.length ? `the plan${solutions.length === 1 ? '' : 's'} for ${solutions.map((s) => `\`${s}\``).join(' and ')}` : 'the plan'} is the problem. The agreed ones go to its planner, and the change to the plan comes back to you separately.`],
 ];
-const SEVERITY_WHY = 'How much harm spec-reviewer thinks it would do if left: high, medium or low. It isn\u2019t an attention rating. If you disagree, comment on the finding, or dismiss it.';
+// in the rating's place, on a finding without one that counts
+const UNRATED = { text: 'Not rated', why: { title: 'No attention rating', text: 'The attention rater hasn\u2019t rated this finding as it is worded now, so nothing says whether it needs you. Nothing is done on it until it\u2019s rated or you agree with it.' } };
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
 const LEVEL_RANK = { review: 0, maybe: 2, skip: 3 }; // an unrated one waits too, so it comes after those rated Look
 const rankOf = (f) => LEVEL_RANK[f.level] ?? 1;
@@ -600,12 +601,13 @@ function findingItem(model, f, holders) {
     what: `a ${KIND_TEXT[f.kind]} finding`,
     title: f.id,
     code: true,
-    tags: [{ icon: 'finding', text: KIND_TEXT[f.kind], why: KIND_WHY[f.kind], group: true }, { text: f.severity, dot: f.severity, why: { title: `Severity: ${f.severity}`, text: SEVERITY_WHY } }],
+    tags: [{ icon: 'finding', text: KIND_TEXT[f.kind], why: KIND_WHY[f.kind], group: true }, !f.level && UNRATED].filter(Boolean),
     body: f.text,
     run: model.findings.run, // an outcome is of the run it was written for (review-viewer's finding-records.mjs)
     fields: [
       f.breaks && { label: 'Affects', value: holders.get(f.breaks) && holders.get(f.breaks) !== f.breaks ? `\`${f.breaks}\`, in ${refTo(holders.get(f.breaks))}` : refTo(f.breaks) },
       told?.origin === 'told' && told.quote && { label: 'You said', value: `${oneLine(told.quote)}${told.date ? ` (${told.date})` : ''}` },
+      { label: 'Severity', value: `${f.severity}, as spec-reviewer judges the harm if it\u2019s left` },
       f.solution && { label: 'Solution', value: `\`${f.solution}\`` },
       { label: 'Evidence', value: f.cites.map((c) => `\`${c.cite}\`${c.problem ? `: ${c.problem}` : ''}`), compare: f.cites.map((c) => c.cite).join('\n') },
       f.suggest && { label: 'Suggested fix', value: oneLine(f.suggest) },
