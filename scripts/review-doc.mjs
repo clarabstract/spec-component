@@ -595,14 +595,19 @@ function findingItem(model, f, holders) {
   const refTo = model.items?.some((i) => i.name === holders.get(f.breaks)) || /\s/.test(f.breaks ?? '') ? keyRef : ref;
   const told = f.breaks ? model.provenance.get(f.breaks) : null;
   const cited = f.cites.filter((c) => c.text != null);
+  const what = `a ${KIND_TEXT[f.kind]} finding`;
   return {
     id: `finding:${f.id}`,
     kind: 'finding',
-    what: `a ${KIND_TEXT[f.kind]} finding`,
+    what,
     title: f.id,
     code: true,
     tags: [{ icon: 'finding', text: KIND_TEXT[f.kind], why: KIND_WHY[f.kind], group: true }, !f.level && UNRATED].filter(Boolean),
     body: f.text,
+    // what a verdict, a decision or an outcome on it is made on (review-viewer's finding-records.mjs): everything the
+    // card shows of the finding itself, so one changed in a later run, if only its suggested fix, is put to the reviewer
+    // again. Not the cited lines' text, which a fix changes, nor "You said", which is the item's record, not the finding's
+    wording: [what, f.text, `severity: ${f.severity}`, `breaks: ${f.breaks ?? ''}`, `solution: ${f.solution ?? ''}`, ...f.cites.map((c) => `cite: ${c.cite}`), `suggest: ${f.suggest ?? ''}`],
     run: model.findings.run, // an outcome is of the run it was written for (review-viewer's finding-records.mjs)
     fields: [
       f.breaks && { label: 'Affects', value: holders.get(f.breaks) && holders.get(f.breaks) !== f.breaks ? `\`${f.breaks}\`, in ${refTo(holders.get(f.breaks))}` : refTo(f.breaks) },

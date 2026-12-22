@@ -45,7 +45,8 @@ const RATED = { // by the rule: uncertainty high is review, low with leverage hi
 };
 const LEVEL = { look: 'review', maybe: 'maybe', skip: 'skip' };
 
-function folder({ found = FOUND, rated = {}, answers = null, extra = {} } = {}) {
+// `routed`: finding id -> the specialist its rating sends it to
+function folder({ found = FOUND, rated = {}, routed = {}, answers = null, extra = {} } = {}) {
   const dir = path.join(temp(), 'pkg');
   cpSync(path.join(HERE, 'fixtures/library'), dir, { recursive: true });
   mkdirSync(path.join(dir, 'review'), { recursive: true });
@@ -53,7 +54,7 @@ function folder({ found = FOUND, rated = {}, answers = null, extra = {} } = {}) 
   writeFileSync(path.join(dir, 'review/findings.yaml'), text);
   writeFileSync(path.join(dir, 'review/findings-attention.json'), JSON.stringify({
     version: 1, reviewer: 'tester', skill: 'spec-reviewer', scope: 'pkg', rated: '2026-12-15', of: textSum(text), ...extra,
-    items: Object.fromEntries(Object.entries(rated).map(([id, l]) => [`finding:${id}`, { factors: RATED[l], specialist: null, level: LEVEL[l], route: 'reviewer', step: 4 }])),
+    items: Object.fromEntries(Object.entries(rated).map(([id, l]) => [`finding:${id}`, { factors: RATED[l], specialist: routed[id] ?? null, level: LEVEL[l], route: routed[id] ? `specialist:${routed[id]}` : 'reviewer', step: 4 }])),
   }));
   if (answers) writeFileSync(path.join(dir, 'review/answers.yaml'), YAML.stringify({ answers: stamp(adapter.targets(adapter.load(dir).model), [], answers) }));
   return dir;
@@ -177,7 +178,7 @@ const said = (out, id) => out.split('\n').find((l) => new RegExp(`^[A-Z]+ ${id} 
 
 test('a decision and an outcome of the first run say nothing of the second, and git gets the decision only once its finding is done', () => {
   const found = [f('token-check', 'code', 'high'), f('other', 'code', 'low')];
-  const dir = folder({ found, rated: { 'token-check': 'look', other: 'look' } });
+  const dir = folder({ found, rated: { 'token-check': 'look', other: 'look' }, routed: { 'token-check': 'security' } });
   const of = /\[of (\S+)\]/.exec(said(run('findings', dir).stdout, 'token-check'))[1];
   const record = path.join(dir, 'review/findings-provenance.yaml');
   writeFileSync(record, `finding:token-check:\n  origin: specialist\n  specialist: security\n  decision: refuse an expired token\n  why: w\n  checked: [x]\n  date: 2026-12-15\n  of: ${of}\n`);
@@ -211,6 +212,26 @@ test('a decision and an outcome of the first run say nothing of the second, and 
   writeFileSync(review('findings.yaml'), other);
   writeFileSync(review('findings-attention.json'), JSON.stringify({ ...JSON.parse(readFileSync(review('findings-attention.json'), 'utf8')), of: textSum(other) }));
   assert.match(said(run('findings', dir).stdout, 'other'), /^DONE/);
+});
+
+test('a specialist\'s entry on a finding its rating sends to no specialist doesn\'t let it go ahead', () => {
+  const dir = folder({ found: [f('token-check', 'code', 'high')], rated: { 'token-check': 'look' } });
+  const of = /\[of (\S+)\]/.exec(said(run('findings', dir).stdout, 'token-check'))[1];
+  writeFileSync(path.join(dir, 'review/findings-provenance.yaml'), `finding:token-check:\n  origin: specialist\n  specialist: security\n  decision: d\n  why: w\n  checked: [x]\n  date: 2026-12-15\n  of: ${of}\n`);
+  assert.match(said(run('findings', dir).stdout, 'token-check'), /^WAIT/);
+});
+
+test('an approved finding whose suggested fix, severity or citation then changes waits for the reviewer again', () => {
+  const first = f('token-check', 'code', 'high', { suggest: 'Refuse it.' });
+  const answers = [{ at: 'findings', verdict: 'accept' }];
+  const rated = { 'token-check': 'look' };
+  const dir = folder({ found: [first], rated, answers });
+  assert.match(said(run('findings', dir).stdout, 'token-check'), /^GO/);
+  for (const change of [{ suggest: 'Delete every token.' }, { severity: 'low' }, { cite: ['spec/api.d.ts:2'] }]) {
+    const next = folder({ found: [{ ...first, ...change }], rated });
+    for (const name of ['findings.yaml', 'findings-attention.json']) cpSync(path.join(next, 'review', name), path.join(dir, 'review', name));
+    assert.match(said(run('findings', dir).stdout, 'token-check'), /^WAIT/, JSON.stringify(change));
+  }
 });
 
 test('a refusal says why on this skill\'s page, which has its own copy of graphql', async () => {
