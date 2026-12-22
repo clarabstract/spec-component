@@ -94,7 +94,8 @@ test('ratings of an earlier run of findings aren\'t used', () => {
 });
 
 test('git keeps the contract\'s ratings and never the findings\' (the findings are left out too)', () => {
-  assert.deepEqual(RECORDS, ['review/provenance.yaml', 'review/attention.json']);
+  assert.deepEqual(RECORDS, ['review/provenance.yaml', 'review/attention.json', 'review/ticks.yaml']);
+  assert.equal(RECORDS.some((record) => /findings/.test(record)), false);
 });
 
 test('the findings command, with the rater\'s own rule: Skip goes ahead while the rest waits, and corrections and dismissals count', { skip: !RATER && 'no attention-rater skill' }, () => {
