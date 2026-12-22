@@ -48,9 +48,8 @@ import { pathToFileURL } from 'node:url';
 
 // The record files, by kind of folder. To add a record file, add it here
 // and nowhere else: the package's .gitignore lines are made from this list.
-// TICKS is the reviewer's "cases reviewed" ticks, which review-viewer is
-// moving out of answers.yaml into a file of their own; set its name here
-// once that is fixed.
+// TICKS is the reviewer's "cases reviewed" ticks, which review-viewer
+// (v0.21.0 on) keeps in a file of their own, written only by its server.
 export const TICKS = 'review/ticks.yaml';
 export const RECORD_FILES = {
   package: ['review/provenance.yaml', 'review/attention.json', TICKS],
