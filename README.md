@@ -59,6 +59,8 @@ For a library, `scripts/check-library.mjs` does the same job for the API declara
 
 Every run also writes `review/provenance.yaml` at the package root: where each item came from (the plan, the person, or the agent alone), so a reviewer can find the agent's own decisions. That file, `review/attention.json` and the reviewer's ticks file are records: the skill commits them (`scripts/commit-records.mjs`, the one commit script for review records, which solution-planner also runs on solution folders; the list of record files is `RECORD_FILES` at its top) before the review starts, whenever the review changes them, and with the contract on approval. The rest of `review/` is working state, which the same script adds to the package's `.gitignore`.
 
+On approval, `scripts/change-rule.mjs` also puts a short rule in the component's `CLAUDE.md`: a new feature or any other change callers could notice goes through this skill before any code is written. Running it again replaces only its own block.
+
 ## Versions
 
 Each spec links to the tagged version of the formats it was written against, so tags don't move. Changes to a format get a new tag. The checker checks a link's shape, a tag rather than a branch, not that the tag exists.

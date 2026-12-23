@@ -92,7 +92,7 @@ Each operation is a command (a `Mutation` field) or a query (a `Query` field). O
 
 - a description, giving the intent and a summary; it becomes the MCP tool description
 - `@allow(roles: [...])` with a non-empty list of `Role` values
-- exactly one `@spec`, with a non-empty `serves`
+- exactly one `@spec`, with a non-empty `serves` (`serves: []` only for an operation the person asks for directly in a `modify`, which no solution's requirement names)
 
 Every `Mutation` field also has `@effect(kind:)`. Queries carry no `@effect`.
 
@@ -250,7 +250,7 @@ The checker, `node <skill>/scripts/check-spec.mjs <spec folder> [--component <re
 - **Format links:** line 1 points at a fixed version of this reference, such as a tag, never a branch.
 - **References:** every `@spec` reference resolves, and to the right kind: `creates` and `removes` to entities of this service, `performs` to transitions, `changes` to properties, `enforces` and `requires` to rules or an entity's identity, `applies` to definitions, `serves` to requirements, `path` to anything in this service or to a scalar or value type of another package; every reference in `@calls(sends:)` to a property. One that resolves to the wrong kind is reported with what it is. Every error type's `@spec(path:)` points at an identity, rule or transition. A key repeated within one list is reported at the item's line.
 - **Mirrors:** every app enum other than `Role` carries `@spec(path:)` to a lifecycle or a `one-of` property and mirrors its states or `values`; a value type's object and input types mirror its parts.
-- **Operations:** every root field has a description, `@allow`, and a `@spec` with a non-empty `serves`; every `Mutation` field has `@effect`; a `Query` field carries none of `creates`, `performs`, `changes`, `removes`, `enforces` or `requires`; every transition without `after` is performed by exactly one mutation, counting distinct mutations; a mutation that removes a record or moves one into a final state is `DESTRUCTIVE`; no argument or input field maps to a `set-by: system`, `calculated` or lifecycle-typed property, by its own `@spec(path:)` or by name against the entity in `creates` or `changes`; list-typed `@spec` arguments are list literals.
+- **Operations:** every root field has a description, `@allow`, and a `@spec` with a non-empty `serves` (an empty one is a note under `--modify`); every `Mutation` field has `@effect`; a `Query` field carries none of `creates`, `performs`, `changes`, `removes`, `enforces` or `requires`; every transition without `after` is performed by exactly one mutation, counting distinct mutations; a mutation that removes a record or moves one into a final state is `DESTRUCTIVE`; no argument or input field maps to a `set-by: system`, `calculated` or lifecycle-typed property, by its own `@spec(path:)` or by name against the entity in `creates` or `changes`; list-typed `@spec` arguments are list literals.
 - **Model calls:** every `@calls` provider resolves to a file in a `spec/model-providers/` folder whose `model-provider` field matches the file name; every sent property's sensitivity level is `none` or in the provider's `approved-for` list; `secret` never passes; the provider's `approval.review-by` date isn't in the past.
 - **Nothing extra:** with `--component`, every `serves` item is on the component's `requirements` (an error in a `build`, a note under `--modify`).
 - **Coverage:** with `--component`, every requirement on the component resolves and appears in at least one `serves` across the schema and the entity specs.

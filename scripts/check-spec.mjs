@@ -412,6 +412,7 @@ function parseArguments(argv) {
       options.slices = true;
     } else if (argument === '--modify') {
       options.modify = true;
+      underModify = true;
     } else if (argument.startsWith('--')) {
       usage(`Unknown option ${argument}`);
     } else if (options.specDir) {
@@ -671,6 +672,18 @@ const servesSites = [];
 // checks: { text, id, file, line }.
 const servesEntries = [];
 
+// Something that serves no requirement. In a build nobody asked for it.
+// In a modify it may be what the person asked for directly, which no
+// solution's requirements name, so it's a note, as for the other kinds.
+let underModify = false;
+function unserved(check, message, file, line) {
+  if (underModify) {
+    note('Nothing extra', `${message}; fine if the person asked for it directly (origin told or built-on)`, file, line);
+  } else {
+    error(check, message, file, line);
+  }
+}
+
 function recordServes(yf, node, atNode, what, mustBeNonEmpty) {
   const items = itemsOf(node);
   for (const item of items) {
@@ -682,7 +695,7 @@ function recordServes(yf, node, atNode, what, mustBeNonEmpty) {
     });
   }
   if (mustBeNonEmpty && items.length === 0) {
-    error('Nothing extra', `${what} has no serves`, yf.file, lineOf(yf, atNode));
+    unserved('Nothing extra', `${what} has no serves`, yf.file, lineOf(yf, atNode));
   }
 }
 
@@ -1999,7 +2012,7 @@ function checkGraphql(specDir, referenceBytes, { pageNames, inputNames }) {
       if (!directiveNode(node, 'spec')) {
         error('Operations', `${what} has no @spec`, file, line);
       } else if (spec && !(spec.serves && spec.serves.length > 0)) {
-        error('Operations', `${what} has a @spec without serves`, file, line);
+        unserved('Operations', `${what} has a @spec without serves`, file, line);
       }
 
       const effect = directiveNode(node, 'effect');

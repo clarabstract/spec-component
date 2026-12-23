@@ -1,6 +1,6 @@
 ---
 name: spec-component
-description: Writes or changes the contract of one component (a service's entity specs and GraphQL schema, a library's public API, a script's CLI usage, or a skill's invocation and output formats) from the requirements the solutions using it hand over, complete enough that callers can be tested against a fake built from it alone. Use when someone asks to spec a component, service, library, script or skill, write its contract, schema or API, update an existing component's spec for a modify, or says "spec-component" or "run the spec stage". It's the stage after the solution planner and before building.
+description: Writes or changes the contract of one component (a service's entity specs and GraphQL schema, a library's public API, a script's CLI usage, or a skill's invocation and output formats) from the requirements the solutions using it hand over, complete enough that callers can be tested against a fake built from it alone. Use when someone asks to spec a component, service, library, script or skill, write its contract, schema or API, or update an existing component's spec for a modify. Use it first, before any code, when someone asks for a new feature or changed behaviour in a component whose spec/ holds a contract, even if they don't mention the spec. Also use it when someone says "spec-component" or "run the spec stage". It's the stage after the solution planner and before building.
 compatibility: Requires Node.js 20 or later for the check script.
 ---
 
@@ -65,27 +65,27 @@ If the component's folder or its key is missing, ask for them before reading any
 
    **Applying their answers.** When they say they're done, read `review/answers.yaml` at the package root and apply it like spoken feedback. If any entry has `factors` (their corrections to the attention ratings), first run `node scripts/review-server.mjs calibrate <package> --reviewers-root <root> --reviewer <name>`, which writes the corrections to their calibration log. Write an outcome with the `outcome` command for every comment and every overruled item (one on a finding as [A reviewer's findings](#a-reviewers-findings) says, with `--answers`), saying only what changed, where, and what is still to do, in a sentence or two, then remove the entries you applied once the person has seen the outcomes. Never remove `factors` entries without calibrating, or the corrections are lost. **Never remove an entry on a finding (`finding: <id>`) or on a list of findings (`at: findings`):** the person's dismissal, agreement or approval is what keeps a finding left alone or lets it go ahead, and with the entry gone a dismissed finding rated Skip goes ahead again. They stay until a review run no longer lists the finding. Remove entries by editing the list: if none are left, leave `answers: []`, never an empty file, which the `findings` command refuses as cut short. A dismissal that has gone from the file makes its finding `WAIT`, with that reason: put the entry back, or leave the finding to the person. Then run `node scripts/commit-records.mjs <package>` again, which picks up anything the page wrote to the provenance record and the ratings you changed. If you can't keep a background process running, take their answers in chat instead. If `review/findings.yaml` lists anything, follow [A reviewer's findings](#a-reviewers-findings) too: those don't all wait for the person.
 
-7. **Write the files.** On approval, rename each draft to its final name and run the checker again. A provisional decision the person changed becomes `told`, with their words. Then commit the approved contract together with its records, as [Review records](#review-records) says.
+7. **Write the files.** On approval, rename each draft to its final name and run the checker again. A provisional decision the person changed becomes `told`, with their words. Run `node scripts/change-rule.mjs <package>`, which puts the rule that behaviour changes go through this skill first in the component's `CLAUDE.md`, so a later session asked to just add a feature sees it. Then commit the approved contract together with its records, as [Review records](#review-records) says.
 
 8. **Report what the contract doesn't show:** each inference, with its requirement and a `path:line` citation into the written files.
 
-9. **Hand over.** Building and test writing start in new sessions.
+9. **Hand over.** Building and test writing start in new sessions. When the person asked you directly for a feature, outside an orchestrated build, have a fresh subagent build it from the committed contract instead, so they don't have to start one.
 
 ## Changing a contract
 
 A contract changes for one of two reasons:
 
 - **A solution asks.** A slice is new or has changed, and its component entry carries `changes`, `affects` and `breaking`. Only `changes` drives edits. The slices constrain them.
-- **The component itself needs it:** a usability, security or performance improvement that no solution asked for. The person tells you what and why. It's checked against every slice like any other change.
+- **The component itself needs it, or the person asks for it directly:** a new feature, or a usability, security or performance improvement, that no solution asked for. The person tells you what and why. It's checked against every slice like any other change. A request to just add something to the code is this case too: the contract changes first, and the code follows once it's approved (step 9). What it adds may serve no requirement in any slice. Then never cite an unrelated one: leave its `@spec` or `serves` out or empty, as the kind's reference has it, and record it as `told` with the person's words, or `built-on` for what you worked out from them.
 
 Either way:
 
 - Nothing the change doesn't name gets removed, renamed or reworded.
 - **Assess whether it breaks callers,** using the kind's reference. Start from `node <skill>/scripts/breaking-changes.mjs <package> [--against <git ref>]`: one `MAJOR`, `CHECK` or `MINOR` line per changed item, then the version effect. A `CHECK` line is yours to decide, and the script can't see behaviour a description or doc comment only implies, so read those changes yourself. The review page's "what changed" view shows the same verdicts. If it would break any slice's requirements, write a finding for each affected solution and stop, unless the person has already agreed the break with those solutions.
 - **Public users count only with evidence:** downloads beyond the person's own, dependents, or issues and questions from others. Being published isn't enough. With evidence, the contract keeps what it has committed to, or the change comes with a deprecation plan, or at the very least it's announced and bumps the major version. Propose the additive alternative first where one exists, such as a new field or export beside the old one, marked deprecated. Without evidence, the slices are the only commitments.
-- **A slice that has been removed** frees what only it needed, unless there's evidence of public use. Anything else no remaining slice asks for shows up in the "nothing extra" check, and you propose removing it.
+- **A slice that has been removed** frees what only it needed, unless there's evidence of public use. Anything else no remaining slice asks for shows up in the "nothing extra" check, and you propose removing it, unless its provenance says the person asked for it (`told` or `built-on`).
 - Write only the files you change, add or remove. If `spec/` is tracked by git, edit in place so the person reviews a diff, after asking about any uncommitted changes to those files. Otherwise write `.draft.` siblings, with an empty draft marking a removed file.
-- The summary shows the change per file, where to see it (`git diff`, or the drafts), the breaking verdict and its version effect, and every inference. On approval, rename any drafts over their finals and commit the change together with its records, as [Review records](#review-records) says. If the change is dropped, undo it. The records were committed before the review, so undoing the contract doesn't put them back: take out what you added for the change and run `commit-records.mjs` again, so the records in git match the contract that stands.
+- The summary shows the change per file, where to see it (`git diff`, or the drafts), the breaking verdict and its version effect, and every inference. On approval, rename any drafts over their finals, run `change-rule.mjs` as in step 7, and commit the change together with its records, as [Review records](#review-records) says. If the change is dropped, undo it. The records were committed before the review, so undoing the contract doesn't put them back: take out what you added for the change and run `commit-records.mjs` again, so the records in git match the contract that stands.
 
 ## Provenance record
 
@@ -121,7 +121,7 @@ Three files in `review/` are records: `review/provenance.yaml`, `review/attentio
 - each time you apply the person's answers, and whenever you see the page has written a decision to the provenance record. The page only writes the file. You commit it;
 - whenever you change a record outside a review.
 
-**On approval,** commit the contract with its records in one commit: everything under `spec/`, `spec-locations.yaml`, the two records (never `review/findings-provenance.yaml`), and for a skill its `SKILL.md`, whose name and description are part of the contract, with a message saying what was approved. Commit only those paths, and leave anything else that's changed in the package alone. The provenance record belongs with the contract it describes, so the two go in together.
+**On approval,** commit the contract with its records in one commit: everything under `spec/`, `spec-locations.yaml`, `CLAUDE.md` if `change-rule.mjs` changed it, the two records (never `review/findings-provenance.yaml`), and for a skill its `SKILL.md`, whose name and description are part of the contract, with a message saying what was approved. Commit only those paths, and leave anything else that's changed in the package alone. The provenance record belongs with the contract it describes, so the two go in together.
 
 **In a public repository,** the next push publishes what you commit, and that can't be undone. The contract, the slices and the two records are meant to be publishable, so being public is no reason to leave them out, but three things change:
 
@@ -181,7 +181,7 @@ When a review run no longer lists a finding, remove its entry from `review/findi
 Each kind's reference names its check script, what it checks, and how to run it. Every kind shares these:
 
 - **Coverage:** every requirement in every slice is served by something in the contract. An item can serve a requirement only partly, when the rest is another component's or the caller's job; the summary then says who serves the rest.
-- **Nothing extra:** everything in the contract serves at least one requirement in some slice. Under `modify` this is a note, not an error.
+- **Nothing extra:** everything in the contract serves at least one requirement in some slice. Under `modify` this is a note, not an error, because the person may have asked for it directly.
 - **References resolve,** including `<solution>:requirements.…` against the slices.
 - **Slices:** each slice names its own solution and only this component, and resolves to itself, not to the solution folder it was cut from.
 - **Findings:** the package's `findings/` is empty or absent.
