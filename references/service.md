@@ -79,7 +79,7 @@ Beyond the shared checks in SKILL.md, it checks:
 - **Framework copy:** `framework.graphql` matches the skill's copy, apart from line endings and a byte-order mark.
 - **Format links:** every `format` field and the schema's first line point at a fixed version of the right reference.
 - **Fields:** only the allowed fields, with the required ones, and values that agree with each other (the entity format lists them).
-- **Labels:** every entity has one, made of text and its own properties, each returned by the schema and none `secret`. A note gives each label's sensitivity level.
+- **Labels:** every entity has one, made of text and its own properties, each on one type an operation returns in full, not only as a link, and none `secret`. A note gives each label's sensitivity level.
 - **Names:** one namespace per service, including reserved GraphQL names and suffixes.
 - **Mirrors:** every app enum other than `Role` mirrors its lifecycle or `one-of` property, and a value type's object and input types mirror its parts.
 - **Operations:** every root field has a description, `@allow` and one `@spec` with `serves`. Every mutation has `@effect`. Every transition without `after` is performed by exactly one mutation. A mutation that removes a record or moves one into a final state is `DESTRUCTIVE`. No input maps to a system-set, calculated or lifecycle-typed property.

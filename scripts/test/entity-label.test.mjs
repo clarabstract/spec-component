@@ -36,6 +36,10 @@ function service(edits) {
   return dir;
 }
 const label = (text) => (t) => t.replace(/^label: .*\n/m, text === null ? '' : `label: ${text}\n`);
+// Leaves a room returned in full by one declared error alone, or, with
+// that gone too, by nothing: a booking's link to it is then all there is.
+const fullInErrorOnly = (t) => t.replace('items: [Room!]!', 'items: [ID!]!').replace('  room: Room\n', '  room: ID\n');
+const linkOnly = (t) => fullInErrorOnly(t).replace('  message: String!\n  room: Room!\n', '  message: String!\n');
 const steps = (...edits) => (t) => edits.reduce((now, edit) => edit(now), t);
 const check = (dir) =>
   new Promise((resolve) => {
@@ -60,6 +64,11 @@ describe('a label the checker refuses', { concurrency: 4 }, () => {
     'an escaped stray brace': [{ [ROOM]: label('"{properties.code} \\x7b"') }, /Labels: label of room has a brace/],
     'a type nothing returns as the only one with the property': [{ [SCHEMA]: (t) => `${t.replace('  code: RoomCode!\n  name: String!\n', '  code: RoomCode!\n')}\ntype RoomCard @spec(path: "entities.room") {\n  id: ID!\n  code: RoomCode!\n  name: String!\n}\n` }, /Labels: label of room holds name, which type Room doesn't return/],
     'an entity no type exposes': [{ [SCHEMA]: (t) => t.replace('type Room @spec(path: "entities.room")', 'type Room') }, /Labels: label of room holds code, which the schema doesn't return: no operation returns/],
+    'an entity returned only as a link': [{ [SCHEMA]: linkOnly }, /Labels: label of room holds code, which the schema doesn't return: no operation returns a type exposing entities\.room in full/],
+    'an entity returned only as a list of links': [{ [SCHEMA]: (t) => linkOnly(t).replace('  room: Room!\n', '  room: [Room!]!\n') }, /Labels: label of room holds code, which the schema doesn't return/],
+    'an entity that links to itself, returned only as a link': [{ [SCHEMA]: (t) => linkOnly(t).replace('  contact: Email\n}', '  contact: Email\n  parent: Room\n}') }, /Labels: label of room holds code, which the schema doesn't return/],
+    'an entity whose id may be null': [{ [SCHEMA]: (t) => t.replace('type Booking @spec(path: "entities.booking") {\n  id: ID!', 'type Booking @spec(path: "entities.booking") {\n  id: ID') }, /Labels: label of booking holds room, which the schema doesn't return: .* with id: ID!/],
+    'a link whose type has more than the one returned in full': [{ [SCHEMA]: (t) => `${t.replace('  code: RoomCode!\n  name: String!\n', '  code: RoomCode!\n').replace('  room: Room!\n', '  room: RoomCard!\n')}\ntype RoomCard @spec(path: "entities.room") {\n  id: ID!\n  code: RoomCode!\n  name: String!\n}\n` }, /Labels: label of room holds name, which type Room doesn't return/],
     'a link to itself': [{ [ROOM]: steps(label('"{properties.code} {properties.parent}"'), (t) => t.replace('  contact:\n', '  parent:\n    type: entities.room\n  contact:\n')), [SCHEMA]: (t) => t.replace('  contact: Email\n}', '  contact: Email\n  parent: Room\n}') }, /Labels: label of room leads back to itself/],
     'links that go round in a circle': [
       {
@@ -86,6 +95,7 @@ describe('a label the checker takes', { concurrency: 4 }, () => {
       [ROOM]: label('"{properties.code}"'),
       [SCHEMA]: (t) => `${t.replaceAll('[Room!]!', '[Place!]!').replaceAll(': Room!', ': Place!').replaceAll(': Room\n', ': Place\n').replace('type Room @spec', 'type Room implements Place @spec')}\ninterface Place {\n  id: ID!\n}\n`,
     },
+    'a type returned in full only inside a declared error, and elsewhere as a link': { [SCHEMA]: fullInErrorOnly },
     'a second returned type with fewer properties': { [SCHEMA]: (t) => `${t.replace('type RoomPage {', 'type RoomPage {\n  cards: [RoomCard!]!')}\ntype RoomCard @spec(path: "entities.room") {\n  id: ID!\n  code: RoomCode!\n}\n` },
     'an optional property, a state and one the service sets': { [BOOKING]: label('"{properties.holder} {properties.status}"') },
     'a personal property': { [ROOM]: steps(label('"{properties.name}"'), (t) => t.replace('  name:\n', '  name:\n    sensitivity: personal\n    sensitivity-category: contact\n')) },

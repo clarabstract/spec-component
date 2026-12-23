@@ -2255,26 +2255,36 @@ function checkGraphql(specDir, referenceBytes, { pageNames, inputNames }) {
   }
 
   // A label needs its properties returned together: one object type
-  // exposing the entity, which some operation returns, has a field for
-  // each of them, by name or through the field's own @spec(path:). A
-  // type without an id doesn't hold a record.
-  const returnedTypes = new Set();
-  const reach = (type) => {
-    const named = getNamedType(type);
-    if (returnedTypes.has(named)) return;
-    returnedTypes.add(named);
-    if (isAbstractType(named)) schema.getPossibleTypes(named).forEach(reach);
-    if (isObjectType(named)) Object.values(named.getFields()).forEach((field) => reach(field.type));
+  // exposing the entity, which some operation returns in full, has a
+  // field for each of them, by name or through the field's own
+  // @spec(path:). A type without `id: ID!` doesn't hold a record.
+  const entityExposedBy = (type) => {
+    const path = directiveValues('spec', type.astNode)?.path;
+    const resolved = path ? resolveQuietly(path, type.astNode) : null;
+    return resolved?.kind === 'entity' ? resolved.entity : null;
   };
-  for (const root of [schema.getQueryType(), schema.getMutationType()]) if (root) reach(root);
+  // An entity reached from inside another is a link, which gives only
+  // its id. So a type can be reached both ways, and each is followed.
+  const returnedInFull = new Set();
+  const reached = { outside: new Set(), inside: new Set() };
+  const reach = (type, where) => {
+    const named = getNamedType(type);
+    if (reached[where].has(named)) return;
+    reached[where].add(named);
+    if (isAbstractType(named)) schema.getPossibleTypes(named).forEach((one) => reach(one, where));
+    if (!isObjectType(named)) return;
+    const isEntity = entityExposedBy(named) !== null;
+    if (isEntity && where === 'inside') return;
+    if (isEntity) returnedInFull.add(named);
+    const within = isEntity ? 'inside' : where;
+    Object.values(named.getFields()).forEach((field) => reach(field.type, within));
+  };
+  for (const root of [schema.getQueryType(), schema.getMutationType()]) if (root) reach(root, 'outside');
   for (const entity of entities.values()) {
     if (entity.labelProperties.size === 0) continue;
-    const exposing = appTypes.filter((type) => {
-      if (!isObjectType(type) || !returnedTypes.has(type) || !type.getFields().id) return false;
-      const path = directiveValues('spec', type.astNode)?.path;
-      const resolved = path ? resolveQuietly(path, type.astNode) : null;
-      return resolved?.kind === 'entity' && resolved.entity === entity;
-    });
+    const exposing = [...returnedInFull].filter(
+      (type) => String(type.getFields().id?.type) === 'ID!' && entityExposedBy(type) === entity,
+    );
     const missingFrom = (type) => {
       const returned = new Set();
       for (const field of Object.values(type.getFields())) {
@@ -2301,7 +2311,7 @@ function checkGraphql(specDir, referenceBytes, { pageNames, inputNames }) {
         `label of ${entity.name} holds ${key}, which ` +
           (nearest
             ? `type ${nearest.type.name} doesn't return`
-            : `the schema doesn't return: no operation returns a type exposing entities.${entity.name}`),
+            : `the schema doesn't return: no operation returns a type exposing entities.${entity.name} in full, with id: ID! (a link gives only the id)`),
         entity.file,
         entity.labelProperties.get(key).line,
       );
