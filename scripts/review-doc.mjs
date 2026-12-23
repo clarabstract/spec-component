@@ -616,6 +616,12 @@ function uiDoc(model) {
     };
   };
 
+  // a rule is cited in sentences by its bare name (`as <rule> says`): that links too, when only
+  // one rule has the name and it has a hyphen, so that it can't be an ordinary word
+  const rulesNamed = new Map();
+  for (const i of model.items) if (i.kind === 'rule') rulesNamed.set(i.plain, (rulesNamed.get(i.plain) ?? 0) + 1);
+  const bareName = (i) => (i.kind === 'rule' && i.plain.includes('-') && rulesNamed.get(i.plain) === 1 ? [i.plain] : []);
+
   const card = (i) => {
     const [kind, what] = UI_WORDS[i.kind];
     return {
@@ -628,7 +634,7 @@ function uiDoc(model) {
       where: `${file}:${i.line}`,
       ...said(i),
       target: { on: i.name },
-      refs: [i.name.replace(/^ui\./, '')],
+      refs: [i.name.replace(/^ui\./, ''), ...bareName(i)],
     };
   };
 

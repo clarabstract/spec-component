@@ -1,5 +1,6 @@
 // UI contracts: what check-ui.mjs refuses, what the page shows, and the
 // verdict each kind of change gets from ui.md's "Breaking changes".
+import { contractDoc } from '../review-doc.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -113,4 +114,24 @@ test('breaking changes: what is taken away is major, what is added minor, the re
   assert.deepEqual(changes([/ {6}empty:\n.*\n.*\n/, '']), [['check', 'ui.screens.room-day.states.empty']]);
   assert.deepEqual(changes(['      keeps-draft:', '      keeps-half:']), [['check', 'ui.screens.add-room.rules.keeps-draft'], ['check', 'ui.screens.add-room.rules.keeps-half']]);
   assert.deepEqual(changes(['          - room-booking:requirements.rooms.unique-code\n', '']), []); // which requirement it serves is nobody else's concern
+});
+
+test('the review page links a rule named in a sentence, when one rule has the name', () => {
+  const item = (name, kind, plain, screen) => ({ name, kind, plain, screen, line: 1, markers: [], fields: { rule: 'x' } });
+  const doc = contractDoc({
+    kind: 'ui',
+    name: 'x',
+    contract: 'spec/ui.yaml',
+    slices: [],
+    requirements: new Map(),
+    provenance: new Map(),
+    items: [
+      item('ui.everywhere.ends-midway', 'rule', 'ends-midway', null),
+      item('ui.everywhere.loading', 'rule', 'loading', null),
+      item('ui.screens.a.rules.keeps-day', 'rule', 'keeps-day', 'a'),
+      item('ui.screens.b.rules.keeps-day', 'rule', 'keeps-day', 'b'),
+    ],
+  });
+  const refs = doc.sections.find((s) => s.key === 'everywhere').blocks[0].items.map((c) => c.refs);
+  assert.deepEqual(refs, [['everywhere.ends-midway', 'ends-midway'], ['everywhere.loading']]);
 });
