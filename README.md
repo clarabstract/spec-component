@@ -14,7 +14,7 @@ A `spec/` folder in the service's repo, with:
 
 - `schema.graphql`: the operations, one `Query` or `Mutation` field each, with the service's purpose and boundaries as the `schema` description and the roles that may call each one
 - `framework.graphql`: a copy of the declarations the framework merges into every schema, at the version the schema was written against, so the schema parses on its own
-- `entities/<entity>.yaml`: one file per entity the service owns, with its identity, properties, lifecycles, rules and definitions
+- `entities/<entity>.yaml`: one file per entity the service owns, with its identity, label, properties, lifecycles, rules and definitions
 - `scalars/<scalar>.yaml`: one file per custom scalar, with its base type and rules
 - `value-types/<value-type>.yaml`: one file per compound value, such as money or an address, with its parts and the rules that span them
 

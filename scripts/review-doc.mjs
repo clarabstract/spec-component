@@ -234,6 +234,7 @@ function serviceDoc(model) {
       body: oneLine(data.description),
       fields: [
         identity['same-when'] && { label: 'Same when', value: oneLine(identity['same-when']) },
+        data.label && { label: 'Label', value: `\`${oneLine(data.label)}\`` },
         data['belongs-to'] && { label: 'Belongs to', value: ref(data['belongs-to']) },
         props.length && { label: 'Properties', value: props },
       ].filter(Boolean),

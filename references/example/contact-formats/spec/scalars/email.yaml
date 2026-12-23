@@ -1,4 +1,4 @@
-format: https://github.com/clarabstract/spec-component/blob/v0.2/references/entity-spec-format.md
+format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
 scalar: email
 base: short-text
 description: >

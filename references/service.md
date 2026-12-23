@@ -21,7 +21,7 @@ Find the entities in each slice's `owns`. An entity is a business concept with i
 
 ## Step 4: draft
 
-**Entities, scalars and value types,** in the entity format. Leave out defaults and anything the name already says. Declare a property's `sensitivity` whenever it isn't `none`, with a `sensitivity-category` for `personal` and `sensitive`. The stricter level wins, and free text gets the level of the worst thing it's likely to hold. A property with `set-by: ai` names its `provider` and `inputs`. The provider must be one a slice's `spec/model-providers/` already approves for every input's level, referenced as `<solution>:model-providers.<name>`. If none fits, ask the person which provider to use, or whether to leave the property out. Never invent one, and never write a provider spec.
+**Entities, scalars and value types,** in the entity format. Leave out defaults and anything the name already says. Every entity has a `label`, how a person recognises one of its records, written from its own properties; the schema has to return each of them. Declare a property's `sensitivity` whenever it isn't `none`, with a `sensitivity-category` for `personal` and `sensitive`. The stricter level wins, and free text gets the level of the worst thing it's likely to hold. A property with `set-by: ai` names its `provider` and `inputs`. The provider must be one a slice's `spec/model-providers/` already approves for every input's level, referenced as `<solution>:model-providers.<name>`. If none fits, ask the person which provider to use, or whether to leave the property out. Never invent one, and never write a provider spec.
 
 **Operations,** in the operation format. Write at least one per capability in an incoming connection's `uses`, plus any a requirement needs that no connection names. Each operation is a command (a `Mutation` field) or a query (a `Query` field). Write one mutation per transition. Get-by-ID and list queries are written like any other operation, and only when a `uses` entry or a requirement needs them. An operation that calls a model itself carries `@calls(provider:, sends:)`. It's rare, since most AI sits in skills.
 
@@ -32,7 +32,7 @@ When a statement names several outcomes as one action, don't merge the transitio
 ## Step 6: what the summary adds
 
 - The operations: each with its roles, what it creates, performs, changes or removes, and its errors.
-- The entities: identity, properties worth noting, lifecycles with their transitions and final states, rules, definitions.
+- The entities: identity, label (with its level when it isn't `none`), properties worth noting, lifecycles with their transitions and final states, rules, definitions.
 - Whether any transition happens on its own (`after`), since a fake can't exercise it.
 
 The one exception to "no why" in the files is a one-line `why` on `history` when a stakes question led to it.
@@ -79,6 +79,7 @@ Beyond the shared checks in SKILL.md, it checks:
 - **Framework copy:** `framework.graphql` matches the skill's copy, apart from line endings and a byte-order mark.
 - **Format links:** every `format` field and the schema's first line point at a fixed version of the right reference.
 - **Fields:** only the allowed fields, with the required ones, and values that agree with each other (the entity format lists them).
+- **Labels:** every entity has one, made of text and its own properties, each returned by the schema and none `secret`. A note gives each label's sensitivity level.
 - **Names:** one namespace per service, including reserved GraphQL names and suffixes.
 - **Mirrors:** every app enum other than `Role` mirrors its lifecycle or `one-of` property, and a value type's object and input types mirror its parts.
 - **Operations:** every root field has a description, `@allow` and one `@spec` with `serves`. Every mutation has `@effect`. Every transition without `after` is performed by exactly one mutation. A mutation that removes a record or moves one into a final state is `DESTRUCTIVE`. No input maps to a system-set, calculated or lifecycle-typed property.

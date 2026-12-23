@@ -240,6 +240,9 @@ function entityChanges(ref, a, b) {
   }
   for (const dk of Object.keys(isObject(a.definitions) ? a.definitions : {})) if (!isObject(b.definitions) || !(dk in b.definitions)) out.push({ ref: `${ref}.definitions.${dk}`, verdict: 'major', why: 'the definition was removed' });
   if (!same(a.identity, b.identity)) out.push({ ref, verdict: 'check', why: 'what makes two of them the same changed' });
+  if (a.label === undefined && b.label !== undefined) out.push({ ref, verdict: 'minor', why: 'it now has a label' });
+  else if (a.label !== undefined && b.label === undefined) out.push({ ref, verdict: 'major', why: 'its label was removed' });
+  else if (oneLine(a.label) !== oneLine(b.label)) out.push({ ref, verdict: 'check', why: 'its label changed: people will see its records called something else' });
   return out;
 }
 

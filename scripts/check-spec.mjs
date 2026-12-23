@@ -109,6 +109,8 @@ const ENTITY_FILE = {
   description: { required: true, shape: 'scalar' },
   synonyms: { shape: 'list' },
   identity: { required: true, shape: 'map' },
+  // text with {references} to this entity's own properties
+  label: { required: true, shape: 'scalar' },
   // tenant | global | a reference to an entity
   'belongs-to': { shape: 'scalar', default: 'tenant' },
   properties: { required: true, shape: 'map' },
@@ -272,7 +274,7 @@ const PART = {
 
 // The sections a path can enter: <entity>.<section>.<key>.
 const ENTITY_SECTIONS = [
-  'description', 'synonyms', 'identity', 'belongs-to', 'properties',
+  'description', 'synonyms', 'identity', 'label', 'belongs-to', 'properties',
   'boundary', 'lifecycles', 'rules', 'definitions', 'history',
 ];
 const VALUE_TYPE_SECTIONS = ['description', 'properties', 'rules'];
@@ -723,6 +725,8 @@ function indexEntity(yf, expectedName) {
     yf,
     root,
     identity: undefined,
+    // the keys of the properties its label holds, set by checkLabels
+    labelProperties: new Map(),
     belongsTo: ENTITY_FILE['belongs-to'].default,
     belongsToNode: undefined,
     owns: [],
@@ -1480,6 +1484,100 @@ function checkBraces(yf) {
   });
 }
 
+// A label is text and references to the entity's own properties, and
+// nothing else. A reference that doesn't resolve is left to
+// checkBraces. Whether the schema returns the properties is checked
+// with the schema.
+function checkLabels() {
+  for (const entity of entities.values()) {
+    const { yf } = entity;
+    const node = get(entity.root, 'label');
+    if (!isFilledScalar(node)) continue;
+    const at = `label of ${entity.name}`;
+    const raw = yf.text.slice(node.range[0], node.range[1]);
+    const written = [...raw.matchAll(/\{([^{}]+)\}/g)];
+    if (/[{}]/.test(raw.replace(/\{[^{}]+\}/g, ''))) {
+      error('Labels', `${at} has a brace that isn't part of a reference`, yf.file, lineOf(yf, node));
+    }
+    if (written.length === 0) {
+      error('Labels', `${at} holds none of its properties`, yf.file, lineOf(yf, node));
+    }
+    for (const match of written) {
+      const offset = node.range[0] + match.index + 1;
+      const line = yf.lineCounter.linePos(offset).line;
+      const resolved = resolveReference(match[1], { file: yf.absolute, offset });
+      if (resolved.kind === null) continue;
+      if (resolved.kind !== 'property' || resolved.entity !== entity) {
+        const what =
+          resolved.kind === 'property'
+            ? `a property of ${resolved.entity.name}`
+            : KIND_WORDS[resolved.kind];
+        error(
+          'Labels',
+          `${at} holds {${match[1]}}, which is ${what}, not a property of ${entity.name}`,
+          yf.file,
+          line,
+        );
+        continue;
+      }
+      if (sensitivityOf(resolved.property) === 'secret') {
+        error(
+          'Labels',
+          `${at} holds {${match[1]}}, which is secret and never returned`,
+          yf.file,
+          line,
+        );
+        continue;
+      }
+      if (!entity.labelProperties.has(resolved.key)) {
+        entity.labelProperties.set(resolved.key, { line });
+      }
+    }
+  }
+
+  // A link in a label reads as the linked record's label, so following
+  // them never comes back to where it started.
+  const linked = (entity) =>
+    [...entity.labelProperties.keys()].flatMap((key) => {
+      const property = entity.properties.get(key);
+      return property.typeKind === 'entity' ? [resolveType(entity.yf, property).entity] : [];
+    });
+  for (const entity of entities.values()) {
+    const seen = new Set();
+    const queue = linked(entity);
+    while (queue.length > 0) {
+      const next = queue.shift();
+      if (seen.has(next)) continue;
+      seen.add(next);
+      queue.push(...linked(next));
+    }
+    if (entity.labelProperties.size === 0) continue;
+    const line = lineOf(entity.yf, get(entity.root, 'label'));
+    if (seen.has(entity)) {
+      error(
+        'Labels',
+        `label of ${entity.name} leads back to itself through the links in it`,
+        entity.file,
+        line,
+      );
+    }
+    // The label is as strict as the strictest property that can show in
+    // it, its own or a linked label's, and as untrusted as any of them.
+    const shown = [entity, ...seen].flatMap((from) =>
+      [...from.labelProperties.keys()].map((key) => from.properties.get(key)),
+    );
+    const level = Math.max(0, ...shown.map((p) => SENSITIVITY_ORDER.indexOf(sensitivityOf(p))));
+    const untrusted = shown.some((p) => get(p.node, 'untrusted')?.value === true);
+    note(
+      'Labels',
+      `label of ${entity.name} has sensitivity ${SENSITIVITY_ORDER[level]}` +
+        `${untrusted ? ' and is untrusted' : ''}`,
+      entity.file,
+      line,
+    );
+  }
+}
+
 // The entity a belongs-to or an owns item names, or null after
 // reporting why it names none. `what` leads up to the reference, as
 // in "booking belongs to".
@@ -2166,6 +2264,46 @@ function checkGraphql(specDir, referenceBytes, { pageNames, inputNames }) {
     }
   }
 
+  // A label needs its properties returned together: one object type
+  // exposing the entity has a field for each of them, by name or
+  // through the field's own @spec(path:).
+  for (const entity of entities.values()) {
+    if (entity.labelProperties.size === 0) continue;
+    const exposing = appTypes.filter((type) => {
+      const path = isObjectType(type) && directiveValues('spec', type.astNode)?.path;
+      const resolved = path ? resolveQuietly(path, type.astNode) : null;
+      return resolved?.kind === 'entity' && resolved.entity === entity;
+    });
+    const missingFrom = (type) => {
+      const returned = new Set();
+      for (const field of Object.values(type.getFields())) {
+        const path = directiveValues('spec', field.astNode)?.path;
+        if (path === undefined) {
+          returned.add(field.name);
+          continue;
+        }
+        const resolved = resolveQuietly(path, field.astNode);
+        if (resolved?.kind === 'property' && resolved.entity === entity) {
+          returned.add(camel(resolved.key));
+        }
+      }
+      return [...entity.labelProperties.keys()].filter((key) => !returned.has(camel(key)));
+    };
+    const gaps = exposing.map(missingFrom).sort((a, b) => a.length - b.length);
+    const missing = gaps.length > 0 ? gaps[0] : [...entity.labelProperties.keys()];
+    for (const key of missing) {
+      error(
+        'Labels',
+        `label of ${entity.name} holds ${key}, which ` +
+          (gaps.length > 0
+            ? "the schema's type for it doesn't return"
+            : `the schema doesn't return: no type exposes entities.${entity.name}`),
+        entity.file,
+        entity.labelProperties.get(key).line,
+      );
+    }
+  }
+
   for (const type of appTypes) {
     const [file, line] = locOf(type.astNode);
 
@@ -2788,6 +2926,7 @@ function main() {
 
   checkTypes();
   for (const yf of yamlFiles) checkBraces(yf);
+  checkLabels();
   checkBoundaries();
   checkServes();
   const generatedNames = checkNames();
