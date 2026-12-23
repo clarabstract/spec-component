@@ -82,6 +82,10 @@ describe('a label the checker takes', { concurrency: 4 }, () => {
   const taken = {
     'the example, whose booking holds a link and a date': { [BOOKING]: label('"{properties.room}, {properties.start}"') },
     'a folded block': { [ROOM]: label('>\n  Room {properties.code},\n  {properties.name}') },
+    'a type returned only through an interface': {
+      [ROOM]: label('"{properties.code}"'),
+      [SCHEMA]: (t) => `${t.replaceAll('[Room!]!', '[Place!]!').replaceAll(': Room!', ': Place!').replaceAll(': Room\n', ': Place\n').replace('type Room @spec', 'type Room implements Place @spec')}\ninterface Place {\n  id: ID!\n}\n`,
+    },
     'a second returned type with fewer properties': { [SCHEMA]: (t) => `${t.replace('type RoomPage {', 'type RoomPage {\n  cards: [RoomCard!]!')}\ntype RoomCard @spec(path: "entities.room") {\n  id: ID!\n  code: RoomCode!\n}\n` },
     'an optional property, a state and one the service sets': { [BOOKING]: label('"{properties.holder} {properties.status}"') },
     'a personal property': { [ROOM]: steps(label('"{properties.name}"'), (t) => t.replace('  name:\n', '  name:\n    sensitivity: personal\n    sensitivity-category: contact\n')) },

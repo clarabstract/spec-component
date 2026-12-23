@@ -50,6 +50,7 @@ import {
   getLocation,
   getNamedType,
   getNullableType,
+  isAbstractType,
   isEnumType,
   isInputObjectType,
   isListType,
@@ -2262,7 +2263,7 @@ function checkGraphql(specDir, referenceBytes, { pageNames, inputNames }) {
     const named = getNamedType(type);
     if (returnedTypes.has(named)) return;
     returnedTypes.add(named);
-    if (isUnionType(named)) named.getTypes().forEach(reach);
+    if (isAbstractType(named)) schema.getPossibleTypes(named).forEach(reach);
     if (isObjectType(named)) Object.values(named.getFields()).forEach((field) => reach(field.type));
   };
   for (const root of [schema.getQueryType(), schema.getMutationType()]) if (root) reach(root);
