@@ -659,7 +659,7 @@ function checkFormatLink(file, url, kind, line) {
   } else if (!TAG_SHAPE.test(match[1])) {
     error(
       'Format links',
-      `format points at ${match[1]}, which isn't a tag such as v0.2`,
+      `format points at ${match[1]}, which isn't a tag such as v0.5`,
       file,
       line,
     );
@@ -1485,52 +1485,41 @@ function checkBraces(yf) {
 }
 
 // A label is text and references to the entity's own properties, and
-// nothing else. A reference that doesn't resolve is left to
-// checkBraces. Whether the schema returns the properties is checked
-// with the schema.
+// nothing else, each written {properties.<key>} so whatever fills the
+// label needs no resolver. Whether the schema returns the properties
+// is checked with the schema.
 function checkLabels() {
   for (const entity of entities.values()) {
     const { yf } = entity;
     const node = get(entity.root, 'label');
     if (!isFilledScalar(node)) continue;
     const at = `label of ${entity.name}`;
-    const raw = yf.text.slice(node.range[0], node.range[1]);
-    const written = [...raw.matchAll(/\{([^{}]+)\}/g)];
-    if (/[{}]/.test(raw.replace(/\{[^{}]+\}/g, ''))) {
-      error('Labels', `${at} has a brace that isn't part of a reference`, yf.file, lineOf(yf, node));
+    // The parsed value is what a consumer reads: a brace written as an
+    // escape is a brace.
+    const value = String(node.value);
+    const line = lineOf(yf, node);
+    const written = [...value.matchAll(/\{([^{}]*)\}/g)].map((match) => match[1]);
+    if (/[{}]/.test(value.replace(/\{[^{}]*\}/g, ''))) {
+      error('Labels', `${at} has a brace that isn't part of a reference`, yf.file, line);
     }
     if (written.length === 0) {
-      error('Labels', `${at} holds none of its properties`, yf.file, lineOf(yf, node));
+      error('Labels', `${at} holds none of its properties`, yf.file, line);
     }
-    for (const match of written) {
-      const offset = node.range[0] + match.index + 1;
-      const line = yf.lineCounter.linePos(offset).line;
-      const resolved = resolveReference(match[1], { file: yf.absolute, offset });
-      if (resolved.kind === null) continue;
-      if (resolved.kind !== 'property' || resolved.entity !== entity) {
-        const what =
-          resolved.kind === 'property'
-            ? `a property of ${resolved.entity.name}`
-            : KIND_WORDS[resolved.kind];
+    for (const reference of written) {
+      const key = /^properties\.([^.\s]+)$/.exec(reference)?.[1];
+      const property = entity.properties.get(key);
+      if (!property) {
         error(
           'Labels',
-          `${at} holds {${match[1]}}, which is ${what}, not a property of ${entity.name}`,
+          `${at} holds {${reference}}; a label holds only {properties.<key>}, ` +
+            `for a property of ${entity.name}`,
           yf.file,
           line,
         );
-        continue;
-      }
-      if (sensitivityOf(resolved.property) === 'secret') {
-        error(
-          'Labels',
-          `${at} holds {${match[1]}}, which is secret and never returned`,
-          yf.file,
-          line,
-        );
-        continue;
-      }
-      if (!entity.labelProperties.has(resolved.key)) {
-        entity.labelProperties.set(resolved.key, { line });
+      } else if (sensitivityOf(property) === 'secret') {
+        error('Labels', `${at} holds {${reference}}, which is secret and never returned`, yf.file, line);
+      } else {
+        entity.labelProperties.set(key, { line });
       }
     }
   }
@@ -1571,7 +1560,7 @@ function checkLabels() {
     note(
       'Labels',
       `label of ${entity.name} has sensitivity ${SENSITIVITY_ORDER[level]}` +
-        `${untrusted ? ' and is untrusted' : ''}`,
+        ` and is ${untrusted ? 'untrusted' : 'not untrusted'}`,
       entity.file,
       line,
     );
@@ -2265,12 +2254,23 @@ function checkGraphql(specDir, referenceBytes, { pageNames, inputNames }) {
   }
 
   // A label needs its properties returned together: one object type
-  // exposing the entity has a field for each of them, by name or
-  // through the field's own @spec(path:).
+  // exposing the entity, which some operation returns, has a field for
+  // each of them, by name or through the field's own @spec(path:). A
+  // type without an id doesn't hold a record.
+  const returnedTypes = new Set();
+  const reach = (type) => {
+    const named = getNamedType(type);
+    if (returnedTypes.has(named)) return;
+    returnedTypes.add(named);
+    if (isUnionType(named)) named.getTypes().forEach(reach);
+    if (isObjectType(named)) Object.values(named.getFields()).forEach((field) => reach(field.type));
+  };
+  for (const root of [schema.getQueryType(), schema.getMutationType()]) if (root) reach(root);
   for (const entity of entities.values()) {
     if (entity.labelProperties.size === 0) continue;
     const exposing = appTypes.filter((type) => {
-      const path = isObjectType(type) && directiveValues('spec', type.astNode)?.path;
+      if (!isObjectType(type) || !returnedTypes.has(type) || !type.getFields().id) return false;
+      const path = directiveValues('spec', type.astNode)?.path;
       const resolved = path ? resolveQuietly(path, type.astNode) : null;
       return resolved?.kind === 'entity' && resolved.entity === entity;
     });
@@ -2289,15 +2289,18 @@ function checkGraphql(specDir, referenceBytes, { pageNames, inputNames }) {
       }
       return [...entity.labelProperties.keys()].filter((key) => !returned.has(camel(key)));
     };
-    const gaps = exposing.map(missingFrom).sort((a, b) => a.length - b.length);
-    const missing = gaps.length > 0 ? gaps[0] : [...entity.labelProperties.keys()];
+    // The type nearest to returning them all is the one to fix.
+    const [nearest] = exposing
+      .map((type) => ({ type, missing: missingFrom(type) }))
+      .sort((a, b) => a.missing.length - b.missing.length);
+    const missing = nearest ? nearest.missing : [...entity.labelProperties.keys()];
     for (const key of missing) {
       error(
         'Labels',
         `label of ${entity.name} holds ${key}, which ` +
-          (gaps.length > 0
-            ? "the schema's type for it doesn't return"
-            : `the schema doesn't return: no type exposes entities.${entity.name}`),
+          (nearest
+            ? `type ${nearest.type.name} doesn't return`
+            : `the schema doesn't return: no operation returns a type exposing entities.${entity.name}`),
         entity.file,
         entity.labelProperties.get(key).line,
       );

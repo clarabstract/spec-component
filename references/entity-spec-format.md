@@ -81,12 +81,13 @@ Sections come in this order: identity and vocabulary, `label`, `belongs-to`, `pr
 
 A room's is `label: "{properties.code} {properties.name}"`, which reads "3.14 Harbour". `identity.referred-to-as` describes how people talk about a record; the label is the one form of it that software can fill in, so the two agree. The label starts with a brace more often than not, and YAML reads a bare leading brace as a mapping, so put it in quotes or a folded block.
 
-- **Text and references, nothing else.** No conditions, formatting or fallbacks. Every brace belongs to a reference; there's no way to write a literal one. A line break or a run of spaces reads as one space.
-- **At least one property, all of them the entity's own.** Each reference names a whole property of this entity (`{properties.code}`), never its id or timestamps, a part of a value type, or a property of another entity.
-- **Every property in it is one the schema returns.** One object type exposing the entity has a field for each of them. A `secret` property is never returned, so it's never in a label. Anything else can be, whoever sets it.
-- **A value reads as it does anywhere else.** The label doesn't say how a date, an amount or a state is written; whatever shows the label writes it as it writes that property. A link reads as the linked record's own label, or its id when that can't be had. Labels never go round in a circle: a room's label can't hold a link whose label leads back to a room's.
-- **An empty property adds nothing,** and the text around it stays, so build the label from required properties where you can. When every property in it is empty, the label is empty, whatever text is left.
-- **A label has a sensitivity level, which nobody declares.** It's the strictest of its properties' levels and of the labels of the entities its links point to, followed through, ranking them `none`, `confidential`, `personal`, `sensitive`. The label is untrusted if any of those is. The checker prints both for every label. [Sensitivity](#sensitivity) says what follows from the level.
+- **Text and references, nothing else.** No conditions, formatting or fallbacks. Every brace belongs to a reference; there's no way to write a literal one.
+- **At least one property, all of them the entity's own.** Each reference is written `{properties.<key>}` and names a whole property of this entity. The longer forms a reference can take elsewhere aren't used here, so filling a label takes no resolver. It never names the entity's id or timestamps, a part of a value type or a property of another entity.
+- **Every property in it is one the schema returns.** One object type that exposes the entity, and that an operation returns, has a field for each of them. A `secret` property is never returned, so it's never in a label. Anything else can be, whoever sets it.
+- **A value reads as it does anywhere else.** The label doesn't say how a date, an amount or a state is written; whatever shows the label writes it as it writes that property. A link reads as the linked record's own label, or as its id when that label can't be had or is empty. Labels never go round in a circle: a room's label can't hold a link whose label leads back to a room's.
+- **An empty property adds nothing,** and the text around it stays, so build the label from required properties where you can. A property is empty when it has no value or its text is only whitespace; zero and no are values. When every property in the label is empty, the label is empty, whatever text is left.
+- **Whitespace is tidied last.** Once the values are in, any run of spaces, tabs and line breaks becomes one space, and none is left at either end.
+- **A label has a sensitivity level, which nobody declares.** It's the strictest of its properties' levels and of the labels of the entities its links point to, followed through, ranking them `none`, `confidential`, `personal`, `sensitive`. The label is untrusted if any of those is. The checker prints both for every label, as a note. [Sensitivity](#sensitivity) says what follows from the level.
 - **A filled label is data.** Whatever shows one treats it as plain text, escaped for where it goes, and never as markup, a link target, a template or instructions to a model. The label as written in this file holds no record's data and is safe to hand out.
 
 ### `belongs-to`
@@ -216,7 +217,7 @@ What the framework does with each level:
 - `confidential`: redacted from logs, errors and diagnostics; sent only to providers approved for it; copied to analytics marked confidential; returned by reads; untouched by erasure.
 - `secret`: never written to logs, never sent to a model, never copied, never returned, so write-only; stored encrypted with a key held outside the database; untouched by erasure.
 
-A filled [label](#label) above `none` doesn't go into logs, errors or diagnostics, which use the record's id instead. It goes into a message only if the recipient could read every property in it under their own rights.
+A filled [label](#label) above `none` doesn't go into logs, errors or diagnostics, which use the record's id instead. It goes into a message only if the recipient could read, under their own rights, every property in it and in the labels of the records it links to.
 
 The stricter level wins: a person's salary is `personal`, not just `confidential`. Free text gets the level of the worst thing it's likely to hold: a notes field about customers is `personal`. `personal` and `sensitive` take a `sensitivity-category`, so the spec answers "where do we hold health data?" and a breach report knows what leaked.
 
@@ -270,7 +271,7 @@ identity:
     start at the same moment: room 3.14 at 10:00 on 7 Nov is one
     booking, however many times it is asked for.
   referred-to-as: >
-    By room and start: "Room 3.14 at 10:00 on 7 Nov".
+    By room and start: "Room 3.14 Harbour at 10:00 on 7 Nov".
 label: "Room {properties.room} at {properties.start}"
 belongs-to: entities.room
 properties:
@@ -413,7 +414,7 @@ The checker, `node <skill>/scripts/check-spec.mjs <spec folder> [--component <re
 - **Valid YAML:** each file parses; one that doesn't gets no other check.
 - **Format links:** each `format` points at a fixed version of this reference, judged by shape: a tag segment, never a branch.
 - **Fields:** each file has only the fields above, with the required ones present; `entity`, `scalar` or `value-type` matches the file name without `.draft`; `values` only with `one-of`; `calculated` only with `set-by: calculated`; `provider` and `inputs` with `set-by: ai` and only then; a property set by AI has `untrusted: true` and a `sensitivity` at least the highest of its inputs'; `sensitivity-category` only with `sensitivity: personal` or `sensitive`; `erasure-properties` only with `erasure: anonymize`; `why` only with `changes` or `retention`; `starts`, every `from` and `to` and every `final` is `states.<key>` for a state of the same lifecycle; a lifecycle-typed property declares none of `required`, `default` or `set-by`; a value type part's type is a built-in other than `one-of`, a scalar or another value type, never a link to an entity or a lifecycle; `inputs` are properties of the same entity, and a property set by AI never lists itself.
-- **Labels:** every entity has a `label`; it holds at least one reference and no stray brace; every reference in it is a property of the same entity, never a `secret` one; labels that hold links don't lead back to themselves; and, against the schema, one object type exposing the entity has a field for every property in it. A note gives each label's sensitivity level and says when it's untrusted.
+- **Labels:** every entity has a `label`; it holds at least one reference and no stray brace; every reference in it is `{properties.<key>}` for a property of the same entity, never a `secret` one; labels that hold links don't lead back to themselves; and, against the schema, one object type that exposes the entity, has an `id` and is returned by an operation has a field for every property in it. A note gives each label's sensitivity level and whether it's untrusted.
 - **References:** every `{...}` reference in text resolves; every `type` resolves to a lifecycle of this entity, an entity, scalar or value type of this service, or a scalar or value type of another package; every `serves` item resolves to a requirement. One that resolves to the wrong kind of thing is reported with what it is, and a bare name that is a file of this service gets the folder to write.
 - **Names:** one namespace across entities, scalars, value types and section keys, including the reserved GraphQL names and suffixes; `belongs-to` and every `boundary.owns` item resolve to entities of this service, and each `belongs-to` matches the parent's `boundary.owns`, and vice versa.
 - **Operations**, against the schema: every transition without `after` is performed by exactly one mutation, and a mutation that removes a record or moves one into a final state is `DESTRUCTIVE`.

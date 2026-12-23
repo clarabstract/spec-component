@@ -2,12 +2,12 @@
 
 An operation spec is a GraphQL schema holding a service's contract: the operations it offers, the types they take and return, which roles may call each one, and which parts of the entity specs each one acts on. It's named `schema.graphql` and lives in the service's `spec/` folder beside `framework.graphql`, `entities/`, `scalars/` and `value-types/`. There is no separate service-level file: the service's purpose and boundaries are the description of the `schema` definition. If you've found one in a repo, it's the contract a person approved, and a mock built from it can stand in for the service in its callers' tests. While it's still being reviewed it's named `schema.draft.graphql`; the checker checks the draft in place of a final `schema.graphql` beside it, and the draft is renamed once approved.
 
-**This version's link:** `https://github.com/clarabstract/spec-component/blob/v0.2/references/operation-spec-format.md`
+**This version's link:** `https://github.com/clarabstract/spec-component/blob/v0.5/references/operation-spec-format.md`
 
 **First line of every schema:** a comment naming the version of this reference the schema was written against. Tools read it from the raw file, never from a printed schema, because `printSchema` drops comments.
 
 ```graphql
-# format: https://github.com/clarabstract/spec-component/blob/v0.2/references/operation-spec-format.md
+# format: https://github.com/clarabstract/spec-component/blob/v0.5/references/operation-spec-format.md
 ```
 
 Keep every line within 70 columns, except that URL and a reference too long to fit on a line of its own. When a field's directives don't fit on its line, write them one per line, indented under the field; long argument lists and `@spec` list literals wrap the same way.
@@ -71,7 +71,7 @@ Built-ins get no `@spec`. Each app scalar and value type, and each one of anothe
 
 **Nullability:** `required: true` gives `!`; a lifecycle-typed field is always `!`; `id: ID!` always; lists are `[T!]!`.
 
-**Object types:** a type exposing an entity carries `@spec(path: "entities.<entity>")` and has `id: ID!`. The rest of what the framework adds to every entity (timestamps, the tenant) isn't declared. A field carries `@spec(path:)` only when its name differs from the property's, or when it exposes a definition or a calculated property.
+**Object types:** a type exposing an entity carries `@spec(path: "entities.<entity>")` and has `id: ID!`. At least one type exposing an entity, returned by an operation, has a field for every property in the entity's [label](entity-spec-format.md#label), so whatever shows a record can name it. The rest of what the framework adds to every entity (timestamps, the tenant) isn't declared. A field carries `@spec(path:)` only when its name differs from the property's, or when it exposes a definition or a calculated property.
 
 ## Names
 
@@ -165,7 +165,7 @@ Scopes aren't declared: the framework derives read versus write from `Query` ver
 A fragment of the example schema: the schema definition, the roles, and one mutation with its payload, union and errors. `Query`, `Room`, `Booking`, `RoomCode` and the other operations are in [the full example](example/room-booking-service/spec/schema.graphql).
 
 ```graphql
-# format: https://github.com/clarabstract/spec-component/blob/v0.2/references/operation-spec-format.md
+# format: https://github.com/clarabstract/spec-component/blob/v0.5/references/operation-spec-format.md
 
 """
 Keeps bookings of the office's meeting rooms. It does not send
@@ -251,6 +251,7 @@ The checker, `node <skill>/scripts/check-spec.mjs <spec folder> [--component <re
 - **References:** every `@spec` reference resolves, and to the right kind: `creates` and `removes` to entities of this service, `performs` to transitions, `changes` to properties, `enforces` and `requires` to rules or an entity's identity, `applies` to definitions, `serves` to requirements, `path` to anything in this service or to a scalar or value type of another package; every reference in `@calls(sends:)` to a property. One that resolves to the wrong kind is reported with what it is. Every error type's `@spec(path:)` points at an identity, rule or transition. A key repeated within one list is reported at the item's line.
 - **Mirrors:** every app enum other than `Role` carries `@spec(path:)` to a lifecycle or a `one-of` property and mirrors its states or `values`; a value type's object and input types mirror its parts.
 - **Operations:** every root field has a description, `@allow`, and a `@spec` with a non-empty `serves` (an empty one is a note under `--modify`); every `Mutation` field has `@effect`; a `Query` field carries none of `creates`, `performs`, `changes`, `removes`, `enforces` or `requires`; every transition without `after` is performed by exactly one mutation, counting distinct mutations; a mutation that removes a record or moves one into a final state is `DESTRUCTIVE`; no argument or input field maps to a `set-by: system`, `calculated` or lifecycle-typed property, by its own `@spec(path:)` or by name against the entity in `creates` or `changes`; list-typed `@spec` arguments are list literals.
+- **Labels:** for every entity, one object type that exposes it, has an `id` and is returned by an operation has a field for each property in the entity's `label`.
 - **Model calls:** every `@calls` provider resolves to a file in a `spec/model-providers/` folder whose `model-provider` field matches the file name; every sent property's sensitivity level is `none` or in the provider's `approved-for` list; `secret` never passes; the provider's `approval.review-by` date isn't in the past.
 - **Nothing extra:** with `--component`, every `serves` item is on the component's `requirements` (an error in a `build`, a note under `--modify`).
 - **Coverage:** with `--component`, every requirement on the component resolves and appears in at least one `serves` across the schema and the entity specs.

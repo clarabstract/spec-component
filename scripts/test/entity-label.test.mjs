@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { folderReader } from 'review-viewer/readers.mjs';
 import { classifyChanges } from '../breaking-changes.mjs';
+import adapter from '../review-adapter.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const EXAMPLE = path.join(here, '..', '..', 'references', 'example');
@@ -49,11 +50,17 @@ describe('a label the checker refuses', { concurrency: 4 }, () => {
     'a mapping, as a leading brace without quotes reads': [{ [ROOM]: label('{properties.code}') }, /Fields: top level\.label must be a value/],
     'text alone': [{ [ROOM]: label('A room') }, /Labels: label of room holds none of its properties/],
     'a stray brace': [{ [ROOM]: label('"{properties.code} {"') }, /Labels: label of room has a brace that isn't part of a reference/],
-    'a property that does not exist': [{ [ROOM]: label('"{properties.nickname}"') }, /References: \{properties\.nickname\} doesn't resolve/],
-    "another entity's property": [{ [BOOKING]: label('"{entities.room.properties.code}"') }, /Labels: label of booking holds \{entities\.room\.properties\.code\}, which is a property of room/],
-    'something that is no property': [{ [ROOM]: label('"{properties.code} {identity}"') }, /Labels: label of room holds \{identity\}, which is an identity/],
+    'a property that does not exist': [{ [ROOM]: label('"{properties.nickname}"') }, /Labels: label of room holds \{properties\.nickname\}; a label holds only/],
+    "another entity's property": [{ [BOOKING]: label('"{entities.room.properties.code}"') }, /Labels: label of booking holds \{entities\.room\.properties\.code\}; a label holds only/],
+    'something that is no property': [{ [ROOM]: label('"{properties.code} {identity}"') }, /Labels: label of room holds \{identity\}; a label holds only/],
     'a secret': [{ [ROOM]: steps(label('"{properties.name}"'), (t) => t.replace('  name:\n', '  name:\n    sensitivity: secret\n')) }, /Labels: label of room holds \{properties\.name\}, which is secret/],
-    'a property the schema does not return': [{ [SCHEMA]: (t) => t.replace('  code: RoomCode!\n  name: String!\n', '  code: RoomCode!\n') }, /Labels: label of room holds name, which the schema's type for it doesn't return \(entities\/room\.yaml/],
+    'a property the schema does not return': [{ [SCHEMA]: (t) => t.replace('  code: RoomCode!\n  name: String!\n', '  code: RoomCode!\n') }, /Labels: label of room holds name, which type Room doesn't return \(entities\/room\.yaml/],
+    'the long reference to its own property': [{ [ROOM]: label('"{entities.room.properties.code}"') }, /Labels: label of room holds \{entities\.room\.properties\.code\}; a label holds only/],
+    'a secret written with escaped braces': [{ [ROOM]: steps(label('"{properties.code} \\x7bproperties.name\\x7d"'), (t) => t.replace('  name:\n', '  name:\n    sensitivity: secret\n')) }, /Labels: label of room holds \{properties\.name\}, which is secret/],
+    'an escaped stray brace': [{ [ROOM]: label('"{properties.code} \\x7b"') }, /Labels: label of room has a brace/],
+    'a type nothing returns as the only one with the property': [{ [SCHEMA]: (t) => `${t.replace('  code: RoomCode!\n  name: String!\n', '  code: RoomCode!\n')}\ntype RoomCard @spec(path: "entities.room") {\n  id: ID!\n  code: RoomCode!\n  name: String!\n}\n` }, /Labels: label of room holds name, which type Room doesn't return/],
+    'an entity no type exposes': [{ [SCHEMA]: (t) => t.replace('type Room @spec(path: "entities.room")', 'type Room') }, /Labels: label of room holds code, which the schema doesn't return: no operation returns/],
+    'a link to itself': [{ [ROOM]: steps(label('"{properties.code} {properties.parent}"'), (t) => t.replace('  contact:\n', '  parent:\n    type: entities.room\n  contact:\n')), [SCHEMA]: (t) => t.replace('  contact: Email\n}', '  contact: Email\n  parent: Room\n}') }, /Labels: label of room leads back to itself/],
     'links that go round in a circle': [
       {
         [ROOM]: steps(label('"{properties.code} {properties.latest}"'), (t) => t.replace('  contact:\n', '  latest:\n    type: entities.booking\n  contact:\n')),
@@ -75,7 +82,7 @@ describe('a label the checker takes', { concurrency: 4 }, () => {
   const taken = {
     'the example, whose booking holds a link and a date': { [BOOKING]: label('"{properties.room}, {properties.start}"') },
     'a folded block': { [ROOM]: label('>\n  Room {properties.code},\n  {properties.name}') },
-    'the full reference to its own property': { [ROOM]: label('"{entities.room.properties.code}"') },
+    'a second returned type with fewer properties': { [SCHEMA]: (t) => `${t.replace('type RoomPage {', 'type RoomPage {\n  cards: [RoomCard!]!')}\ntype RoomCard @spec(path: "entities.room") {\n  id: ID!\n  code: RoomCode!\n}\n` },
     'an optional property, a state and one the service sets': { [BOOKING]: label('"{properties.holder} {properties.status}"') },
     'a personal property': { [ROOM]: steps(label('"{properties.name}"'), (t) => t.replace('  name:\n', '  name:\n    sensitivity: personal\n    sensitivity-category: contact\n')) },
     'a property returned under another name': { [SCHEMA]: (t) => t.replace('  name: String!\n', '  title: String! @spec(path: "entities.room.properties.name")\n') },
@@ -95,6 +102,7 @@ describe('the level of a label, noted for each', { concurrency: 4 }, () => {
   const levels = {
     'nothing sensitive': [{ [ROOM]: label('"{properties.code}"') }, 'none', 'none'],
     'a linked label carries its level and its trust': [{ [ROOM]: mark('name', ...personal, 'untrusted: true') }, 'personal and is untrusted', 'personal and is untrusted'],
+    'sensitive is stricter than personal': [{ [ROOM]: mark('name', 'sensitivity: sensitive', 'sensitivity-category: health'), [BOOKING]: mark('start', ...personal) }, 'sensitive', 'sensitive'],
     'personal is stricter than confidential': [{ [ROOM]: mark('name', ...personal), [BOOKING]: mark('start', 'sensitivity: confidential') }, 'personal', 'personal'],
     'a property outside the label does not count': [{ [ROOM]: mark('capacity', 'sensitivity: confidential') }, 'none', 'none'],
     'a level of its own does not reach what it links to': [{ [BOOKING]: mark('start', 'sensitivity: confidential') }, 'none', 'confidential'],
@@ -103,8 +111,9 @@ describe('the level of a label, noted for each', { concurrency: 4 }, () => {
     test(name, async () => {
       const { code, out } = await check(service(edits));
       assert.equal(code, 0, out);
-      assert.ok(out.includes(`label of room has sensitivity ${room} (`), out);
-      assert.ok(out.includes(`label of booking has sensitivity ${booking} (`), out);
+      const says = (level) => (level.endsWith('untrusted') ? level : `${level} and is not untrusted`);
+      assert.ok(out.includes(`label of room has sensitivity ${says(room)} (`), out);
+      assert.ok(out.includes(`label of booking has sensitivity ${says(booking)} (`), out);
     });
   }
 });
@@ -117,6 +126,20 @@ test('breaking changes: a label added is minor, removed major, changed for a per
   assert.deepEqual(verdict(plain, labelled), [['entities.room', 'minor']]);
   assert.deepEqual(verdict(labelled, plain), [['entities.room', 'major']]);
   assert.deepEqual(verdict(labelled, other), [['entities.room', 'check']]);
+});
+
+test('a draft is checked for its label like a final file', async () => {
+  const dir = service({});
+  const draft = readFileSync(path.join(dir, ROOM), 'utf8').replace(/\r\n/g, '\n');
+  writeFileSync(path.join(dir, 'spec/entities/room.draft.yaml'), label('A room')(draft));
+  const { code, out } = await check(dir);
+  assert.equal(code, 1, out);
+  assert.match(out, /Labels: label of room holds none of its properties \(entities\/room\.draft\.yaml/);
+});
+
+test('the review page shows the label', () => {
+  const { model } = adapter.load(path.join(EXAMPLE, 'room-booking-service'));
+  assert.match(adapter.render(model, {}), /<code>\{properties\.code\} \{properties\.name\}<\/code>/);
 });
 
 test('the example entity in the format reference is the example service\'s own', () => {
