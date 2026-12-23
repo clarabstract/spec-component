@@ -117,7 +117,7 @@ test('breaking changes: what is taken away is major, what is added minor, the re
 });
 
 test('the review page links a rule named in a sentence, when one rule has the name', () => {
-  const item = (name, kind, plain, screen) => ({ name, kind, plain, screen, line: 1, markers: [], fields: { rule: 'x' } });
+  const item = (name, kind, plain, screen) => ({ name, kind, plain, screen, line: 1, markers: [], fields: { rule: 'As ends-midway says, not `ends-midway.x`, loading or keeps-day.' } });
   const doc = contractDoc({
     kind: 'ui',
     name: 'x',
@@ -134,4 +134,5 @@ test('the review page links a rule named in a sentence, when one rule has the na
   });
   const refs = doc.sections.find((s) => s.key === 'everywhere').blocks[0].items.map((c) => c.refs);
   assert.deepEqual(refs, [['everywhere.ends-midway', 'ends-midway'], ['everywhere.loading']]);
+  assert.equal(doc.sections.find((x) => x.key === 'everywhere').blocks[0].items[1].body, 'As {ends-midway} says, not `ends-midway.x`, loading or keeps-day.');
 });

@@ -597,30 +597,35 @@ function uiDoc(model) {
   // the page's own items are links, an operation of another component isn't on it
   const link = ({ reference }) => (byName.has(uiRef(reference)) ? ref(uiRef(reference)) : `\`${reference.replace(/^contracts\./, '')}\``);
 
-  // what both an item's card and its choice say
-  const said = (i) => {
-    const f = i.fields;
-    return {
-      body: asProse(f.description ?? f.what ?? f.does ?? f.rule ?? (f.shows ? `Shows ${f.shows}` : '')),
-      fields: [
-        i.kind === 'screen' && { label: 'URL', value: f.url ? `\`${f.url}\`` : 'none of its own' },
-        f['opened-by']?.length && { label: 'Opened by', value: f['opened-by'].map(link) },
-        f.when && { label: 'When', value: asProse(f.when) },
-        f.from?.length && { label: 'From', value: f.from.map(link) },
-        f.calls?.length && { label: 'Calls', value: f.calls.map(link) },
-        f.then && { label: 'Then', value: asProse(f.then) },
-        f['goes-to']?.length && { label: 'Goes to', value: f['goes-to'].map(link) },
-        f.fails?.length && { label: 'If it fails', value: f.fails.map((x) => `${x.error === 'otherwise' ? 'Otherwise' : `\`${x.error}\``}: ${asProse(x.text ?? '')}`) },
-        f.serves?.length && { label: 'Serves', value: f.serves.map((m) => `${ref(m.reference)}${m.partly ? ', partly' : ''}`) },
-      ].filter(Boolean),
-    };
-  };
-
   // a rule is cited in sentences by its bare name (`as <rule> says`): that links too, when only
   // one rule has the name and it has a hyphen, so that it can't be an ordinary word
   const rulesNamed = new Map();
   for (const i of model.items) if (i.kind === 'rule') rulesNamed.set(i.plain, (rulesNamed.get(i.plain) ?? 0) + 1);
   const bareName = (i) => (i.kind === 'rule' && i.plain.includes('-') && rulesNamed.get(i.plain) === 1 ? [i.plain] : []);
+
+  // the page links only what is in backticks or braces, so a rule's name in a sentence gets braces
+  const citable = model.items.flatMap(bareName); // names are letters, digits and hyphens
+  const citation = citable.length ? new RegExp(`(?<![\\w./-])(${citable.join('|')})(?![\\w/-]|\\.\\w)`, 'g') : null;
+  const prose = (text) => (citation ? asProse(text).split(/(`[^`]*`|https?:\/\/\S+)/).map((part, n) => (n % 2 ? part : part.replace(citation, ref('$1')))).join('') : asProse(text));
+
+  // what both an item's card and its choice say
+  const said = (i) => {
+    const f = i.fields;
+    return {
+      body: prose(f.description ?? f.what ?? f.does ?? f.rule ?? (f.shows ? `Shows ${f.shows}` : '')),
+      fields: [
+        i.kind === 'screen' && { label: 'URL', value: f.url ? `\`${f.url}\`` : 'none of its own' },
+        f['opened-by']?.length && { label: 'Opened by', value: f['opened-by'].map(link) },
+        f.when && { label: 'When', value: prose(f.when) },
+        f.from?.length && { label: 'From', value: f.from.map(link) },
+        f.calls?.length && { label: 'Calls', value: f.calls.map(link) },
+        f.then && { label: 'Then', value: prose(f.then) },
+        f['goes-to']?.length && { label: 'Goes to', value: f['goes-to'].map(link) },
+        f.fails?.length && { label: 'If it fails', value: f.fails.map((x) => `${x.error === 'otherwise' ? 'Otherwise' : `\`${x.error}\``}: ${prose(x.text ?? '')}`) },
+        f.serves?.length && { label: 'Serves', value: f.serves.map((m) => `${ref(m.reference)}${m.partly ? ', partly' : ''}`) },
+      ].filter(Boolean),
+    };
+  };
 
   const card = (i) => {
     const [kind, what] = UI_WORDS[i.kind];
@@ -671,7 +676,7 @@ function uiDoc(model) {
     counts: `${model.contract}${model.provenance.size ? '' : ' · no provenance record'}`,
     sections: [
       choicesSection(choices, 'The spec agent made these choices itself, or built them on something you said: behaviour that no requirement states.'),
-      model.description && { key: 'about', title: 'What the UI is for', blocks: [{ block: 'prose', text: asProse(model.description) }] },
+      model.description && { key: 'about', title: 'What the UI is for', blocks: [{ block: 'prose', text: prose(model.description) }] },
       everywhere.length && { key: 'everywhere', title: 'On every screen', count: everywhere.length, blocks: [{ block: 'items', items: everywhere.map(card) }] },
       ...screens.map((s) => ({
         key: `screen-${s.plain}`,
