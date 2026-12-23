@@ -86,6 +86,9 @@ const tickFirst = (choices) => (choices.length ? {
   many: '{n} choices were made here without a requirement saying so: tick them first.',
 } : undefined);
 
+// What the agent added, when the rest of the item comes from its requirements
+// or from something the person said.
+const addedHere = (p) => p.added && { label: 'Added here', value: asProse(oneLine(p.added)) };
 const choiceTags = (p) => [{ text: p.origin === 'own' ? 'chosen here' : 'built on what you said', tone: 'warn' }];
 
 // ---- Libraries -----------------------------------------------------------
@@ -116,7 +119,7 @@ function libraryDoc(model) {
         body: e.serves.length ? `The values and behaviour of ${ref(e.name)} that callers would notice.` : `${ref(e.name)}, which no requirement asks for by name.`,
         fields: [
           e.serves.length && { label: 'For', value: e.serves.map((s) => `${ref(s.reference)}${s.partly ? ', partly' : ''}`) },
-          p.quote && { label: 'You said', value: oneLine(p.quote) },
+          addedHere(p), p.quote && { label: 'You said', value: oneLine(p.quote) },
         ].filter(Boolean),
         codeText: e.declaration,
         codeOpen: true,
@@ -341,7 +344,7 @@ function serviceDoc(model) {
         code: true,
         tags: choiceTags(p),
         body: item ? `${ref(key)}${item.body ? `: ${item.body}` : ''}` : `\`${key}\`, which is not on this page.`,
-        fields: [p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean),
+        fields: [addedHere(p), p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean),
         target: { note: key, of: key },
       };
     });
@@ -516,7 +519,7 @@ function markdownDoc(model) {
         tags: [...choiceTags(p), ...tags],
         where: item ? `${file}:${item.line}` : null,
         body: item ? `${keyRef(key)}${body ? `: ${body}` : ''}` : `${keyRef(key)}, which is not on this page.`,
-        fields: [...fields, p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean),
+        fields: [...fields, addedHere(p), p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean),
         codeText: item?.code ?? null,
         codeLabel: 'As written',
         codeOpen: true,
@@ -643,7 +646,7 @@ function uiDoc(model) {
         tags: choiceTags(p),
         where: item ? `${file}:${item.line}` : null,
         body: item ? `${ref(key)}${body ? `: ${body}` : ''}` : `\`${key}\`, which is not on this page.`,
-        fields: [...fields, p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean),
+        fields: [...fields, addedHere(p), p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean),
         target: { note: key, of: key },
       };
     });

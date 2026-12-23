@@ -83,7 +83,7 @@ screens:
 | `shows` | No | What a person can read there: `what` it is, in which order and with what left out, and `from`, the query it comes from |
 | `states` | When something shown is fetched | `when` it's in that state and what it then `shows` |
 | `actions` | No | What a person can do there |
-| `rules` | No | Any other behaviour a requirement asks for: what survives a reload, what updates by itself, what a list does when it's long. One `rule` each |
+| `rules` | No | Any other behaviour a requirement asks for, or that you added to serve one: what survives a reload, what updates by itself, what a list does when it's long. One `rule` each |
 
 **States** are the ways a screen can look other than with its data there. A screen that shows anything from a component it calls has at least `loading` and `error`, and `empty` whenever there can be nothing to show. Add one for each other case that shows something different, such as `not-found` for a URL naming something that doesn't exist, or `signed-out`.
 
@@ -107,7 +107,7 @@ Start from the component's `owns` and the statements on it, and its outgoing con
 
 Read the callee's schema for each operation: its errors are what `fails` answers, and its roles say who gets refused. If a screen needs something no operation gives, that's a [finding](../SKILL.md#findings) against the plan, not a call to make up.
 
-Most states, most `description`s of URL parameters, and what happens on most errors, follow from no statement. They're `own` in the provenance record: propose the plainest behaviour, so the person decides it on the review page rather than in the built UI. A state or an action that only restates its requirement is `from-solution`.
+Most states, most `description`s of URL parameters, and what happens on most errors, follow from no statement. They're `own` in the provenance record: propose the plainest behaviour, so the person decides it on the review page rather than in the built UI. A screen, an action or anything else that only restates its requirement is `from-solution`. One that says more, such as what a form opens with, what's confirmed first or where the person lands, is `own`, with the additions in `added`. Give an addition that stands by itself a rule of its own on the screen, serving the requirement the item it came from serves and recorded as `own` with no `added`, so it can be decided apart from the rest. The item it came from is then `from-solution` if it adds nothing else.
 
 A UI that seems to need business rules of its own is a breakdown problem. Write a finding: the rules belong in a service or library.
 

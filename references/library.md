@@ -45,7 +45,7 @@ Start from each incoming connection's `uses`, the component's `owns`, and the st
 
 ## Provenance
 
-The record is `review/provenance.yaml` at the package root (see [SKILL.md](../SKILL.md#provenance-record)), keyed by export name. An export whose behaviour and values follow from its requirements and the conventions is `from-solution`, even though you named it and chose its shape; its `requirements` match its `@spec` markers. An export where you chose a value or behaviour a caller would notice that neither says, such as a status code table, a limit or a scope name, is `own`, or `built-on` when it extends what the person told you. A helper type covered by the exports that use it needs no entry.
+The record is `review/provenance.yaml` at the package root (see [SKILL.md](../SKILL.md#provenance-record)), keyed by export name. An export whose behaviour and values follow from its requirements and the conventions is `from-solution`, even though you named it and chose its shape; its `requirements` match its `@spec` markers. An export where you chose a value or behaviour a caller would notice that neither says, such as a status code table, a limit or a scope name, is `own`, with what you chose in `added`, or `built-on` when it extends what the person told you. A helper type covered by the exports that use it needs no entry.
 
 ## Breaking changes
 

@@ -2829,6 +2829,9 @@ function checkProvenance(solutions) {
     if (entry.origin === 'built-on' && entry.on && !doc.get(entry.on)) {
       error('Provenance', `${key}: built-on names ${entry.on}, which has no entry`, PROVENANCE_FILE, line);
     }
+    if (entry.origin === 'from-solution' && entry.added) {
+      error('Provenance', `${key}: from-solution with added: an addition makes it own`, PROVENANCE_FILE, line);
+    }
     if (entry.origin !== 'from-solution') continue;
     const list = Array.isArray(entry.requirements) ? entry.requirements : [];
     if (list.length === 0) {

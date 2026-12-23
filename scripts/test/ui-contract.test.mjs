@@ -78,6 +78,18 @@ test('the checker notes a declared error left to otherwise', () => {
   assert.match(r.stdout, /^Fails: .*remove-room leaves NotFound to otherwise/m);
 });
 
+test('the checker refuses an item from the solution that says something was added', () => {
+  const dir = edited();
+  const file = path.join(dir, 'review/provenance.yaml');
+  const entry = 'ui.screens.room-day:\n  origin: from-solution\n';
+  const text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(text.includes(entry));
+  writeFileSync(file, text.replace(entry, `${entry}  added: today without a day\n`));
+  const run = check(dir);
+  assert.notEqual(run.status, 0);
+  assert.match(run.stdout + run.stderr, /from-solution with added/);
+});
+
 test('the page: a section per screen, what each action does when it fails, links between screens', () => {
   const html = adapter.render(adapter.load(FIXTURE).model, {});
   for (const says of ['Screen: room-day', 'Screen: add-room', 'On every screen', 'HasOpenBookings', 'Otherwise', '/rooms/new']) assert.ok(html.includes(says), says);

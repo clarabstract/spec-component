@@ -170,6 +170,15 @@ for (const [kind, c] of Object.entries(CASES)) {
       assert.match(html, new RegExp(`<dt>Affects</dt><dd><a class="ref" href="#${item.dom}">`));
     });
 
+    test('the page says what was added to a choice that partly comes from its requirements', () => {
+      const dir = packageOf(c);
+      assert.ok(!adapter.render(adapter.load(dir).model, {}).includes('<dt>Added here</dt>'), 'nothing was added yet');
+      const { model } = adapter.load(dir);
+      model.provenance.set(c.choice, { origin: 'own', added: 'a second try is refused' });
+      const html = adapter.render(model, {});
+      assert.ok(/<dt>Added here<\/dt>\s*<dd>(<[^>]*>)*a second try is refused/.test(html), 'the added line is on the page');
+    });
+
     test('outcome: on a finding, a choice, an item and a section', () => {
       const dir = packageOf(c);
       ok('outcome', dir, '--finding', 'too-vague', '--status', 'fixed', '--text', 'said more');

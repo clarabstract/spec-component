@@ -260,6 +260,9 @@ export function startChecks(tool) {
       if (entry.origin === 'built-on' && entry.on && !doc.get(entry.on)) {
         error('Provenance', `${key}: built-on names ${entry.on}, which has no entry`, shown, line);
       }
+      if (entry.origin === 'from-solution' && entry.added) {
+        error('Provenance', `${key}: from-solution with added: an addition makes it own`, shown, line);
+      }
       if (entry.origin !== 'from-solution') continue;
       const list = Array.isArray(entry.requirements) ? entry.requirements : [];
       if (!list.length) error('Provenance', `${key}: from-solution lists its requirements`, shown, line);
