@@ -86,6 +86,21 @@ Entities, scalars, value types and section keys share one namespace per service 
 
 Arguments are plain by default. Write an `input <Op>Input` only when an operation takes more than four arguments or a nested value. A value type is taken as its `<Name>Input`. One record per call, unless a requirement needs several written in one request. No argument or input field maps to a property with `set-by: system` or `calculated`, or to a lifecycle-typed property, since the service sets those. Don't add an idempotency key or a page-size default: the framework adds those.
 
+**Inputs that start from the record.** Some operations act on an existing record: they perform, change or remove something of it and take its ID. In one of these, an argument or input field that holds the new value of one of the record's properties carries `@spec(path:)` to that property, even when the names match. A form for the operation then opens with the property's current value in it. Nothing is guessed from a name, so without the path it opens blank.
+
+An input that isn't the property's new value has no path and doesn't take the property's name: an amount to add to `quantity` is `amount`, not `quantity`. With the path, the form would open with the current quantity as the amount to add.
+
+```graphql
+renameItem(
+  id: ID!
+  name: String! @spec(path: "entities.item.properties.name")
+): RenameItemPayload!
+
+addStock(id: ID!, amount: Int!): AddStockPayload!
+```
+
+An input of a value type carries the path itself, and the parts inside it need none. An input for a link can open with the current one only when it takes the linked record's ID, not another way of naming it such as a code. An operation that only creates a record has nothing to start from, so its inputs need no path.
+
 ## Operations
 
 Each operation is a command (a `Mutation` field) or a query (a `Query` field). One mutation per transition: a statement that names several outcomes as one action still gets one mutation for each. Every `Query` and `Mutation` field has:
@@ -116,7 +131,7 @@ Each argument holds references, written as the [entity spec format](entity-spec-
 | `requires` | rules about the record's current state that must already hold |
 | `applies` | definitions a query evaluates |
 | `serves` | requirements the operation, type or schema meets |
-| `path` | on a type, enum, scalar, field or argument: the one spec item it mirrors or reports |
+| `path` | on a type, enum, scalar, field or argument: the one spec item it mirrors or reports. On an input of an operation on an existing record, the property it's the new value of ([Inputs](#inputs)) |
 
 Prose preconditions aren't allowed. A precondition is a from-state of a transition in `performs`, a rule or identity in `enforces`, or a rule in `requires`, and each one maps to one error type in the payload's union. The schema alone then says what can refuse an operation and why. Two transitions with the same from-states still get one error type each, since an error reports one transition. A `Query` field carries none of `creates`, `performs`, `changes`, `removes`, `enforces` or `requires`; a query that would need one is a mutation.
 
@@ -251,6 +266,7 @@ The checker, `node <skill>/scripts/check-spec.mjs <spec folder> [--component <re
 - **References:** every `@spec` reference resolves, and to the right kind: `creates` and `removes` to entities of this service, `performs` to transitions, `changes` to properties, `enforces` and `requires` to rules or an entity's identity, `applies` to definitions, `serves` to requirements, `path` to anything in this service or to a scalar or value type of another package; every reference in `@calls(sends:)` to a property. One that resolves to the wrong kind is reported with what it is. Every error type's `@spec(path:)` points at an identity, rule or transition. A key repeated within one list is reported at the item's line.
 - **Mirrors:** every app enum other than `Role` carries `@spec(path:)` to a lifecycle or a `one-of` property and mirrors its states or `values`; a value type's object and input types mirror its parts.
 - **Operations:** every root field has a description, `@allow`, and a `@spec` with a non-empty `serves` (an empty one is a note under `--modify`); every `Mutation` field has `@effect`; a `Query` field carries none of `creates`, `performs`, `changes`, `removes`, `enforces` or `requires`; every transition without `after` is performed by exactly one mutation, counting distinct mutations; a mutation that removes a record or moves one into a final state is `DESTRUCTIVE`; no argument or input field maps to a `set-by: system`, `calculated` or lifecycle-typed property, by its own `@spec(path:)` or by name against the entity in `creates` or `changes`; list-typed `@spec` arguments are list literals.
+- **Inputs:** a note for each argument or input field of a mutation on an existing record, one that takes its ID exactly once and not in a list, that has the name of one of the record's properties and no `@spec(path:)`: it needs the path or another name.
 - **Labels:** for every entity, one object type that exposes it, has `id: ID!` and is returned by an operation in full, not only as a link from another entity, has a field for each property in the entity's `label`.
 - **Model calls:** every `@calls` provider resolves to a file in a `spec/model-providers/` folder whose `model-provider` field matches the file name; every sent property's sensitivity level is `none` or in the provider's `approved-for` list; `secret` never passes; the provider's `approval.review-by` date isn't in the past.
 - **Nothing extra:** with `--component`, every `serves` item is on the component's `requirements` (an error in a `build`, a note under `--modify`).

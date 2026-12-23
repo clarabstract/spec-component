@@ -2164,6 +2164,7 @@ function checkGraphql(specDir, referenceBytes, { pageNames, inputNames }) {
       }
 
       if (spec) checkInputs(field, spec, what);
+      if (spec && isMutation) checkInputsOfRecord(field, spec, what);
     }
   }
 
@@ -2251,6 +2252,72 @@ function checkGraphql(specDir, referenceBytes, { pageNames, inputNames }) {
 
     for (const argument of field.args) {
       checkOne(argument.name, argument.astNode, argument.type, `argument ${argument.name} of ${what}`);
+    }
+  }
+
+  // An input that starts from the record an operation acts on names the
+  // property in its own @spec(path:): nothing downstream goes by its
+  // name. One that shares a property's name without a path is either
+  // missing it or named for something it isn't, such as an amount to
+  // add, and only the author can tell.
+  function checkInputsOfRecord(field, spec, what) {
+    // The one entity whose existing record it acts on, if there is one.
+    const acted = new Set();
+    for (const target of [...(spec.performs ?? []), ...(spec.changes ?? []), ...(spec.removes ?? [])]) {
+      const resolved = resolveQuietly(target, field.astNode);
+      if (['entity', 'property', 'transition'].includes(resolved?.kind)) acted.add(resolved.entity);
+    }
+    if (acted.size !== 1) return;
+    const [entity] = acted;
+    if ((spec.creates ?? []).some((target) => resolveQuietly(target, field.astNode)?.entity === entity)) return;
+
+    // Its inputs: the arguments and, inside an input object that isn't a
+    // value type or in a list, its fields. What has a path of its own
+    // is settled.
+    const inputs = [];
+    const visited = new Set();
+    const collect = (name, node, type, label) => {
+      const path = directiveValues('spec', node)?.path;
+      inputs.push({ name, node, type, label, path });
+      const named = getNamedType(type);
+      if (path !== undefined || !isInputObjectType(named) || visited.has(named)) return;
+      if (isListType(getNullableType(type))) return;
+      if (directiveValues('spec', named.astNode)?.path !== undefined) return;
+      visited.add(named);
+      for (const inner of Object.values(named.getFields())) {
+        collect(inner.name, inner.astNode, inner.type, `input field ${named.name}.${inner.name}`);
+      }
+    };
+    for (const argument of field.args) {
+      collect(argument.name, argument.astNode, argument.type, `argument ${argument.name} of ${what}`);
+    }
+
+    // Without the record's own ID among them, such as a room named by
+    // its code, no record can be read to start from.
+    // The one that refers to the entity is it, or else the one named
+    // `id`; with two, nothing says which.
+    const ids = inputs.filter(({ type }) => String(type) === 'ID!');
+    const byPath = ids.filter(({ node, path }) => {
+      const resolved = path === undefined ? null : resolveQuietly(path, node);
+      return resolved?.kind === 'entity' && resolved.entity === entity;
+    });
+    const recordIds = byPath.length > 0 ? byPath : ids.filter(({ name, path }) => path === undefined && name === 'id');
+    if (recordIds.length !== 1) return;
+
+    for (const { name, node, label, path } of inputs) {
+      if (path !== undefined) continue;
+      const key = [...entity.properties.keys()].find((one) => one === name || camel(one) === name);
+      // One the service sets can't be an input, so it has no path to add.
+      const property = key === undefined ? undefined : entity.properties.get(key);
+      if (!property || ['system', 'calculated'].includes(property.setBy) || property.typeKind === 'lifecycle') continue;
+      const [file, line] = locOf(node);
+      note(
+        'Inputs',
+        `${label} has the name of entities.${entity.name}.properties.${key} and no @spec(path:), ` +
+          'so a form for it starts blank; give it the path if it is that property\'s new value, or another name if it isn\'t',
+        file,
+        line,
+      );
     }
   }
 
