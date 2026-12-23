@@ -2,7 +2,7 @@
 // page, docs/review-doc.md in review-viewer): the choices to tick first, then
 // what the contract offers and which requirements each part serves, then the
 // requirements themselves. Services also get one state diagram per entity
-// lifecycle (lifecycle-diagram.mjs). Scripts and skills are drawn section by
+// lifecycle (lifecycle-diagram.mjs). A UI has a section per screen. Scripts and skills are drawn section by
 // section, as their Markdown contract is laid out.
 
 import { lifecycleDiagram } from './lifecycle-diagram.mjs';
@@ -567,6 +567,113 @@ function markdownDoc(model) {
   };
 }
 
+// ---- UIs -----------------------------------------------------------------
+
+// What each kind of item is: its kind on the page, and in messages.
+const UI_WORDS = {
+  screen: ['screen', 'a screen'],
+  shown: ['shown-item', 'something a screen shows'],
+  state: ['state', 'a state of a screen'],
+  action: ['action', 'an action'],
+  rule: ['rule', 'a rule'],
+};
+const uiRef = (r) => (r.startsWith('screens.') || r.startsWith('everywhere.') ? `ui.${r}` : r);
+
+function uiDoc(model) {
+  const file = model.contract.replace(/^spec\//, '');
+  const byName = new Map(model.items.map((i) => [i.name, i]));
+  const servedBy = new Map();
+  for (const i of model.items) {
+    if (i.kind === 'state' && !i.fields.serves) continue; // its screen's, which is listed itself
+    for (const m of i.markers) {
+      if (!servedBy.has(m.reference)) servedBy.set(m.reference, []);
+      servedBy.get(m.reference).push({ id: i.name, partly: m.partly });
+    }
+  }
+  // the page's own items are links, an operation of another component isn't on it
+  const link = ({ reference }) => (byName.has(uiRef(reference)) ? ref(uiRef(reference)) : `\`${reference.replace(/^contracts\./, '')}\``);
+
+  // what both an item's card and its choice say
+  const said = (i) => {
+    const f = i.fields;
+    return {
+      body: asProse(f.description ?? f.what ?? f.does ?? f.rule ?? (f.shows ? `Shows ${f.shows}` : '')),
+      fields: [
+        i.kind === 'screen' && { label: 'URL', value: f.url ? `\`${f.url}\`` : 'none of its own' },
+        f['opened-by']?.length && { label: 'Opened by', value: f['opened-by'].map(link) },
+        f.when && { label: 'When', value: asProse(f.when) },
+        f.from?.length && { label: 'From', value: f.from.map(link) },
+        f.calls?.length && { label: 'Calls', value: f.calls.map(link) },
+        f.then && { label: 'Then', value: asProse(f.then) },
+        f['goes-to']?.length && { label: 'Goes to', value: f['goes-to'].map(link) },
+        f.fails?.length && { label: 'If it fails', value: f.fails.map((x) => `${x.error === 'otherwise' ? 'Otherwise' : `\`${x.error}\``}: ${asProse(x.text ?? '')}`) },
+        f.serves?.length && { label: 'Serves', value: f.serves.map((m) => `${ref(m.reference)}${m.partly ? ', partly' : ''}`) },
+      ].filter(Boolean),
+    };
+  };
+
+  const card = (i) => {
+    const [kind, what] = UI_WORDS[i.kind];
+    return {
+      id: i.name,
+      kind,
+      what,
+      title: i.plain,
+      code: true,
+      tags: [{ text: kind.replace('-item', '') }, ...originTag(model, i.name), ...(i.markers.length ? [] : [{ text: 'serves nothing', tone: 'warn' }])],
+      where: `${file}:${i.line}`,
+      ...said(i),
+      target: { on: i.name },
+      refs: [i.name.replace(/^ui\./, '')],
+    };
+  };
+
+  const choices = [...model.provenance.entries()]
+    .filter(([, p]) => PROVISIONAL.has(p.origin))
+    .map(([key, p]) => {
+      const item = byName.get(key);
+      const { body, fields } = item ? said(item) : { body: '', fields: [] };
+      return {
+        id: `choice:${key}`,
+        kind: 'provisional',
+        what: 'a provisional choice',
+        title: key.replace(/^ui\.(screens\.)?/, ''),
+        code: true,
+        tags: choiceTags(p),
+        where: item ? `${file}:${item.line}` : null,
+        body: item ? `${ref(key)}${body ? `: ${body}` : ''}` : `\`${key}\`, which is not on this page.`,
+        fields: [...fields, p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean),
+        target: { note: key, of: key },
+      };
+    });
+
+  const screens = model.items.filter((i) => i.kind === 'screen');
+  const everywhere = model.items.filter((i) => i.screen === null);
+  const actions = model.items.filter((i) => i.kind === 'action').length;
+  const slices = model.slices.map((s) => `\`${s.name}\``).join(', ');
+  return {
+    title: model.name,
+    kicker: 'UI contract',
+    kindIcon: 'ui',
+    status: model.draft ? { text: 'Draft', draft: true } : { text: 'Approved' },
+    summary: `${plural(screens.length, 'screen')} with ${plural(actions, 'action')}, serving ${plural(servedBy.size, 'requirement')}${slices ? ` from ${slices}` : ''}. It says what people can see and do, not how it looks.`,
+    summaryLive: tickFirst(choices),
+    counts: `${model.contract}${model.provenance.size ? '' : ' · no provenance record'}`,
+    sections: [
+      choicesSection(choices, 'The spec agent made these choices itself, or built them on something you said: behaviour that no requirement states.'),
+      model.description && { key: 'about', title: 'What the UI is for', blocks: [{ block: 'prose', text: asProse(model.description) }] },
+      everywhere.length && { key: 'everywhere', title: 'On every screen', count: everywhere.length, blocks: [{ block: 'items', items: everywhere.map(card) }] },
+      ...screens.map((s) => ({
+        key: `screen-${s.plain}`,
+        title: `Screen: ${s.plain}`,
+        blocks: [{ block: 'items', items: model.items.filter((i) => i.screen === s.plain).map(card) }],
+      })),
+      requirementsSection(model, servedBy),
+    ].filter(Boolean),
+    aliases: new Map(),
+  };
+}
+
 // ---- Findings ------------------------------------------------------------
 // spec-reviewer's findings (review/findings.yaml): a section of their own,
 // first, which the reviewer approves as a list after dismissing what isn't a
@@ -678,7 +785,7 @@ function markBroken(doc, model) {
   return holders;
 }
 
-const DOCS = { library: libraryDoc, service: serviceDoc, script: markdownDoc, skill: markdownDoc };
+const DOCS = { library: libraryDoc, service: serviceDoc, script: markdownDoc, skill: markdownDoc, ui: uiDoc };
 
 export function contractDoc(model) {
   const doc = DOCS[model.kind](model);

@@ -1,0 +1,11 @@
+solution: room-booking
+components:
+  facilities-ui:
+    kind: ui
+    action: build
+    purpose: A small UI for the tests
+    requirements:
+      - requirements.rooms.manage
+      - requirements.rooms.unique-code
+      - requirements.view.day-plan
+      - requirements.access.two-roles

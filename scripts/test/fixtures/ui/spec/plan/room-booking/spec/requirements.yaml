@@ -1,0 +1,9 @@
+rooms:
+  manage: >
+    Facilities staff can add a room, and remove one only while it
+    has no booking that hasn't started.
+  unique-code: Each room has a code no other room shares.
+view:
+  day-plan: Staff can see a room's bookings for a day with their statuses.
+access:
+  two-roles: Only facilities staff may add or remove rooms.

@@ -1,0 +1,104 @@
+// UI contracts: what check-ui.mjs refuses, what the page shows, and the
+// verdict each kind of change gets from ui.md's "Breaking changes".
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { folderReader } from 'review-viewer/readers.mjs';
+import { classifyChanges } from '../breaking-changes.mjs';
+import adapter from '../review-adapter.mjs';
+import { parseUiContract } from '../ui-contract.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const FIXTURE = path.join(HERE, 'fixtures/ui');
+const SOURCE = readFileSync(path.join(FIXTURE, 'spec/ui.yaml'), 'utf8').replace(/\r\n/g, '\n');
+const temps = [];
+after(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+
+function edited(...swaps) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'ui-contract-'));
+  temps.push(dir);
+  cpSync(FIXTURE, dir, { recursive: true });
+  let text = SOURCE;
+  for (const [from, to] of swaps) {
+    const next = text.replace(from, to);
+    assert.notEqual(next, text, `the edit of ${from} changed something`);
+    text = next;
+  }
+  writeFileSync(path.join(dir, 'spec/ui.yaml'), text);
+  return dir;
+}
+const check = (dir) => spawnSync(process.execPath, [path.join(HERE, '../check-ui.mjs'), path.join(dir, 'spec')], { encoding: 'utf8' });
+const changes = (...swaps) => classifyChanges(folderReader(FIXTURE), folderReader(edited(...swaps)), FIXTURE).changes.map((c) => [c.verdict, c.ref]);
+
+test('reading: every item by its reference, a state serving what its screen does, CRLF the same', () => {
+  const { items, problems } = parseUiContract(SOURCE);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(items.map((i) => i.name), [
+    'ui.everywhere.facilities-only', 'ui.screens.room-day', 'ui.screens.room-day.shows.bookings',
+    'ui.screens.room-day.states.loading', 'ui.screens.room-day.states.empty', 'ui.screens.room-day.states.error',
+    'ui.screens.room-day.actions.remove-room', 'ui.screens.add-room', 'ui.screens.add-room.actions.add-room', 'ui.screens.add-room.rules.keeps-draft',
+  ]);
+  assert.deepEqual(items[3].markers, items[1].markers);
+  assert.equal(items[0].markers[0].partly, true);
+  assert.deepEqual(parseUiContract(SOURCE.replace(/\n/g, '\r\n')).items, items);
+});
+
+const REFUSED = {
+  'a field the format lacks': [['    url: /rooms/new\n', '    url: /rooms/new\n    colour: blue\n'], /^Layout: .*no field colour/m],
+  'a screen with no address and no opener': [['    url: /rooms/new\n', ''], /^Screens: ui\.screens\.add-room has no url/m],
+  'two screens at one url': [['url: /rooms/new', 'url: /rooms/:code?day=<date>'], /^Screens: .*same url/m],
+  'a screen of fetched data without a loading state': [[/ {6}loading:\n.*\n.*\n/, ''], /^States: .*loading state/m],
+  'a screen of fetched data without an error state': [[/ {6}error:\n.*\n.*\n/, ''], /^States: .*error state/m],
+  'a call with no otherwise': [['          otherwise: >\n            The room stays, with a message that it wasn\'t removed.\n', ''], /^Fails: .*remove-room calls something/m],
+  'an error the operation never raises': [['HasOpenBookings:', 'SlotTaken:'], /^Fails: .*declares the error SlotTaken/m],
+  'an operation the callee lacks': [['Mutation.removeRoom', 'Mutation.dropRoom'], /^References: .*dropRoom doesn't resolve/m],
+  'something shown from a mutation': [['Query.bookings', 'Mutation.addRoom'], /^References: .*comes from a query/m],
+  'a call to something that is no operation': [['Mutation.removeRoom', 'Booking'], /^References: .*schema\.Booking isn't an operation/m],
+  'two screens whose urls differ only in a name': [['url: /rooms/new', 'url: /rooms/:id?day=<date>'], /^Screens: .*same url/m],
+  'a screen named like the start of a reference': [['  add-room:\n    url', '  contracts:\n    url'], /^Layout: .*nothing can be named contracts/m],
+  'an action that goes to no screen': [['goes-to: screens.add-room', 'goes-to: screens.room-day.states.empty'], /^References: goes-to names a screen/m],
+  'an action serving nothing': [[/ {8}serves: room-booking:requirements\.rooms\.manage\n {2}add-room/, '  add-room'], /^Nothing extra: ui\.screens\.room-day\.actions\.remove-room/m],
+  'YAML cut short': [['screens:\n', 'screens: [\n'], /^Parses: /m],
+};
+for (const [what, [swap, says]] of Object.entries(REFUSED)) {
+  test(`the checker refuses ${what}`, () => {
+    const r = check(edited(swap));
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, says);
+  });
+}
+
+test('the checker notes a declared error left to otherwise', () => {
+  const r = check(edited(['          NotFound: As when it worked, since the room is gone.\n', '']));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^Fails: .*remove-room leaves NotFound to otherwise/m);
+});
+
+test('the page: a section per screen, what each action does when it fails, links between screens', () => {
+  const html = adapter.render(adapter.load(FIXTURE).model, {});
+  for (const says of ['Screen: room-day', 'Screen: add-room', 'On every screen', 'HasOpenBookings', 'Otherwise', '/rooms/new']) assert.ok(html.includes(says), says);
+  const target = adapter.targets(adapter.load(FIXTURE).model).items.find((i) => i.on === 'ui.screens.add-room');
+  assert.match(html, new RegExp(`<dt>Goes to</dt><dd>.*?href="#${target.dom}"`));
+});
+
+test('a full reference inside the file names the same screen as the short one', () => {
+  const r = check(edited(['goes-to: screens.add-room', 'goes-to: ui.screens.add-room']));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('a contract that cannot be parsed is an error, not a contract with everything removed', () => {
+  assert.throws(() => changes(['screens:\n', 'screens: [\n']), /ui\.yaml isn't valid YAML/);
+});
+
+test('breaking changes: what is taken away is major, what is added minor, the rest a person decides', () => {
+  assert.deepEqual(changes(['url: /rooms/new', 'url: /new-room']), [['major', 'ui.screens.add-room']]);
+  assert.deepEqual(changes(['      remove-room:', '      drop-room:']), [['major', 'ui.screens.room-day.actions.remove-room'], ['minor', 'ui.screens.room-day.actions.drop-room']]);
+  assert.deepEqual(changes(['The room is gone, and', 'The room is hidden, and']), [['check', 'ui.screens.room-day.actions.remove-room']]);
+  assert.deepEqual(changes([/ {6}empty:\n.*\n.*\n/, '']), [['check', 'ui.screens.room-day.states.empty']]);
+  assert.deepEqual(changes(['      keeps-draft:', '      keeps-half:']), [['check', 'ui.screens.add-room.rules.keeps-draft'], ['check', 'ui.screens.add-room.rules.keeps-half']]);
+  assert.deepEqual(changes(['          - room-booking:requirements.rooms.unique-code\n', '']), []); // which requirement it serves is nobody else's concern
+});

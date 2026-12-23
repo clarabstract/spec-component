@@ -1,0 +1,74 @@
+format: https://github.com/clarabstract/spec-component/blob/v0.4/references/ui.md
+title: Facilities
+description: >
+  Where facilities staff look after a meeting room: see its day,
+  add rooms and remove them.
+everywhere:
+  facilities-only:
+    rule: >
+      Someone who isn't facilities staff gets a page saying so in
+      place of any screen, with nothing of the screen on it.
+    serves:
+      - partly: room-booking:requirements.access.two-roles
+screens:
+  room-day:
+    url: /rooms/:code?day=<date>
+    description: >
+      One room's bookings for a day. Without a day it is today, and
+      changing the day changes the URL.
+    serves: room-booking:requirements.view.day-plan
+    shows:
+      bookings:
+        what: >
+          Each booking of the room that day, by start time: its
+          start, its end and its status, cancelled ones too.
+        from: contracts.room-booking-service.schema.Query.bookings
+        serves: room-booking:requirements.view.day-plan
+    states:
+      loading:
+        when: the bookings haven't arrived
+        shows: the room and the day, and that bookings are loading
+      empty:
+        when: the room has no bookings that day
+        shows: that the room is free all day
+      error:
+        when: the bookings can't be fetched
+        shows: that they couldn't be loaded, and a way to try again
+    actions:
+      remove-room:
+        does: The person removes the room and confirms it.
+        calls: contracts.room-booking-service.schema.Mutation.removeRoom
+        then: The room is gone, and the add-room screen opens.
+        goes-to: screens.add-room
+        fails:
+          HasOpenBookings: >
+            The room stays, with a message that it still has
+            bookings.
+          NotFound: As when it worked, since the room is gone.
+          otherwise: >
+            The room stays, with a message that it wasn't removed.
+        serves: room-booking:requirements.rooms.manage
+  add-room:
+    url: /rooms/new
+    description: The form for a new room.
+    serves: room-booking:requirements.rooms.manage
+    actions:
+      add-room:
+        does: The person fills in a code, name and kind and sends it.
+        calls: contracts.room-booking-service.schema.Mutation.addRoom
+        then: The new room's day opens.
+        goes-to: screens.room-day
+        fails:
+          CodeTaken: >
+            The form stays as filled in, with a message at the code
+            that another room has it.
+          otherwise: >
+            The form stays as filled in, with a message that the
+            room wasn't added.
+        serves:
+          - room-booking:requirements.rooms.manage
+          - room-booking:requirements.rooms.unique-code
+    rules:
+      keeps-draft:
+        rule: What was typed is still there after a reload.
+        serves: room-booking:requirements.rooms.manage

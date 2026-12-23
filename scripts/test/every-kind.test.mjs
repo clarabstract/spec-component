@@ -39,6 +39,14 @@ const CASES = {
     contract: 'spec/api.d.ts',
     breaks: [(t) => t.replace('  text: string,\n', '  text: string,\n  strict: boolean,\n'), 'parseRoomCode'],
   },
+  ui: {
+    from: path.join(HERE, 'fixtures/ui'),
+    checker: 'check-ui.mjs',
+    kicker: 'UI contract',
+    choice: 'ui.screens.add-room.rules.keeps-draft',
+    contract: 'spec/ui.yaml',
+    breaks: [(t) => t.replace('url: /rooms/new', 'url: /new-room'), 'ui.screens.add-room'],
+  },
   script: {
     from: path.join(HERE, 'fixtures/script'),
     checker: 'check-markdown-contract.mjs',
@@ -261,7 +269,7 @@ for (const [kind, c] of Object.entries(CASES)) {
 
     test('its kind is told from a draft of its contract too', () => {
       const dir = packageOf(c);
-      const ext = /(\.d\.ts|\.graphql|\.md)$/.exec(c.contract)[1];
+      const ext = /(\.d\.ts|\.graphql|\.yaml|\.md)$/.exec(c.contract)[1];
       const draft = c.contract.replace(ext, `.draft${ext}`);
       cpSync(path.join(dir, c.contract), path.join(dir, draft));
       rmSync(path.join(dir, c.contract));

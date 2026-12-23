@@ -1,6 +1,6 @@
 ---
 name: spec-component
-description: Writes or changes the contract of one component (a service's entity specs and GraphQL schema, a library's public API, a script's CLI usage, or a skill's invocation and output formats) from the requirements the solutions using it hand over, complete enough that callers can be tested against a fake built from it alone. Use when someone asks to spec a component, service, library, script or skill, write its contract, schema or API, or update an existing component's spec for a modify. Use it first, before any code, when someone asks for a new feature or changed behaviour in a component whose spec/ holds a contract, even if they don't mention the spec. Also use it when someone says "spec-component" or "run the spec stage". It's the stage after the solution planner and before building.
+description: Writes or changes the contract of one component (a service's entity specs and GraphQL schema, a library's public API, a script's CLI usage, a UI's screens and what people can do on them, or a skill's invocation and output formats) from the requirements the solutions using it hand over, complete enough that callers can be tested against a fake built from it alone. Use when someone asks to spec a component, service, library, script, UI or skill, write its contract, schema or API, or update an existing component's spec for a modify. Use it first, before any code, when someone asks for a new feature or changed behaviour in a component whose spec/ holds a contract, even if they don't mention the spec. Also use it when someone says "spec-component" or "run the spec stage". It's the stage after the solution planner and before building.
 compatibility: Requires Node.js 20 or later for the check script.
 ---
 
@@ -21,6 +21,7 @@ The flow below is the same for every kind. What the contract holds, its format a
 | `service` | Entity, scalar and value type specs, and a GraphQL schema of operations, roles and errors | [references/service.md](references/service.md) |
 | `library` | Its public API: exports, their types, behaviour and errors | [references/library.md](references/library.md) |
 | `script` | Its CLI usage: arguments, environment, inputs, outputs, exit codes | [references/script.md](references/script.md) |
+| `ui` | Its behaviour: screens, what each shows, their states and actions, and what happens on failure. Not its looks | [references/ui.md](references/ui.md) |
 | `skill` | How it's invoked, and the formats of the files it writes. Not its procedure | [references/skill.md](references/skill.md) |
 
 Any other kind: stop and say so. A new kind is a change to this skill, its review page and its checks included: `scripts/test/every-kind.test.mjs` fails until each of them knows it.
@@ -49,7 +50,7 @@ If the component's folder or its key is missing, ask for them before reading any
 
 1. **Read the slices.** For each solution, take the component's entry (its `owns` is the best checklist of what the contract must cover), its connections, `stakes`, `budget`, constraints, no-gos and its requirement statements. The rest of each solution is context, not scope. The highest `stakes` across the slices applies.
 
-2. **Check it applies.** The kind must be one of the four above. Then decide the action:
+2. **Check it applies.** The kind must be one of the five above. Then decide the action:
    - **`build`:** no contract exists yet. If one does, the component should have been `modify`: stop and say so.
    - **`modify`:** a contract exists. Read it in full. It must link to this version of the kind's reference, otherwise stop and say so. Follow [Changing a contract](#changing-a-contract) in place of steps 3 to 7.
 
@@ -89,7 +90,7 @@ Either way:
 
 ## Provenance record
 
-Every item you write gets an entry in `review/provenance.yaml` at the package root, saying where it came from, so a reviewer can tell what the person decided from what you decided alone. Write each entry when you write the item, never from memory afterwards. Keys are the kind's items: an export name for a library, an entity or operation path for a service, `<section>.<name>` for a script or a skill. The kind's reference says which.
+Every item you write gets an entry in `review/provenance.yaml` at the package root, saying where it came from, so a reviewer can tell what the person decided from what you decided alone. Write each entry when you write the item, never from memory afterwards. Keys are the kind's items: an export name for a library, an entity or operation path for a service, `<section>.<name>` for a script or a skill, an item's path in `spec/ui.yaml` for a UI. The kind's reference says which.
 
 | `origin` | Means | Also records |
 | --- | --- | --- |

@@ -1,0 +1,31 @@
+ui.everywhere.facilities-only:
+  origin: own
+ui.screens.room-day:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.view.day-plan
+ui.screens.room-day.shows.bookings:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.view.day-plan
+ui.screens.room-day.states.loading:
+  origin: own
+ui.screens.room-day.states.empty:
+  origin: own
+ui.screens.room-day.states.error:
+  origin: own
+ui.screens.room-day.actions.remove-room:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.rooms.manage
+ui.screens.add-room:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.rooms.manage
+ui.screens.add-room.actions.add-room:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.rooms.manage
+    - room-booking:requirements.rooms.unique-code
+ui.screens.add-room.rules.keeps-draft:
+  origin: own

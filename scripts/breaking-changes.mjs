@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Which changes to a component's contract break its callers: the verdict on
 // each changed item, from the rules in the kind's reference (references/
-// library.md, service.md, script.md and skill.md, "Breaking changes"), and
+// library.md, service.md, ui.md, script.md and skill.md, "Breaking changes"), and
 // the version effect.
 //
 //   node breaking-changes.mjs <package folder> [--against <git ref>]
@@ -313,7 +313,51 @@ function itemChanges(ref, a, b, rules) {
   return out;
 }
 
-const CHANGES = { library: libraryChanges, service: serviceChanges, script: markdownChanges, skill: markdownChanges };
+// ---- UIs ----------------------------------------------------------------------
+
+// Whoever uses a screen, links to one or drives it counts on what it offers.
+const UI_NOUNS = { screen: 'screen', shown: 'thing shown', state: 'state', action: 'action', rule: 'rule' };
+const UI_CHANGED = {
+  screen: 'what the screen is for changed: offering less is major',
+  shown: 'what is shown changed: showing less is major',
+  state: 'the state changed: reworded is minor, a case it no longer covers is major',
+  action: 'how the action goes changed: doing less, or needing more of the person, is major',
+  rule: 'the rule changed: tightened is major, loosened is minor',
+};
+
+function uiChanges(before, after) {
+  const out = [];
+  const add = (ref, verdict, why) => out.push({ ref, verdict, why });
+  const was = new Map(before.items.map((i) => [i.name, i]));
+  const now = new Map(after.items.map((i) => [i.name, i]));
+  for (const [ref, i] of was) {
+    if (now.has(ref)) continue;
+    if (i.kind === 'state' || i.kind === 'rule') add(ref, 'check', `the ${UI_NOUNS[i.kind]} was removed: major if someone counted on what it promised`);
+    else add(ref, 'major', `the ${UI_NOUNS[i.kind]} was removed`);
+  }
+  for (const [ref, i] of now) {
+    const old = was.get(ref);
+    if (!old) {
+      if (i.kind === 'rule') add(ref, 'check', 'a new rule: major if it stops something that was allowed');
+      else add(ref, 'minor', `a new ${UI_NOUNS[i.kind]}`);
+      continue;
+    }
+    const [a, b] = [old.fields, i.fields];
+    if ((a.url ?? '') !== (b.url ?? '')) {
+      if (!a.url) add(ref, 'minor', `it now has a URL, ${b.url}`);
+      else add(ref, 'major', `its URL was ${a.url} and is ${b.url ?? 'gone'}: links and bookmarks break, unless the old one still leads there`);
+    }
+    // which requirements it serves, and where a thing is written, are no concern of whoever uses it
+    const rest = (f) => JSON.stringify(Object.entries(f).filter(([k]) => k !== 'serves' && k !== 'url' && !(k === 'opened-by' && Boolean(a.url) !== Boolean(b.url))).sort(([x], [y]) => (x < y ? -1 : 1))
+      .map(([k, v]) => [k, Array.isArray(v) ? v.map((x) => `${x.reference ?? x.error} ${plain(x.text)}`).sort() : plain(v)]));
+    if (rest(a) !== rest(b)) add(ref, 'check', UI_CHANGED[i.kind]);
+  }
+  if (oneLine(before.description) !== oneLine(after.description)) add('about', 'check', 'what it is for was reworded');
+  if (oneLine(before.title) !== oneLine(after.title)) add('about', 'check', `it was called ${before.title} and is called ${after.title}`);
+  return out;
+}
+
+const CHANGES = { library: libraryChanges, service: serviceChanges, script: markdownChanges, skill: markdownChanges, ui: uiChanges };
 
 // ---- Command line ------------------------------------------------------------
 
