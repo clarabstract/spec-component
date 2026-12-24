@@ -241,7 +241,7 @@ async function settledIn(dir) {
   try {
     const [{ findingsNow }, { default: adapter }] = await Promise.all([import('review-viewer/review-server.mjs'), import('./review-adapter.mjs')]);
     const { findings, broken } = await findingsNow(dir, { adapter });
-    return new Set(broken.length ? [] : findings.filter((f) => f.finished).map((f) => f.id));
+    return new Set(broken.length ? [] : findings.filter((f) => f.finished && !f.logged).map((f) => f.id));
   } catch {
     return new Set();
   }

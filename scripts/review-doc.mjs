@@ -345,6 +345,8 @@ function serviceDoc(model) {
         tags: choiceTags(p),
         body: item ? `${ref(key)}${item.body ? `: ${item.body}` : ''}` : `\`${key}\`, which is not on this page.`,
         fields: [addedHere(p), p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean),
+        // what accepting it accepts: the whole item, not only the line shown here. Which requirements it serves isn't part of it
+        wording: [key, item?.body ?? '', p.added ?? '', JSON.stringify((item?.fields ?? []).filter((f) => f.label !== 'Serves').map((f) => [f.label, f.value]))],
         target: { note: key, of: key },
       };
     });
@@ -723,6 +725,7 @@ function findingItem(model, f, holders) {
     kind: 'finding',
     what,
     title: f.id,
+    severity: f.severity, // only a low one can be logged and left as it is
     code: true,
     tags: [{ icon: 'finding', text: KIND_TEXT[f.kind], why: KIND_WHY[f.kind], group: true }, !f.level && UNRATED].filter(Boolean),
     body: f.text,
