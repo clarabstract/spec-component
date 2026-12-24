@@ -7,7 +7,7 @@ How [SKILL.md](../SKILL.md)'s flow applies to a component of kind `ui`. The cont
 **Not in it, ever:**
 
 - **Looks:** layout, styling, wireframes, which control something is (a button, a menu, a swipe), and exact wording, unless a requirement gives the words. "A message that the room still has bookings" is behaviour. "A red banner at the top" isn't.
-- **How it's built:** the framework, component names, where state is kept. Those come from the person's own conventions, which the builder follows. That something survives a reload is behaviour, and where it's stored isn't.
+- **How it's built:** the framework, component names, where state is kept. Those come from the person's own conventions, which the builder follows. So do native controls and basic accessibility, which every UI is built with and reviewed for: they need no rules here. Say what a person can enter and what's kept of it, not a widget to enter it with, and don't ask for more than the browser's own control does (`<input type="date">` for a date) unless a requirement needs it. That something survives a reload is behaviour, and where it's stored isn't.
 - **Rules a service enforces.** The contract says what the person sees when the service refuses, not the rule again.
 
 ## File
