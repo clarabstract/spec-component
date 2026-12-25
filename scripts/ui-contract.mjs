@@ -22,20 +22,32 @@ const TAKEN = ['contracts', 'screens', 'everywhere', 'ui'];
 
 // The fields of each kind of item: { field: [form, required] }.
 const FIELDS = {
-  top: { format: ['text', true], title: ['text', true], description: ['text', true], everywhere: ['items', false], screens: ['items', true] },
-  screen: { url: ['text', false], 'opened-by': ['refs', false], description: ['text', true], serves: ['serves', true], shows: ['items', false], states: ['items', false], actions: ['items', false], rules: ['items', false] },
+  top: { format: ['text', true], title: ['text', true], platform: ['text', false], description: ['text', true], everywhere: ['items', false], screens: ['items', true] },
+  screen: { url: ['text', false], 'opened-by': ['refs', false], entry: ['text', false], description: ['text', true], serves: ['serves', true], shows: ['items', false], states: ['items', false], actions: ['items', false], rules: ['items', false] },
   shown: { what: ['text', true], from: ['refs', false], serves: ['serves', true] },
   state: { when: ['text', true], shows: ['text', true], serves: ['serves', false] },
   action: { does: ['text', true], calls: ['refs', false], then: ['text', true], fails: ['fails', false], 'goes-to': ['refs', false], serves: ['serves', true] },
   rule: { rule: ['text', true], serves: ['serves', true] },
 };
+/** What a UI runs on. One that doesn't say is a web page. */
+const PLATFORMS = ['web', 'mobile'];
+/** What a phone does to any app: a rule under `everywhere` for each, so that none is left to whoever builds it. */
+export const MOBILE_RULES = {
+  offline: 'what happens with no connection',
+  resume: 'what someone finds on coming back to the app',
+  back: 'where going back leads',
+  'old-versions': 'which installed versions keep working, and what someone on an older one sees',
+};
+/** Whether an item is there because it's a mobile app, so that it may serve no requirement. */
+export const isMobileRule = (platform, item) => platform === 'mobile' && item.screen === null && Object.hasOwn(MOBILE_RULES, item.plain);
 const GROUPS = { shows: 'shown', states: 'state', actions: 'action', rules: 'rule' };
 
 const plain = (node) => node?.toJSON?.() ?? null;
 const textOf = (node) => (isScalar(node) && typeof node.value === 'string' && node.value.trim() ? node.value.replace(/\s+/g, ' ').trim() : null);
 
 /**
- * Reads a UI contract. Returns { title, description, items, problems }:
+ * Reads a UI contract. Returns { title, platform, description, items, problems }:
+ *   platform  web or mobile
  *   items     [{ name, kind, plain, screen, line, markers, fields }], in the
  *             order written. `kind` is screen, shown, state, action or rule;
  *             `screen` the screen's key, null for a rule everywhere;
@@ -53,7 +65,7 @@ export function parseUiContract(source) {
   const problem = (check, message, line) => problems.push({ check, message, line });
   const lineOf = (node) => (node?.range ? counter.linePos(node.range[0]).line : 1);
   const items = [];
-  const empty = { title: null, description: null, items, problems };
+  const empty = { title: null, platform: 'web', description: null, items, problems };
   for (const e of doc.errors) problem('Parses', e.message.split('\n')[0], e.linePos?.[0]?.line ?? 1);
   if (doc.errors.length) return empty;
   if (!isMap(doc.contents)) {
@@ -120,6 +132,8 @@ export function parseUiContract(source) {
   }
 
   const { fields, groups } = read(doc.contents, 'top', 'the contract', 1);
+  const platform = fields.platform ?? 'web';
+  if (!PLATFORMS.includes(platform)) problem('Layout', `platform is ${PLATFORMS.join(' or ')}, not ${platform}`, lineOf(doc.contents.get('platform', true)));
   for (const pair of groups.everywhere?.items ?? []) add(pair.value, pair.key, 'rule', null, 'ui.everywhere');
   for (const pair of groups.screens?.items ?? []) {
     const name = String(plain(pair.key));
@@ -128,5 +142,5 @@ export function parseUiContract(source) {
       for (const part of parts[group]?.items ?? []) add(part.value, part.key, kind, name, `ui.screens.${name}.${group}`);
     }
   }
-  return { title: fields.title ?? null, description: fields.description ?? null, items, problems };
+  return { title: fields.title ?? null, platform, description: fields.description ?? null, items, problems };
 }

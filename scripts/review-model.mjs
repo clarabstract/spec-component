@@ -387,12 +387,12 @@ function loadService(reader, lines) {
 
 function loadUi(reader, lines) {
   const rel = `spec/${uiContract(reader)}`;
-  const { title, description, items, problems } = parseUiContract(reader.read(rel));
+  const { title, platform, description, items, problems } = parseUiContract(reader.read(rel));
   // read as empty, it would look as if every screen had been removed
   const broken = problems.find((p) => p.check === 'Parses');
   if (broken) throw new SpecLoadError(`${reader.describe(rel)} isn't valid YAML: ${broken.message} (line ${broken.line})`);
   for (const p of problems) lines.push(`${rel}:${p.line}: ${p.message}`);
-  return { contract: rel, draft: rel.includes('.draft.'), title, description, items };
+  return { contract: rel, draft: rel.includes('.draft.'), title, platform, description, items };
 }
 
 // ---- Scripts and skills ------------------------------------------------------

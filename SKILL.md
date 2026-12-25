@@ -21,7 +21,7 @@ The flow below is the same for every kind. What the contract holds, its format a
 | `service` | Entity, scalar and value type specs, and a GraphQL schema of operations, roles and errors | [references/service.md](references/service.md) |
 | `library` | Its public API: exports, their types, behaviour and errors | [references/library.md](references/library.md) |
 | `script` | Its CLI usage: arguments, environment, inputs, outputs, exit codes | [references/script.md](references/script.md) |
-| `ui` | Its behaviour: screens, what each shows, their states and actions, and what happens on failure. Not its looks | [references/ui.md](references/ui.md) |
+| `ui` | Its behaviour: screens, what each shows, their states and actions, and what happens on failure. Not its looks. A mobile app is a `ui` with `platform: mobile` | [references/ui.md](references/ui.md) |
 | `skill` | How it's invoked, and the formats of the files it writes. Not its procedure | [references/skill.md](references/skill.md) |
 
 Any other kind: stop and say so. A new kind is a change to this skill, its review page and its checks included: `scripts/test/every-kind.test.mjs` fails until each of them knows it.

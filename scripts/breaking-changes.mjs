@@ -356,6 +356,7 @@ function uiChanges(before, after) {
     if (rest(a) !== rest(b)) add(ref, 'check', UI_CHANGED[i.kind]);
   }
   if (oneLine(before.description) !== oneLine(after.description)) add('about', 'check', 'what it is for was reworded');
+  if (before.platform !== after.platform) add('about', 'major', `it was a ${before.platform} UI and is a ${after.platform} one: whoever uses it has to move`);
   if (oneLine(before.title) !== oneLine(after.title)) add('about', 'check', `it was called ${before.title} and is called ${after.title}`);
   return out;
 }

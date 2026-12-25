@@ -1,13 +1,13 @@
 # UI contracts
 
-**This version's link:** `https://github.com/clarabstract/spec-component/blob/v0.4/references/ui.md`
+**This version's link:** `https://github.com/clarabstract/spec-component/blob/v0.6/references/ui.md`
 
-How [SKILL.md](../SKILL.md)'s flow applies to a component of kind `ui`. The contract is behaviour: which screens there are, what each shows, the states it can be in, what a person can do there, and what happens when that fails. It's exact enough to drive the UI in a browser and say whether it does what it should.
+How [SKILL.md](../SKILL.md)'s flow applies to a component of kind `ui`. The contract is behaviour: which screens there are, what each shows, the states it can be in, what a person can do there, and what happens when that fails. It's exact enough to drive the UI in a browser, or on a phone for a mobile app, and say whether it does what it should.
 
 **Not in it, ever:**
 
 - **Looks:** layout, styling, wireframes, which control something is (a button, a menu, a swipe), and exact wording, unless a requirement gives the words. "A message that the room still has bookings" is behaviour. "A red banner at the top" isn't.
-- **How it's built:** the framework, component names, where state is kept. Those come from the person's own conventions, which the builder follows. So do native controls and basic accessibility, which every UI is built with and reviewed for: they need no rules here. Say what a person can enter and what's kept of it, not a widget to enter it with, and don't ask for more than the browser's own control does (`<input type="date">` for a date) unless a requirement needs it. That something survives a reload is behaviour, and where it's stored isn't.
+- **How it's built:** the framework, component names, where state is kept. Those come from the person's own conventions, which the builder follows. So do native controls and basic accessibility, which every UI is built with and reviewed for: they need no rules here. Say what a person can enter and what's kept of it, not a widget to enter it with, and don't ask for more than the browser's or the phone's own control does (`<input type="date">` for a date) unless a requirement needs it. That something survives a reload is behaviour, and where it's stored isn't.
 - **Rules a service enforces.** The contract says what the person sees when the service refuses, not the rule again.
 
 ## File
@@ -70,14 +70,15 @@ screens:
 
 (The `add-room` screen it goes to is left out here.) `scripts/test/fixtures/ui/` in this skill is a whole one that passes the checks.
 
-**At the top:** `title` is what the people using it call it, `description` what it's for, and `everywhere` holds the rules that go for every screen, such as who may be there.
+**At the top:** `title` is what the people using it call it, `description` what it's for, `platform` is `mobile` for [a mobile app](#mobile-apps) and is left out for a web page (or `web`), and `everywhere` holds the rules that go for every screen, such as who may be there.
 
 **A screen** is something a person can be at. A dialog or panel is a screen only if it has a URL, or states and actions worth listing apart. Otherwise it's part of the action that opens it.
 
 | Field | Required | Holds |
 | --- | --- | --- |
-| `url` | Unless `opened-by` is there | Its path, with `:name` for a part that varies and the query parameters it reads. People link to it and bookmark it, so it's part of the contract |
+| `url` | Unless `opened-by` or `entry` is there | Its path, with `:name` for a part that varies and the query parameters it reads. People link to it and bookmark it, so it's part of the contract |
 | `opened-by` | When there's no `url` | The actions that open it, as `screens.<screen>.actions.<action>` |
+| `entry` | No | [Mobile apps](#mobile-apps) only: how a person gets there other than by an action on a screen |
 | `description` | Yes | What it's for, and what its URL's parts and parameters do, with what happens when one is missing or wrong |
 | `serves` | Yes | The requirements the screen is there for |
 | `shows` | No | What a person can read there: `what` it is, in which order and with what left out, and `from`, the query it comes from |
@@ -97,9 +98,40 @@ screens:
 | `goes-to` | When it leaves the screen | The screens it can lead to, as `screens.<screen>` |
 | `fails` | With `calls` | What they see for each error the operation declares, by its type name, and for `otherwise`: no connection, or anything not named. Give an error a line of its own whenever the person would do something different about it, and say what's kept of what they typed |
 
-`serves` is a requirement reference, `partly: <reference>` for one served only in part, or a list of either. Everything has its own, except that a state without one serves what its screen does, and what the person asks for directly in a `modify`, which no solution's requirement names, has `serves: []`. Names are lower case words joined by hyphens. Lines stay within 70 columns.
+`serves` is a requirement reference, `partly: <reference>` for one served only in part, or a list of either. Everything has its own, except that a state without one serves what its screen does, and what the person asks for directly in a `modify`, which no solution's requirement names, has `serves: []`, and a mobile app's [four rules](#mobile-apps) may have none. Names are lower case words joined by hyphens. Lines stay within 70 columns.
 
 An item's key, in the provenance record, in findings and in the code's markers, is its reference: `ui.everywhere.facilities-only`, `ui.screens.room-day`, `ui.screens.room-day.shows.bookings`, `ui.screens.room-day.states.empty`, `ui.screens.room-day.actions.remove-room`, `ui.screens.room-day.rules.keeps-day`. Inside the file, `screens.room-day` is enough. Nothing can be named `ui`, `screens`, `everywhere` or `contracts`, which references start with.
+
+## Mobile apps
+
+`platform: mobile` is an app people install on a phone or tablet. A web page that also works on a phone isn't one: leave `platform` out. If people get both, they're two components, each with its own contract, because they open, go offline and update differently. Screens, states and actions are written the same way. `description` also says which systems it's for, such as iOS and Android.
+
+**Screens without a URL.** Most have none. One that an action opens has `opened-by`, as on the web. One reached any other way, such as from a tab, on launch or from a notification, has `entry`:
+
+```yaml
+  today:
+    entry: >
+      The first tab, and where the app opens. Tapping a
+      cancelled-booking notification opens it too.
+```
+
+Give a screen a `url` only when a link from outside the app opens it, and have its `description` say what the link does for someone who doesn't have the app.
+
+**Four rules under `everywhere`,** which every mobile app has, by these names. Propose the plainest behaviour. When no requirement asks for one, it has no `serves` and is recorded as `own`. A screen that differs has a rule or state of its own.
+
+| Rule | Says |
+| --- | --- |
+| `offline` | What can still be read and done with no connection, how a person can tell that what they see may be out of date, and whether an action waits for the connection or fails |
+| `resume` | What someone finds on coming back after a call, another app or the phone closing this one: which screen, whether what they typed is still there, and when what's shown is fetched again |
+| `back` | Where the phone's own way of going back leads, from a tab's first screen too, and what happens to a form half filled in |
+| `old-versions` | How long an installed version keeps working after a newer one is out, and what someone on an older one sees |
+
+Where the app has them, also:
+
+- **Notifications,** a rule each: when it arrives, what it says, and which screen it opens, also for someone who has signed out. Something has to send it, so if no component's contract does, that's a finding against the plan.
+- **Permissions** (camera, location, notifications), a rule each: which action asks for it, and what the person can still do after refusing, then or later in the phone's settings.
+
+**Old versions bind the services too.** People update when they like, so every version still supported goes on calling its services the way it was built to. A service can't remove or tighten an operation while a supported version calls it, even after the newest version has stopped. So how long a version is supported should be a requirement on the app and on every service it calls. If the slice has none, that's a [finding](../SKILL.md#findings) against the plan. How the app learns that it's too old needs an operation or an error in a contract, like anything else it's told.
 
 ## Step 3: find what the contract needs
 
@@ -117,19 +149,20 @@ The screens, each with its URL and actions; how a person gets from one to the ne
 
 ## Breaking changes
 
-A UI's callers are the people using it, whatever links to it, and tests that drive it. Major: removing a screen, an action or something shown, changing a URL without the old one still leading there, or a rule that stops something people could do. Minor: new screens, actions, states and things shown. Rewording that changes no behaviour is minor too.
+A UI's callers are the people using it, whatever links to it, and tests that drive it. Major: removing a screen, an action or something shown, changing a URL without the old one still leading there, moving to another `platform`, dropping support for an installed version sooner than promised, or a rule that stops something people could do. Minor: new screens, actions, states and things shown. Rewording that changes no behaviour is minor too.
 
 ## Checks
 
-Run `npm ci` once in `scripts/`, then `node <skill>/scripts/check-ui.mjs <spec folder>` (add `--modify` for a change). Beyond the shared checks in SKILL.md, it checks that the file has only these fields, that every `from`, `calls`, `goes-to` and `opened-by` resolves to the right kind of thing, that a screen has a `url` or an opener and no two share a `url`, that a screen showing fetched data has `loading` and `error`, that every action that calls something has `otherwise` and names only errors its operations declare (a note when a callee has no GraphQL schema to tell by), and that the provenance record names every item, and only items. A declared error left to `otherwise` is a note: decide each one, and say so in the summary.
+Run `npm ci` once in `scripts/`, then `node <skill>/scripts/check-ui.mjs <spec folder>` (add `--modify` for a change). Beyond the shared checks in SKILL.md, it checks that the file has only these fields, that every `from`, `calls`, `goes-to` and `opened-by` resolves to the right kind of thing, that a screen has a `url` or an opener (or, in a mobile app, an `entry`) and no two share a `url`, that a mobile app has its four rules, that the `platform` is the one every slice gives, that a screen showing fetched data has `loading` and `error`, that every action that calls something has `otherwise` and names only errors its operations declare (a note when a callee has no GraphQL schema to tell by), and that the provenance record names every item, and only items. A declared error left to `otherwise` is a note: decide each one, and say so in the summary.
 
 Check by hand, because the script can't:
 
-- Every screen can be reached, from a URL people have or from another screen.
+- Every screen can be reached, from a URL people have, from another screen or by its `entry`.
 - A screen whose data can be empty has an `empty` state.
 - Nothing says how it looks, and nothing repeats a rule its service enforces.
-- Someone with a browser and only this file could try every state and action, and say whether each is right.
+- In a mobile app, each notification and each permission it asks for has its rule.
+- Someone with a browser (or a phone, for a mobile app) and only this file could try every state and action, and say whether each is right.
 
 ## Fake
 
-Nothing calls a UI, so nobody needs a fake of it. Its own tests and its review run it against fakes of what it calls, built from `spec/contracts/`. So everything it gets from outside is named, in `from` or `calls`: a state or an error that comes from somewhere else can't be brought about.
+Nothing calls a UI, so nobody needs a fake of it. Its own tests and its review run it against fakes of what it calls, built from `spec/contracts/`. So everything it gets from outside is named, in `from` or `calls`: a state or an error that comes from somewhere else can't be brought about. In a mobile app, what the phone itself does is the exception: losing the connection, refusing a permission, delivering a notification or leaving and coming back is brought about on the phone or its emulator.

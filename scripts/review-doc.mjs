@@ -6,6 +6,7 @@
 // section, as their Markdown contract is laid out.
 
 import { lifecycleDiagram } from './lifecycle-diagram.mjs';
+import { isMobileRule } from './ui-contract.mjs';
 
 const PROVISIONAL = new Set(['own', 'built-on']);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -609,6 +610,7 @@ const UI_WORDS = {
 const uiRef = (r) => (r.startsWith('screens.') || r.startsWith('everywhere.') ? `ui.${r}` : r);
 
 function uiDoc(model) {
+  const mobile = model.platform === 'mobile';
   const file = model.contract.replace(/^spec\//, '');
   const byName = new Map(model.items.map((i) => [i.name, i]));
   const servedBy = new Map();
@@ -640,6 +642,7 @@ function uiDoc(model) {
       body: prose(f.description ?? f.what ?? f.does ?? f.rule ?? (f.shows ? `Shows ${f.shows}` : '')),
       fields: [
         i.kind === 'screen' && { label: 'URL', value: f.url ? `\`${f.url}\`` : 'none of its own' },
+        f.entry && { label: 'Reached by', value: prose(f.entry) },
         f['opened-by']?.length && { label: 'Opened by', value: f['opened-by'].map(link) },
         f.when && { label: 'When', value: prose(f.when) },
         f.from?.length && { label: 'From', value: f.from.map(link) },
@@ -660,7 +663,7 @@ function uiDoc(model) {
       what,
       title: i.plain,
       code: true,
-      tags: [{ text: kind.replace('-item', '') }, ...originTag(model, i.name), ...(i.markers.length ? [] : [{ text: 'serves nothing', tone: 'warn' }])],
+      tags: [{ text: kind.replace('-item', '') }, ...originTag(model, i.name), ...(i.markers.length || isMobileRule(model.platform, i) ? [] : [{ text: 'serves nothing', tone: 'warn' }])],
       where: `${file}:${i.line}`,
       ...said(i),
       target: { on: i.name },
@@ -693,15 +696,15 @@ function uiDoc(model) {
   const slices = model.slices.map((s) => `\`${s.name}\``).join(', ');
   return {
     title: model.name,
-    kicker: 'UI contract',
-    kindIcon: 'ui',
+    kicker: mobile ? 'Mobile app contract' : 'UI contract',
+    kindIcon: mobile ? 'mobile' : 'ui',
     status: model.draft ? { text: 'Draft', draft: true } : { text: 'Approved' },
     summary: `${plural(screens.length, 'screen')} with ${plural(actions, 'action')}, serving ${plural(servedBy.size, 'requirement')}${slices ? ` from ${slices}` : ''}. It says what people can see and do, not how it looks.`,
     summaryLive: tickFirst(choices),
     counts: `${model.contract}${model.provenance.size ? '' : ' · no provenance record'}`,
     sections: [
       choicesSection(choices, 'The spec agent made these choices itself, or built them on something you said: behaviour that no requirement states.'),
-      model.description && { key: 'about', title: 'What the UI is for', blocks: [{ block: 'prose', text: prose(model.description) }] },
+      model.description && { key: 'about', title: `What the ${mobile ? 'app' : 'UI'} is for`, blocks: [{ block: 'prose', text: prose(model.description) }] },
       everywhere.length && { key: 'everywhere', title: 'On every screen', count: everywhere.length, blocks: [{ block: 'items', items: everywhere.map(card) }] },
       ...screens.map((s) => ({
         key: `screen-${s.plain}`,

@@ -11,7 +11,9 @@
 // `opened-by` and `goes-to` resolve, and to the right kind of thing: for
 // a callee with a GraphQL schema, a query or an operation),
 // Screens (each has a url or says what opens it, and no two share a
-// url), States (a screen that shows something from a service has
+// url), Mobile (a mobile app has the rules every one needs, and only a
+// mobile app has a screen with an `entry`; every slice says the same
+// platform), States (a screen that shows something from a service has
 // `loading` and `error`), Fails (an action that calls something says
 // what happens on each error it names and `otherwise`; every error it
 // names is one the operation declares, which is a note when a callee
@@ -26,8 +28,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseGraphql } from 'graphql';
+import { parse as parseYaml } from 'yaml';
 import { startChecks } from './contract-checks.mjs';
-import { UI_REFERENCE, findUiContract, parseUiContract } from './ui-contract.mjs';
+import { MOBILE_RULES, UI_REFERENCE, findUiContract, isMobileRule, parseUiContract } from './ui-contract.mjs';
 
 const checks = startChecks('check-ui');
 const { specDir, label, error, note, extra, usage, folders, resolver } = checks;
@@ -37,7 +40,7 @@ if (!base) usage(`${folders[0]} holds no ui.yaml, nor a draft of one`);
 const contract = path.join(specDir, base);
 const file = label(contract);
 const text = fs.readFileSync(contract, 'utf8');
-const { items, problems } = parseUiContract(text);
+const { platform, items, problems } = parseUiContract(text);
 for (const { check, message, line } of problems) error(check, message, file, line);
 
 checks.checkFindings();
@@ -86,11 +89,30 @@ const hasSchema = (reference) => fs.existsSync(path.join(specDir, 'contracts', r
 const kindAt = new Map(items.map((i) => [i.name, i.kind]));
 const within = (reference) => kindAt.get(reference.startsWith('ui.') ? reference : `ui.${reference}`);
 const urls = new Map();
+const planDir = path.join(specDir, 'plan');
+for (const slice of fs.readdirSync(planDir)) {
+  let component;
+  try {
+    [component] = Object.values(parseYaml(fs.readFileSync(path.join(planDir, slice, 'spec/solution-spec.yaml'), 'utf8')).components);
+  } catch {
+    continue; // Slices says what is wrong with it
+  }
+  const planned = component?.platform ?? 'web';
+  if (planned !== platform) error('Mobile', `the plan of ${slice} has platform ${planned}, and the contract ${platform}`, file, 1);
+}
+if (platform === 'mobile') {
+  for (const [name, says] of Object.entries(MOBILE_RULES)) {
+    if (!kindAt.has(`ui.everywhere.${name}`)) error('Mobile', `a mobile app has a rule ui.everywhere.${name}: ${says}`, file, 1);
+  }
+}
 for (const item of items) {
-  const { url, from = [], calls = [], fails = [], 'opened-by': openers = [], 'goes-to': next = [] } = item.fields;
-  if (!item.markers.length) extra(`${item.name} serves no requirement`, file, item.line);
+  const { url, entry, from = [], calls = [], fails = [], 'opened-by': openers = [], 'goes-to': next = [] } = item.fields;
+  if (!item.markers.length && !isMobileRule(platform, item)) extra(`${item.name} serves no requirement`, file, item.line);
   if (item.kind === 'screen') {
-    if (!url && !openers.length) error('Screens', `${item.name} has no url, so opened-by names the action that opens it`, file, item.line);
+    if (entry && platform !== 'mobile') error('Mobile', `${item.name} has an entry, which only a screen of a mobile app has`, file, item.line);
+    if (!url && !openers.length && !entry) {
+      error('Screens', `${item.name} has no url, so opened-by names the action that opens it${platform === 'mobile' ? ', or entry says how a person gets there' : ''}`, file, item.line);
+    }
     const address = url?.replace(/:[A-Za-z_]\w*/g, ':'); // /rooms/:code and /rooms/:id are one address
     if (url && urls.has(address)) error('Screens', `${item.name} has the same url as ${urls.get(address)}`, file, item.line);
     if (url) urls.set(address, item.name);

@@ -98,6 +98,67 @@ test('the page: a section per screen, what each action does when it fails, links
   assert.match(html, new RegExp(`<dt>Goes to</dt><dd>.*?href="#${target.dom}"`));
 });
 
+// The fixture as a mobile app: one screen without a URL, and the four rules.
+const MOBILE_RULES = ['offline', 'resume', 'back', 'old-versions'];
+const plan = (dir, platform) => {
+  const file = path.join(dir, 'spec/plan/room-booking/spec/solution-spec.yaml');
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/( +)kind: ui/, `$&\n$1platform: ${platform}`));
+};
+function mobile(...swaps) {
+  const rules = MOBILE_RULES.map((name) => `  ${name}:\n    rule: What the app does here.\n`).join('');
+  const dir = edited(
+    ['title: Facilities\n', 'title: Facilities\nplatform: mobile\n'],
+    ['everywhere:\n', `everywhere:\n${rules}`],
+    ['    url: /rooms/new\n', '    entry: The second tab.\n'],
+    ...swaps,
+  );
+  plan(dir, 'mobile');
+  const file = path.join(dir, 'review/provenance.yaml');
+  writeFileSync(file, `${MOBILE_RULES.map((name) => `ui.everywhere.${name}:\n  origin: own\n`).join('')}${readFileSync(file, 'utf8')}`);
+  return dir;
+}
+
+test('a mobile app: a screen reached by a tab needs no url, and its page says what it is', () => {
+  const dir = mobile();
+  const r = check(dir);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const { model } = adapter.load(dir);
+  const doc = contractDoc(model);
+  assert.deepEqual([doc.kicker, doc.kindIcon], ['Mobile app contract', 'mobile']);
+  const html = adapter.render(model, {});
+  assert.ok(html.includes('The second tab.'));
+  assert.ok(!html.includes('serves nothing'), 'the four rules may serve no requirement');
+  assert.equal(contractDoc(adapter.load(FIXTURE).model).kindIcon, 'ui');
+});
+
+for (const name of MOBILE_RULES) {
+  test(`the checker refuses a mobile app that doesn't say ${name}`, () => {
+    const r = check(mobile([`  ${name}:\n    rule`, `  other-${name}:\n    rule`]));
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, new RegExp(`^Mobile: .*ui\\.everywhere\\.${name}:`, 'm'));
+  });
+}
+
+test('the checker refuses a mobile screen nothing leads to, an entry on a web page and an unknown platform', () => {
+  assert.match(check(mobile(['    entry: The second tab.\n', ''])).stdout, /^Screens: ui\.screens\.add-room has no url.*or entry says/m);
+  assert.match(check(edited(['    url: /rooms/new\n', '    entry: The second tab.\n'])).stdout, /^Mobile: ui\.screens\.add-room has an entry/m);
+  assert.match(check(edited(['title: Facilities\n', 'title: Facilities\nplatform: watch\n'])).stdout, /^Layout: platform is web or mobile, not watch.*ui\.yaml:3/m);
+});
+
+test('the checker refuses a contract for another platform than the plan', () => {
+  const dir = edited();
+  plan(dir, 'mobile');
+  assert.match(check(dir).stdout, /^Mobile: the plan of room-booking has platform mobile, and the contract web/m);
+  const other = edited();
+  plan(other, 'web');
+  assert.equal(check(other).status, 0);
+});
+
+test('moving a UI to another platform is major; saying it is a web page is no change', () => {
+  assert.deepEqual(changes(['title: Facilities\n', 'title: Facilities\nplatform: mobile\n']), [['major', 'about']]);
+  assert.deepEqual(changes(['title: Facilities\n', 'title: Facilities\nplatform: web\n']), []);
+});
+
 test('a full reference inside the file names the same screen as the short one', () => {
   const r = check(edited(['goes-to: screens.add-room', 'goes-to: ui.screens.add-room']));
   assert.equal(r.status, 0, r.stdout + r.stderr);
