@@ -10,6 +10,7 @@
 //   node review-server.mjs outcome <package folder> (--note <key> | --on <reference> | --at <address>) (--text "..." | --file <path>)
 //   node review-server.mjs revising <package folder> [--minutes n]
 //   node review-server.mjs revised <package folder>
+//   node review-server.mjs hub
 //
 // The reviewer's answers and questions go in <package>/review/answers.yaml
 // and questions.yaml. How the server behaves is in review-viewer's

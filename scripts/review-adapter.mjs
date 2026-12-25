@@ -14,7 +14,7 @@ import { loadRater } from 'review-viewer/attention.mjs';
 import { docAdapter } from 'review-viewer/review-doc.mjs';
 import { folderReader } from 'review-viewer/readers.mjs';
 import { contractDoc } from './review-doc.mjs';
-import { FINDING_RATINGS, SpecLoadError, contractFiles, keptFiles, loadContract } from './review-model.mjs';
+import { FINDING_RATINGS, SpecLoadError, contractFiles, keptFiles, kindOf, loadContract } from './review-model.mjs';
 import { classifyChanges } from './breaking-changes.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -39,6 +39,10 @@ export default docAdapter({
   words: { agent: 'spec agent', work: 'contract' },
 
   check: (dir) => (existsSync(path.join(dir, 'spec')) ? null : `${dir} has no spec/ folder`),
+  // a contract of its own: a package whose spec/ holds only slices and copies of others' contracts has nothing to show
+  holds: (dir) => kindOf(folderReader(dir)) !== null,
+  // the solutions whose slices it holds; other sources in spec-locations.yaml aren't solutions
+  partOf: (model) => model.slices.map((s) => /^spec\/plan\/([^/]+)$/.exec(s.folder)?.[1]).filter(Boolean),
 
   files: {
     watch: ['spec/**', 'review/provenance.yaml', 'review/findings.yaml', 'review/findings-provenance.yaml', 'review/attention.json', FINDING_RATINGS.file, 'spec-locations.yaml', 'package.json', 'SKILL.md'],

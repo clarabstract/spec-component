@@ -129,7 +129,7 @@ function start(...args) {
 }
 
 // What the commands are, from the usage text: the server itself, then each.
-const COMMANDS = ['serve', 'watch', 'wait', 'received', 'reply', 'outcome', 'revising', 'revised', 'calibrate', 'findings', 'reviewer'];
+const COMMANDS = ['serve', 'watch', 'wait', 'received', 'reply', 'outcome', 'revising', 'revised', 'calibrate', 'findings', 'hub', 'reviewer'];
 
 test('the kinds here are the kinds the skill has', () => {
   const table = readFileSync(path.join(SKILL, 'SKILL.md'), 'utf8').split('## Kinds')[1].split('\n## ')[0];
