@@ -129,7 +129,7 @@ function start(...args) {
 }
 
 // What the commands are, from the usage text: the server itself, then each.
-const COMMANDS = ['serve', 'watch', 'reply', 'outcome', 'revising', 'revised', 'calibrate', 'findings', 'reviewer'];
+const COMMANDS = ['serve', 'watch', 'wait', 'received', 'reply', 'outcome', 'revising', 'revised', 'calibrate', 'findings', 'reviewer'];
 
 test('the kinds here are the kinds the skill has', () => {
   const table = readFileSync(path.join(SKILL, 'SKILL.md'), 'utf8').split('## Kinds')[1].split('\n## ')[0];
@@ -243,6 +243,18 @@ for (const [kind, c] of Object.entries(CASES)) {
       assert.ok(existsSync(path.join(dir, 'review/revising-snapshot', c.contract)));
       ok('revised', dir);
       assert.ok(!existsSync(path.join(dir, 'review/revising.json')));
+    });
+
+    test('wait and received: a review said to be complete is heard, then acknowledged', () => {
+      const dir = packageOf(c);
+      const none = run('received', dir);
+      assert.equal(none.code ?? none.status, 1);
+      mkdirSync(path.join(dir, 'review/completion'), { recursive: true });
+      const file = path.join(dir, 'review/completion/completion.json');
+      writeFileSync(file, JSON.stringify({ at: '2026-12-24T12:00:00.000Z', reviewer: 'tester', received: null }));
+      assert.match(ok('wait', dir).out, /^COMPLETE .*"reviewer":"tester"/);
+      assert.match(ok('received', dir).out, /^COMPLETE /);
+      assert.ok(JSON.parse(readFileSync(file, 'utf8')).received);
     });
 
     test("calibrate: a corrected rating reaches the reviewer's log", () => {

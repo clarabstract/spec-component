@@ -4,6 +4,8 @@
 //
 //   node review-server.mjs <package folder> [--port n] [--name <name>] [--allow-host <name>.ts.net]... [--wake-command "<command line>"]
 //   node review-server.mjs watch <package folder>
+//   node review-server.mjs wait <package folder>
+//   node review-server.mjs received <package folder>
 //   node review-server.mjs reply <package folder> <id> (--text "..." | --file <path>)
 //   node review-server.mjs outcome <package folder> (--note <key> | --on <reference> | --at <address>) (--text "..." | --file <path>)
 //   node review-server.mjs revising <package folder> [--minutes n]
