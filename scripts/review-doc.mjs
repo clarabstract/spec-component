@@ -187,6 +187,19 @@ function serviceDoc(model) {
 
   // operations, and which perform each transition
   const performers = new Map(); // entities.x.lifecycles.y.transitions.z -> [{ ref, roles }]
+  // an operation's kind and marks, with the admin page's icons for them
+  const kindTag = (o) => (o.type === 'Mutation'
+    ? { icon: 'command', text: 'command', tone: 'command', title: 'Command: makes a change' }
+    : { icon: 'query', text: 'query', title: 'Query: reads only' });
+  const effectTags = (o) => [
+    o.type === 'Mutation' && o.idempotent && { icon: 'idempotent', text: 'idempotent', tone: 'ok', title: 'Idempotent: sending it twice does the same as once' },
+    o.effect === 'DESTRUCTIVE' && { icon: 'destructive', text: 'destructive', tone: 'danger', title: 'Destructive: it deletes a record or moves it into a final state' },
+  ].filter(Boolean);
+  const entityKeys = new Set(model.entities.map((e) => e.key));
+  // a type, then a link to each entity it is about
+  const typed = (code, about) => [`\`${code}\``, ...about.filter((e) => entityKeys.has(e)).map((e) => ref(`entities.${e}`))].join(' ');
+  // what a choice's wording was made of before the links: how they are drawn isn't part of what was accepted
+  const plain = new Map();
   const ops = model.operations.map((o) => {
     serve(o.serves, o.ref);
     for (const p of o.performs) {
@@ -199,12 +212,12 @@ function serviceDoc(model) {
       what: 'an operation',
       title: o.name,
       code: true,
-      tags: [{ text: o.type === 'Mutation' ? 'command' : 'query' }, ...(o.effect && o.effect !== 'WRITE' ? [{ text: o.effect.toLowerCase(), tone: o.effect === 'DESTRUCTIVE' ? 'warn' : null }] : []), ...originTag(model, o.ref)],
+      tags: [kindTag(o), ...effectTags(o), ...originTag(model, o.ref)],
       where: o.line ? `${model.schemaFile.replace(/^spec\//, '')}:${o.line}` : null,
       body: o.description,
       fields: [
-        { label: 'Takes', value: o.args.length ? o.args.map((a) => `\`${a}\``).join(', ') : 'nothing' },
-        { label: 'Returns', value: `\`${o.returns}\`` },
+        { label: 'Takes', value: o.args.length ? o.args.map((a, i) => typed(a, o.argsAbout[i])) : 'nothing' },
+        { label: 'Returns', value: typed(o.returns, o.returnsAbout ? [o.returnsAbout] : []) },
         { label: 'Roles', value: o.roles.length ? o.roles.map((r) => `\`${r}\``).join(', ') : 'none' },
         o.performs.length && { label: 'Performs', value: o.performs.map((p) => transitionText(p)) },
         o.applies.length && { label: 'Applies', value: o.applies.map(ref) },
@@ -213,10 +226,20 @@ function serviceDoc(model) {
       ].filter(Boolean),
       target: { on: o.ref },
     };
+    plain.set(item.fields[0], o.args.length ? o.args.map((a) => `\`${a}\``).join(', ') : 'nothing');
+    plain.set(item.fields[1], `\`${o.returns}\``);
     items.set(o.ref, item);
     fileOf.set(o.ref, item.where);
     return item;
   });
+  // by the entity each is about, as the admin page's menu has them: queries first, those about none last
+  const opGroups = [...model.entities.map((e) => e.key), null]
+    .map((entity) => ({
+      block: 'items',
+      title: entity ?? 'Other',
+      items: ['Query', 'Mutation'].flatMap((type) => ops.filter((_, i) => model.operations[i].type === type && (entityKeys.has(model.operations[i].about) ? model.operations[i].about : null) === entity)),
+    }))
+    .filter((g) => g.items.length);
   serve(model.schemaServes, 'schema', 'the schema as a whole');
 
   // entities: one section each
@@ -346,14 +369,14 @@ function serviceDoc(model) {
         body: item ? `${ref(key)}${item.body ? `: ${item.body}` : ''}` : `\`${key}\`, which is not on this page.`,
         fields: [addedHere(p), p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean),
         // what accepting it accepts: the whole item, not only the line shown here. Which requirements it serves isn't part of it
-        wording: [key, item?.body ?? '', p.added ?? '', JSON.stringify((item?.fields ?? []).filter((f) => f.label !== 'Serves').map((f) => [f.label, f.value]))],
+        wording: [key, item?.body ?? '', p.added ?? '', JSON.stringify((item?.fields ?? []).filter((f) => f.label !== 'Serves').map((f) => [f.label, plain.get(f) ?? f.value]))],
         target: { note: key, of: key },
       };
     });
 
   const sections = [
     choicesSection(choices, 'The spec agent made these choices itself, or built them on something you said: values, rules and behaviour that no requirement states.'),
-    ops.length && { key: 'operations', title: 'Operations', count: ops.length, text: model.description ? oneLine(model.description) : null, blocks: [{ block: 'items', items: ops }] },
+    ops.length && { key: 'operations', title: 'Operations', count: ops.length, text: model.description ? oneLine(model.description) : null, blocks: opGroups },
     ...entitySections,
     values.length && { key: 'values', title: 'Scalars and value types', count: values.length, blocks: [{ block: 'items', items: values }] },
     requirementsSection(model, servedBy),

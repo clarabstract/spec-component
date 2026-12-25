@@ -247,6 +247,72 @@ function directiveArgs(node, name) {
   return Object.fromEntries((d.arguments ?? []).map((a) => [a.name.value, valueFromASTUntyped(a.value)]));
 }
 
+// Which entities an operation's values are about, as the admin page reads the
+// same schema (graphql-admin-ui's operationsByEntity and admin-ui-surface's
+// actsOn), so that the review groups operations the way the admin page does.
+const specPath = (node) => (node ? String(directiveArgs(node, 'spec')?.path ?? '') : ''); // built-in types have no node
+const entityAt = (node) => /^entities\.([^.]+)/.exec(specPath(node))?.[1] ?? null;
+const exactEntity = (node) => /^entities\.([^.]+)$/.exec(specPath(node))?.[1] ?? null;
+const namedOf = (t) => (t.kind === 'NamedType' ? t.name.value : namedOf(t.type));
+const listed = (t) => t.kind === 'ListType' || (t.kind === 'NonNullType' && listed(t.type));
+
+function entityReader(doc) {
+  const types = new Map(doc.definitions.filter((d) => d.name).map((d) => [d.name.value, d]));
+  const isObject = (d) => d?.kind === 'ObjectTypeDefinition' && !['Query', 'Mutation'].includes(d.name.value);
+
+  // the first entity in what comes back, looking a level at a time
+  const outermost = (type) => {
+    const names = new Set([namedOf(type)]);
+    for (const name of names) {
+      const def = types.get(name);
+      if (!isObject(def)) continue;
+      if (exactEntity(def)) return exactEntity(def);
+      for (const field of def.fields ?? []) names.add(namedOf(field.type));
+    }
+    return null;
+  };
+
+  // every argument, and every field below one, outside any list
+  const taken = (values, root = null, seen = new Set()) => values.flatMap((value) => {
+    const name = namedOf(value.type);
+    const def = listed(value.type) ? null : types.get(name);
+    const inner = def?.kind === 'InputObjectTypeDefinition' && !seen.has(name) ? taken(def.fields ?? [], root ?? value.name.value, new Set([...seen, name])) : [];
+    return [{ value, root: root ?? value.name.value }, ...inner];
+  });
+
+  // the one record an operation acts on, and which argument holds its ID
+  const actsOn = (field, operationType, spec) => {
+    let entity = null;
+    if (operationType === 'Query') {
+      entity = listed(field.type) ? null : exactEntity(types.get(namedOf(field.type)));
+    } else {
+      const named = new Set([...asList(spec.performs), ...asList(spec.changes), ...asList(spec.removes)].map((r) => /^entities\.([^.]+)/.exec(String(r))?.[1]).filter(Boolean));
+      const creates = asList(spec.creates).map((r) => String(r).replace(/^entities\./, ''));
+      if (named.size === 1 && !creates.includes([...named][0])) [entity] = named;
+    }
+    if (!entity) return null;
+    const ids = taken(field.arguments ?? []).filter(({ value }) => print(value.type) === 'ID!');
+    const said = ids.filter(({ value }) => exactEntity(value) === entity);
+    const candidates = said.length ? said : ids.filter(({ value }) => value.name.value === 'id' && !specPath(value));
+    return candidates.length === 1 ? { entity, argument: candidates[0].root } : null;
+  };
+
+  return (field, operationType, spec) => {
+    const acts = actsOn(field, operationType, spec);
+    const returned = types.get(namedOf(field.type));
+    const returns = entityAt(returned) ?? outermost(field.type) ?? (acts && returned?.fields?.some((f) => namedOf(f.type) === 'ID') ? acts.entity : null);
+    return {
+      about: acts?.entity ?? outermost(field.type),
+      returnsAbout: returns,
+      argsAbout: (field.arguments ?? []).map((a) => {
+        const found = taken([a]).flatMap(({ value }) => [entityAt(value), entityAt(types.get(namedOf(value.type)))]);
+        if (acts?.argument === a.name.value) found.push(acts.entity);
+        return [...new Set(found.filter(Boolean))];
+      }),
+    };
+  };
+}
+
 function loadSchema(reader, lines) {
   const rel = draftOr(reader, 'spec/schema.draft.graphql', 'spec/schema.graphql');
   if (!rel) return { schemaFile: null, operations: [], schemaServes: [], description: null };
@@ -258,6 +324,7 @@ function loadSchema(reader, lines) {
     return { schemaFile: rel, operations: [], schemaServes: [], description: null };
   }
   const operations = [];
+  const entitiesOf = entityReader(doc);
   let schemaServes = [];
   let description = null;
   for (const def of doc.definitions) {
@@ -278,6 +345,8 @@ function loadSchema(reader, lines) {
           returns: print(f.type),
           roles: asList(directiveArgs(f, 'allow')?.roles).map(String),
           effect: directiveArgs(f, 'effect')?.kind ?? null,
+          idempotent: directiveArgs(f, 'effect')?.idempotent === true,
+          ...entitiesOf(f, def.name.value, spec),
           serves: asList(spec.serves).map(String),
           performs: asList(spec.performs).map(String),
           applies: asList(spec.applies).map(String),
