@@ -1,7 +1,7 @@
 // When a contract goes ahead without the person, and what holds it.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -10,7 +10,7 @@ import YAML from 'yaml';
 import { textSum } from 'review-viewer/attention.mjs';
 import { stamp } from 'review-viewer/finding-records.mjs';
 import adapter from '../review-adapter.mjs';
-import { whyItWaits } from '../goes-ahead.mjs';
+import { beforeRating, whyItWaits } from '../goes-ahead.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RATER = [process.env.ATTENTION_RATER_DIR, path.resolve(HERE, '../../../attention-rater')].find((d) => d && existsSync(path.join(d, 'scripts/apply-rule.mjs')));
@@ -33,12 +33,13 @@ const CHOICE = 'workflow.limits.cancelled';
 const PLAIN = 'workflow.steps.read-replies';
 
 // The workflow fixture, everything rated Skip and its review finished, but for what is given.
-function folder({ rated = {}, unrated = [], findings = [], mode = 'spec', findingLevel = 'skip', answers = null, questions = null, reviewer = 'tester', reviewed = true } = {}) {
+function folder({ rated = {}, unrated = [], findings = [], mode = 'spec', findingLevel = 'skip', answers = null, questions = null, reviewer = 'tester', reviewed = true, noted = true, after = null } = {}) {
   const dir = path.join(temp(), 'release-rooms');
   cpSync(path.join(HERE, 'fixtures/workflow'), dir, { recursive: true });
   const put = (file, value) => writeFileSync(path.join(dir, 'review', file), value);
   const keys = Object.keys(YAML.parse(readFileSync(path.join(dir, 'review/provenance.yaml'), 'utf8'))).filter((k) => !unrated.includes(k));
   const of = (items, more = {}) => JSON.stringify({ version: 1, reviewer, skill: 'spec-component', scope: 'release-rooms', rated: '2026-12-15', ...more, items });
+  if (noted) beforeRating(dir);
   put('attention.json', of(Object.fromEntries(keys.map((k) => [k, rated[k] ?? rating('skip')]))));
   if (reviewed) {
     const text = YAML.stringify({ package: 'release-rooms', mode, reviewed: { commit: '4e1c9a7', dirty: false, date: '2026-12-15' }, findings });
@@ -47,8 +48,15 @@ function folder({ rated = {}, unrated = [], findings = [], mode = 'spec', findin
   }
   if (answers) put('answers.yaml', YAML.stringify({ answers: stamp(adapter.targets(adapter.load(dir).model), [], answers) }));
   if (questions) put('questions.yaml', YAML.stringify({ questions }));
+  after?.(dir);
   return dir;
 }
+const contract = (change) => (dir) => {
+  const file = path.join(dir, 'spec/workflow.yaml');
+  const text = readFileSync(file, 'utf8');
+  assert.notEqual(change(text), text);
+  writeFileSync(file, change(text));
+};
 const FINDING = { id: 'too-many', kind: 'spec', severity: 'low', text: 'It is too many.', cite: ['spec/workflow.yaml:1'], breaks: CHOICE };
 
 test('goes ahead when everything is rated Skip and the review found nothing', { skip }, async () => {
@@ -74,6 +82,15 @@ const HELD = {
   'a finding waits for the person': [{ findings: [FINDING], findingLevel: 'review' }, /finding too-many: rated Look/],
   'a comment has not been dealt with': [{ answers: [{ note: CHOICE, comment: 'Why five?' }] }, /limits\.cancelled: what the person wrote/],
   'a question has no answer': [{ questions: [{ id: 'q1', note: CHOICE, text: 'Why five?', status: 'open' }] }, /limits\.cancelled: the person's question/],
+  'an item is in no record and was never rated': [{ after: contract((text) => `${text}  no-rooms:\n    when: The list of rooms is empty.\n    exit-code: 11\n`) }, /workflow\.failures\.no-rooms: nothing records where it came from[^]*workflow\.failures\.no-rooms: not rated/],
+  'there is a finding on the plan': [{ after: (dir) => { mkdirSync(path.join(dir, 'findings')); writeFileSync(path.join(dir, 'findings/one.md'), 'SECRET'); } }, /findings\/ holds one\.md/],
+  'a comment on the findings has no outcome': [{ findings: [FINDING], answers: [{ finding: 'too-many', outcome: 'Five now.', status: 'fixed' }, { at: 'findings', comment: 'What about the rest?' }] }, /findings: what the person wrote/],
+  'the checker finds an error': [{ after: contract((text) => text.replace('    exit-code: 10', '    exit-code: 3')) }, /the checker refuses the contract: Layout: /],
+  'the contract changed after it was rated': [{ after: contract((text) => text.replace('at-most: 5\n', 'at-most: 50\n')) }, /the contract changed after it was rated/],
+  'nobody noted what was rated': [{ noted: false }, /can't be told whether the contract changed after it was rated/],
+  'the change was noted, and not rated': [{ after: (dir) => { contract((text) => text.replace('at-most: 5\n', 'at-most: 50\n'))(dir); beforeRating(dir); } }, /noted for a rating that hasn't been made/],
+  'an agent called a finding moot that was rated Look': [{ findings: [FINDING], findingLevel: 'review', answers: [{ finding: 'too-many', outcome: 'It no longer applies.', status: 'moot' }] }, /finding too-many: an agent called it moot, and it was rated Look/],
+  'an agent called it moot after the person agreed with it': [{ findings: [FINDING], findingLevel: 'review', answers: [{ finding: 'too-many', verdict: 'accept', outcome: 'It no longer applies.', status: 'moot' }] }, /finding too-many: an agent called it moot/],
   'it was rated for someone else': [{ reviewer: 'other' }, /made for other, and the reviewer is tester/],
 };
 for (const [what, [options, says]] of Object.entries(HELD)) {
@@ -81,6 +98,15 @@ for (const [what, [options, says]] of Object.entries(HELD)) {
     assert.match((await whyItWaits(folder(options))).join('\n'), says);
   });
 }
+
+test('goes ahead with a finding rated Skip that turned out moot', { skip }, async () => {
+  assert.deepEqual(await whyItWaits(folder({ findings: [FINDING], answers: [{ finding: 'too-many', outcome: 'It no longer applies.', status: 'moot' }] })), []);
+});
+
+test('approving a draft is no change to what was rated, and noting the same contract again asks for no new rating', { skip }, async () => {
+  const draft = (dir, from, to) => renameSync(path.join(dir, 'spec', from), path.join(dir, 'spec', to));
+  assert.deepEqual(await whyItWaits(folder({ after: (dir) => { draft(dir, 'workflow.yaml', 'workflow.draft.yaml'); beforeRating(dir); draft(dir, 'workflow.draft.yaml', 'workflow.yaml'); } })), []);
+});
 
 test('the command says which, and exits by it', { skip }, () => {
   const run = (...args) => spawnSync(process.execPath, [path.join(HERE, '../goes-ahead.mjs'), ...args], { encoding: 'utf8' });

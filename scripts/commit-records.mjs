@@ -5,6 +5,7 @@
 // review records run this script.
 //
 //   node commit-records.mjs <folder> [--kind package|plan] [-m "<message>"]
+//                           [--show-verdicts | --with-text]
 //
 // --kind defaults to `plan` for a solution folder (one with
 // spec/solution-spec.yaml or its .draft) and to `package` otherwise.
@@ -31,11 +32,19 @@
 //
 // A package's verdicts are copied here, from review/answers.yaml to
 // review/verdicts.yaml: the last one on each item, kept after it is applied
-// and removed. One that may describe a weakness that is still open is held
-// back until the finding is fixed or moot, and a HELD line names it: any on
-// a finding that isn't, on the findings as a list, on an item such a finding
-// is about, or that names one; and any with a comment while what an open
-// finding is about, or the findings themselves, can't be told.
+// and removed. What was written with one, by the person or as its outcome,
+// can describe a weakness that is still open, on whatever item it stands, and
+// this can't tell. So it is committed in two steps:
+//
+//   --show-verdicts   writes review/verdicts.yaml and prints it, and commits
+//                     nothing, so that someone can read what would go in
+//   --with-text       commits the words that were shown, as they were shown
+//
+// Without them only bare verdicts go in. A HELD line names each entry held
+// back, and says why: written words not shown yet, or with no outcome, or
+// while any finding is open or can't be told (no review/findings.yaml counts
+// as that); and any verdict on a finding that isn't fixed or moot, on the
+// findings as a list, or on an item such a finding is about.
 //
 // It commits only the records (and the .gitignore lines it adds), whatever
 // else is staged or changed, so it is safe to run while a contract or plan
@@ -43,6 +52,7 @@
 //
 //   COMMITTED <sha> <paths>   the records are in a new commit
 //   UNCHANGED                 they were already committed as they are
+//   SHOWN review/verdicts.yaml  nothing is committed (--show-verdicts)
 //   NO-HISTORY <why>          they could not be committed; tell the person
 //
 // and, before it, a MOVED line for each decision moved, a HELD line for
@@ -187,53 +197,82 @@ const SAID = ['verdict', 'answer', 'comment', 'decision'];
 const KEPT = [...SAID, 'verdict-of', 'verdict-at', 'outcome', 'status'];
 const VERDICTS_HEADER = "# The reviewer's last verdict on each item, kept by commit-records.mjs from\n# review/answers.yaml, where they are taken out once they're applied.\n";
 
+// Words, the person's or an outcome's, can say anything; a bare verdict can't.
+const WORDS = ['comment', 'answer', 'decision', 'outcome'];
+
 // Copies the verdicts in the answers file to the record of them. `settled`:
 // the ids of the findings that are fixed or moot. `open`: the others, as
-// [{ id, breaks }], or null when they can't be told. Returns the ones held back, in words.
-function keepVerdicts(dir, { settled, open, items }) {
-  const from = path.join(dir, ANSWERS);
-  if (!fs.existsSync(from)) return [];
+// [{ id, breaks }], or null when they can't be told. `show`: words nobody has
+// read yet are written too. `withText`: words the last such run wrote may be
+// committed. Returns what is held back, as [name, why], and whether the file
+// may be committed.
+function keepVerdicts(dir, { settled, open, show, withText }) {
+  const file = path.join(dir, VERDICTS);
   const { parse, stringify } = createRequire(import.meta.url)('yaml');
-  const read = (file, key) => {
+  const read = (text, name, key) => {
     let list;
     try {
-      list = parse(fs.readFileSync(path.join(dir, file), 'utf8'))?.[key];
+      list = parse(text)?.[key];
     } catch {
       // said below
     }
-    if (!Array.isArray(list)) throw new Error(`${file} can't be read as a list of ${key}. Nothing was committed.`);
+    if (!Array.isArray(list)) throw new Error(`${name} can't be read as a list of ${key}. Nothing was committed.`);
     return list.filter((e) => e && typeof e === 'object');
   };
+  const onDisk = (name, key) => (fs.existsSync(path.join(dir, name)) ? read(fs.readFileSync(path.join(dir, name), 'utf8'), name, key) : []);
   const nameOf = (e) => {
     const field = ADDRESS.find((k) => e[k] != null);
     return field ? `${field}: ${e[field]}` : null;
   };
-  const about = (a, b) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  const about = (x, y) => x === y || x.startsWith(`${y}.`) || y.startsWith(`${x}.`);
+  const worded = (e) => WORDS.some((k) => e[k] != null);
   const heldBack = (e) => {
-    if (e.finding != null) return !settled.has(String(e.finding));
-    if (e.at === 'findings') return true;
-    const words = JSON.stringify([e.comment, e.answer, e.decision, e.outcome]);
-    const wrote = e.comment != null || e.answer != null;
-    if (!open) return wrote;
-    const item = String(e.note ?? e.on ?? e.at);
-    return open.some((f) => words.includes(f.id) || (f.breaks != null && about(f.breaks, item)) || (wrote && !items.has(f.breaks)));
+    if (e.finding != null && !settled.has(String(e.finding))) return "the finding isn't fixed or moot";
+    if (e.at === 'findings') return 'it is on the findings as a list';
+    if (e.finding == null && open?.some((f) => f.breaks != null && about(String(f.breaks), String(e.note ?? e.on ?? e.at)))) return 'an open finding is about this';
+    if (!worded(e)) return null;
+    if (!open) return "it can't be told whether a finding is open, and the words may describe one";
+    if (open.length) return 'a finding is open, and the words may describe it';
+    return e.outcome == null ? 'it has no outcome yet, so what it describes may still be so' : null;
   };
-  const held = [];
-  const kept = new Map((fs.existsSync(path.join(dir, VERDICTS)) ? read(VERDICTS, 'verdicts') : []).map((e) => [nameOf(e), e]));
-  const before = JSON.stringify([...kept]);
-  for (const e of read(ANSWERS, 'answers')) {
+  const UNREAD = `nobody has read the words yet: run --show-verdicts, read them, then --with-text`;
+
+  const answers = onDisk(ANSWERS, 'answers');
+  const inAnswers = new Set(answers.map(nameOf));
+  const before = onDisk(VERDICTS, 'verdicts');
+  const head = git(dir, ['show', `HEAD:./${VERDICTS}`]);
+  const committed = new Map((head.code === 0 ? read(head.out, `${VERDICTS} as committed`, 'verdicts') : []).map((e) => [nameOf(e), e]));
+  const isUnread = (e) => worded(e) && !same(committed.get(nameOf(e)), e);
+  const shown = new Map(before.filter(isUnread).map((e) => [nameOf(e), e]));
+  // what was shown and is still in the answers is taken from there again, by the same rules
+  const kept = new Map(before.filter((e) => !(isUnread(e) && inAnswers.has(nameOf(e)))).map((e) => [nameOf(e), e]));
+  for (const [name, e] of committed) if (shown.has(name) && !kept.has(name)) kept.set(name, e);
+  const held = new Map();
+  for (const e of answers) {
     const name = nameOf(e);
     if (!name || !SAID.some((k) => e[k] != null)) continue;
-    if (heldBack(e)) held.push(name);
-    else kept.set(name, Object.fromEntries([...ADDRESS, ...KEPT].filter((k) => e[k] != null).map((k) => [k, e[k]])));
+    const entry = Object.fromEntries([...ADDRESS, ...KEPT].filter((k) => e[k] != null).map((k) => [k, e[k]]));
+    const why = heldBack(entry) ?? (isUnread(entry) && !show && !(withText && same(shown.get(name), entry)) ? UNREAD : null);
+    if (why) held.set(name, why);
+    else kept.set(name, entry);
   }
-  if (JSON.stringify([...kept]) !== before) fs.writeFileSync(path.join(dir, VERDICTS), VERDICTS_HEADER + stringify({ verdicts: [...kept.values()] }, { lineWidth: 0 }));
-  return held;
+  // shown, and no longer in the answers: the file is the only place that has it, so the file waits
+  let commits = true;
+  for (const [name, e] of kept) {
+    if (!isUnread(e)) continue;
+    const why = heldBack(e) ?? (withText || show ? null : UNREAD);
+    if (!why) continue;
+    held.set(name, why);
+    commits = false;
+  }
+  if (!same([...kept.values()], before)) fs.writeFileSync(file, VERDICTS_HEADER + stringify({ verdicts: [...kept.values()] }, { lineWidth: 0 }));
+  return { held: [...held], commits };
 }
 
 // `settled`: the ids of the findings whose outcome is fixed or moot.
-// `open`: the package's other findings, as [{ id, breaks }], and `items` the
-// keys of what is in its contract; left out, no finding is known.
+// `open`: the package's other findings, as [{ id, breaks }]; left out, it is
+// not known whether there are any. `show` and `withText`: see keepVerdicts.
 export function commitRecords(folder, options = {}) {
   const kind = options.kind ?? kindOf(folder);
   if (!KINDS[kind]) throw new Error(`Unknown kind ${kind}: use ${Object.keys(KINDS).join(' or ')}.`);
@@ -242,8 +281,9 @@ export function commitRecords(folder, options = {}) {
     records = KINDS[kind].records,
     ignoreLines = KINDS[kind].ignoreLines,
     settled = new Set(),
-    open = fs.existsSync(path.join(path.resolve(folder), 'review/findings.yaml')) ? null : [],
-    items = new Set(),
+    open = null,
+    show = false,
+    withText = false,
   } = options;
   const { what } = KINDS[kind];
   const dir = path.resolve(folder);
@@ -259,11 +299,13 @@ export function commitRecords(folder, options = {}) {
   }
   const stopped = inProgress(dir);
   if (stopped) throw new Error(`A merge, rebase or cherry-pick is in progress in this repository (${stopped}). Finish or abort it, then run this again. Nothing was changed.`);
+  const verdicts = kind === 'package' ? keepVerdicts(dir, { settled, open, show, withText }) : { held: [], commits: true };
+  for (const [name, why] of verdicts.held) notes.push(`HELD ${name} (${why})`);
+  if (show) return { status: 'SHOWN', detail: fs.existsSync(path.join(dir, VERDICTS)) ? fs.readFileSync(path.join(dir, VERDICTS), 'utf8') : '', notes };
   for (const key of moveSettled(dir, settled)) notes.push(`MOVED ${key} to ${PROVENANCE} (it's fixed or moot)`);
-  if (kind === 'package') for (const name of keepVerdicts(dir, { settled, open, items })) notes.push(`HELD ${name} (it may describe a weakness that is still open, so it isn't committed: leave it in ${ANSWERS})`);
   // A record that is gone from disk but still tracked counts: its deletion
   // is committed, so git doesn't keep answers that were applied and removed.
-  const present = records.filter((record) => fs.existsSync(path.join(dir, record)) || tracked(dir, record));
+  const present = records.filter((record) => (record !== VERDICTS || verdicts.commits) && (fs.existsSync(path.join(dir, record)) || tracked(dir, record)));
   if (!present.length) return { status: 'UNCHANGED', detail: '(no review records written yet)', notes };
 
   // Never fold the person's uncommitted edits to the ignore file into this
@@ -304,8 +346,8 @@ export function commitRecords(folder, options = {}) {
   return { status: 'COMMITTED', detail: `${sha} ${paths.join(' ')}`, notes };
 }
 
-// The findings as the review page has them: those fixed or moot, the open
-// ones, and the contract's items. Empty when that can't be told, so that
+// The findings as the review page has them: those fixed or moot, and the
+// open ones. Empty when that can't be told, so that
 // nothing counts as settled and commitRecords takes the open ones as unknown.
 async function findingsIn(dir) {
   try {
@@ -315,7 +357,7 @@ async function findingsIn(dir) {
     const { model } = adapter.load(path.resolve(dir));
     const settled = new Set(findings.filter((f) => f.finished && !f.logged).map((f) => f.id));
     const open = model.findings.findings.filter((f) => !settled.has(f.id)).map(({ id, breaks }) => ({ id, breaks }));
-    return { settled, open, items: new Set(model.provenance.keys()) };
+    return { settled, open };
   } catch {
     return {};
   }
@@ -326,22 +368,32 @@ export async function runCli(argv, options) {
   let message;
   let kind;
   const rest = [];
+  let show = false;
+  let withText = false;
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '-m' || args[i] === '--message') message = args[++i];
     else if (args[i] === '--kind') kind = args[++i];
     else if (args[i].startsWith('--kind=')) kind = args[i].slice('--kind='.length);
+    else if (args[i] === '--show-verdicts') show = true;
+    else if (args[i] === '--with-text') withText = true;
     else rest.push(args[i]);
   }
-  if (rest.length !== 1 || (message !== undefined && !message) || (kind !== undefined && !KINDS[kind])) {
-    console.error('Usage: node commit-records.mjs <folder> [--kind package|plan] [-m "<message>"]');
+  if (rest.length !== 1 || rest[0].startsWith('--') || (show && withText) || (message !== undefined && !message) || (kind !== undefined && !KINDS[kind])) {
+    console.error('Usage: node commit-records.mjs <folder> [--kind package|plan] [-m "<message>"] [--show-verdicts | --with-text]');
     return 2;
   }
   try {
     kind ??= kindOf(rest[0]);
+    if (kind !== 'package' && (show || withText)) throw new Error("Only a package keeps verdicts of its own; a solution folder's answers file is a record as it is.");
     // Decisions on findings are a package's.
     const decisions = kind === 'package' && fs.existsSync(path.join(path.resolve(rest[0]), 'review/findings.yaml'));
-    const result = commitRecords(rest[0], { kind, ...(decisions ? await findingsIn(rest[0]) : {}), ...options, ...(message ? { message } : {}) });
+    const result = commitRecords(rest[0], { kind, show, withText, ...(decisions ? await findingsIn(rest[0]) : {}), ...options, ...(message ? { message } : {}) });
     for (const note of result.notes) console.log(note);
+    if (result.status === 'SHOWN') {
+      console.log(result.detail.trimEnd());
+      console.log(`SHOWN ${VERDICTS} (nothing was committed)`);
+      return 0;
+    }
     console.log(result.detail ? `${result.status} ${result.detail}` : result.status);
     return 0;
   } catch (error) {

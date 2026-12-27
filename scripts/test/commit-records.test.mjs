@@ -249,72 +249,133 @@ test('the command line takes --kind', () => {
 const FOUND = (...ids) => `mode: spec\nfindings:\n${ids.map((id) => `  - id: ${id}\n`).join('')}`;
 const verdicts = (dir) => parse(git(dir, 'show', 'HEAD:review/verdicts.yaml')).verdicts;
 
+// No finding is open, and what the person wrote has been read.
+const READ = { open: [], withText: true };
+const done = { outcome: 'Done.', status: 'fixed' };
+const answer = (dir, ...answers) => write(dir, 'review/answers.yaml', stringify({ answers }));
+const inGit = (dir) => git(dir, 'log', '-p');
+
 test("the reviewer's verdicts are committed, and stay once they are applied and removed", () => {
   const dir = folder();
-  write(dir, 'review/answers.yaml', stringify({ answers: [
-    { note: 'A', verdict: 'accept', 'verdict-of': 'abc', factors: { impact: 'low' } },
-    { note: 'B', comment: 'Make it ten.' },
-    { note: 'C', factors: { impact: 'low' } },
-  ] }));
-  assert.match(commitRecords(dir).detail, /review\/verdicts\.yaml/);
-  assert.deepEqual(verdicts(dir), [{ note: 'A', verdict: 'accept', 'verdict-of': 'abc' }, { note: 'B', comment: 'Make it ten.' }]);
+  answer(dir, { note: 'A', verdict: 'accept', 'verdict-of': 'abc', factors: { impact: 'low' } }, { note: 'B', comment: 'Make it ten.', ...done }, { note: 'C', factors: { impact: 'low' } });
+  assert.equal(commitRecords(dir, { open: [], show: true }).status, 'SHOWN');
+  assert.match(commitRecords(dir, READ).detail, /review\/verdicts\.yaml/);
+  const b = { note: 'B', comment: 'Make it ten.', ...done };
+  assert.deepEqual(verdicts(dir), [{ note: 'A', verdict: 'accept', 'verdict-of': 'abc' }, b]);
 
-  write(dir, 'review/answers.yaml', 'answers: []\n');
+  answer(dir);
   assert.equal(commitRecords(dir).status, 'UNCHANGED');
-  write(dir, 'review/answers.yaml', stringify({ answers: [{ note: 'A', verdict: 'overrule', comment: 'No.' }] }));
+  answer(dir, { note: 'A', verdict: 'overrule' });
   commitRecords(dir);
-  assert.deepEqual(verdicts(dir), [{ note: 'A', verdict: 'overrule', comment: 'No.' }, { note: 'B', comment: 'Make it ten.' }], 'the last one on each item');
+  assert.deepEqual(verdicts(dir), [{ note: 'A', verdict: 'overrule' }, b], 'the last one on each item');
   assert.doesNotMatch(git(dir, 'ls-files', 'review'), /answers/);
+});
+
+test('what the person wrote is committed only once it has been shown, as it was shown, and with the flag', () => {
+  const dir = folder();
+  answer(dir, { note: 'A', verdict: 'accept' }, { note: 'B', comment: 'First words.', ...done });
+  assert.match(commitRecords(dir, { open: [] }).notes.join('\n'), /^HELD note: B .*--show-verdicts/);
+  assert.match(commitRecords(dir, READ).notes.join('\n'), /^HELD note: B .*--show-verdicts/, 'the flag alone is not enough');
+  const head = git(dir, 'rev-parse', 'HEAD');
+  const shown = commitRecords(dir, { open: [], show: true });
+  assert.match(shown.detail, /First words\./);
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
+  assert.match(fs.readFileSync(path.join(dir, 'review/verdicts.yaml'), 'utf8'), /First words\./);
+  // a run without the flag in between doesn't take it along
+  commitRecords(dir, { open: [] });
+  assert.doesNotMatch(inGit(dir), /First words/);
+  // nor does the flag take words that changed since
+  commitRecords(dir, { open: [], show: true });
+  answer(dir, { note: 'B', comment: 'Other words.', ...done });
+  assert.match(commitRecords(dir, READ).notes.join('\n'), /HELD note: B/);
+  assert.doesNotMatch(inGit(dir), /First words|Other words/);
+  commitRecords(dir, { open: [], show: true });
+  commitRecords(dir, READ);
+  assert.match(inGit(dir), /Other words/);
+});
+
+test('words shown, then taken out of the answers, are kept but not committed without the flag or while a finding is open', () => {
+  const dir = folder();
+  answer(dir, { note: 'B', comment: 'SECRET', ...done });
+  commitRecords(dir, { open: [], show: true });
+  answer(dir);
+  for (const options of [{ open: [] }, { withText: true }, { withText: true, open: [{ id: 'f', breaks: null }] }]) {
+    assert.match(commitRecords(dir, options).notes.join('\n'), /HELD note: B/);
+    assert.doesNotMatch(inGit(dir), /SECRET/);
+  }
+  commitRecords(dir, READ);
+  assert.match(inGit(dir), /SECRET/);
 });
 
 test('a verdict that may describe a weakness that is still open is held back until it is settled', () => {
   const dir = folder();
   write(dir, 'review/findings.yaml', FOUND('open', 'closed'));
-  write(dir, 'review/answers.yaml', stringify({ answers: [
-    { finding: 'open', verdict: 'overrule', comment: 'SECRET one' },
+  answer(dir,
+    { finding: 'open', verdict: 'overrule' },
     { finding: 'closed', verdict: 'accept' },
-    { at: 'findings', verdict: 'accept', comment: 'SECRET two' },
-    { note: 'A', verdict: 'accept', comment: 'SECRET three' },
-    { note: 'A.part', verdict: 'accept', comment: 'SECRET four' },
-    { note: 'B', verdict: 'accept', comment: 'as in open, SECRET five' },
-    { note: 'C', verdict: 'accept', comment: 'Fine.' },
-  ] }));
-  const items = new Set(['A', 'B', 'C']);
-  const { notes } = commitRecords(dir, { settled: new Set(['closed']), open: [{ id: 'open', breaks: 'A' }], items });
-  assert.equal(notes.filter((n) => n.startsWith('HELD ')).length, 5);
-  assert.deepEqual(verdicts(dir).map((v) => v.finding ?? v.note), ['closed', 'C']);
-  assert.doesNotMatch(git(dir, 'log', '-p') + notes.join('\n'), /SECRET/);
+    { at: 'findings', verdict: 'accept' },
+    { note: 'A', verdict: 'accept' },
+    { note: 'A.part', verdict: 'accept' },
+    { note: 'C', verdict: 'accept', comment: 'SECRET on another item', ...done },
+    { at: 'limits', comment: 'SECRET on a section', ...done },
+    { note: 'D', verdict: 'accept', outcome: 'SECRET in the outcome', status: 'fixed' },
+    { note: 'E', decision: 'SECRET in the decision', ...done },
+    { note: 'F', verdict: 'accept' });
+  const known = { settled: new Set(['closed']), open: [{ id: 'open', breaks: 'A' }], withText: true };
+  assert.equal(commitRecords(dir, { ...known, show: true }).notes.filter((n) => n.startsWith('HELD ')).length, 8);
+  const { notes } = commitRecords(dir, known);
+  assert.equal(notes.filter((n) => n.startsWith('HELD ')).length, 8);
+  assert.deepEqual(verdicts(dir).map((v) => v.finding ?? v.note), ['closed', 'F']);
+  assert.doesNotMatch(inGit(dir) + notes.join('\n') + fs.readFileSync(path.join(dir, 'review/verdicts.yaml')), /SECRET/);
 
-  commitRecords(dir, { settled: new Set(['closed', 'open']), open: [], items });
-  assert.deepEqual(verdicts(dir).map((v) => v.finding ?? v.note), ['closed', 'C', 'open', 'A', 'A.part', 'B']);
+  const settled = { settled: new Set(['closed', 'open']), ...READ };
+  commitRecords(dir, { ...settled, show: true });
+  commitRecords(dir, settled);
+  assert.deepEqual(verdicts(dir).map((v) => v.finding ?? v.note ?? v.at), ['closed', 'F', 'open', 'A', 'A.part', 'C', 'limits', 'D', 'E']);
 });
 
-test('while it is not known what an open finding is about, nothing the reviewer wrote is committed', () => {
-  const answers = stringify({ answers: [{ note: 'A', verdict: 'accept' }, { note: 'B', verdict: 'accept', comment: 'SECRET' }] });
-  for (const options of [{}, { open: [{ id: 'open', breaks: 'requirements.auth.x' }], items: new Set(['A', 'B']) }]) {
+test('words nothing has come of yet are held, whatever is open', () => {
+  const dir = folder();
+  answer(dir, { note: 'A', verdict: 'accept' }, { note: 'B', comment: 'SECRET: the token is never checked.' });
+  assert.match(commitRecords(dir, { ...READ, show: true }).notes.join('\n'), /HELD note: B .*no outcome/);
+  commitRecords(dir, READ);
+  assert.doesNotMatch(inGit(dir), /SECRET/);
+});
+
+test('while it is not known whether a finding is open, nothing the reviewer wrote is committed', () => {
+  // with a list of findings nobody could read, and with none at all
+  for (const list of [true, false]) {
     const dir = folder();
-    write(dir, 'review/findings.yaml', FOUND('open'));
-    write(dir, 'review/answers.yaml', answers);
-    assert.match(commitRecords(dir, options).notes.join('\n'), /HELD note: B/);
+    if (list) write(dir, 'review/findings.yaml', FOUND('open'));
+    answer(dir, { note: 'A', verdict: 'accept' }, { note: 'B', verdict: 'accept', comment: 'SECRET', ...done });
+    commitRecords(dir, { show: true });
+    assert.match(commitRecords(dir, { withText: true }).notes.join('\n'), /HELD note: B/);
     assert.deepEqual(verdicts(dir), [{ note: 'A', verdict: 'accept' }]);
   }
 });
 
-test("the command works out for itself which findings are open, by the page's rules", () => {
+test("the command works out for itself which findings are open, by the page's rules, and shows before it commits", () => {
   const dir = folder();
   fs.cpSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/workflow'), dir, { recursive: true });
   fs.rmSync(path.join(dir, 'spec/api.d.ts'));
   fs.rmSync(path.join(dir, 'review/attention.json'));
-  const finding = (id, breaks) => ({ id, kind: 'spec', severity: 'low', text: `${id}.`, cite: ['spec/workflow.yaml:1'], breaks });
-  write(dir, 'review/findings.yaml', stringify({ mode: 'spec', findings: [finding('still-open', 'workflow.limits.cancelled')] }));
-  write(dir, 'review/answers.yaml', stringify({ answers: [
-    { note: 'workflow.limits.cancelled', verdict: 'accept', comment: 'SECRET' },
-    { note: 'workflow.limits.asked', verdict: 'accept', comment: 'Fine.' },
-  ] }));
-  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../commit-records.mjs', import.meta.url)), dir], { encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^HELD note: workflow\.limits\.cancelled/m);
-  assert.deepEqual(verdicts(dir), [{ note: 'workflow.limits.asked', verdict: 'accept', comment: 'Fine.' }]);
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL('../commit-records.mjs', import.meta.url)), dir, ...args], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  const review = (...findings) => write(dir, 'review/findings.yaml', stringify({ mode: 'spec', findings }));
+  review({ id: 'still-open', kind: 'spec', severity: 'low', text: 'It is.', cite: ['spec/workflow.yaml:1'], breaks: 'workflow.limits.cancelled' });
+  answer(dir, { note: 'workflow.limits.cancelled', verdict: 'accept' }, { note: 'workflow.limits.asked', verdict: 'accept' }, { note: 'workflow.limits.sorted', verdict: 'accept', comment: 'Fine.', ...done });
+  const out = run('--with-text');
+  assert.match(out, /^HELD note: workflow\.limits\.cancelled/m);
+  assert.match(out, /^HELD note: workflow\.limits\.sorted/m);
+  assert.deepEqual(verdicts(dir), [{ note: 'workflow.limits.asked', verdict: 'accept' }]);
+  review();
+  assert.match(run('--show-verdicts'), /comment: Fine\.[^]*\nSHOWN /);
+  assert.equal(verdicts(dir).length, 1);
+  assert.match(run('--with-text'), /^COMMITTED/m);
+  assert.equal(verdicts(dir).length, 3);
 });
 
 test("a solution folder's answers are committed as they are, with no record of verdicts", () => {
