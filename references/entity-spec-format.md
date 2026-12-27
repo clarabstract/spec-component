@@ -2,7 +2,7 @@
 
 An entity spec is a YAML file describing one business concept a service owns: what makes one record distinct from another, the label people recognise one by, what a record holds, the states it moves through and the rules that hold over it, all in business terms. Each entity has a file of its own at `spec/entities/<entity>.yaml` in the service's repo. A scalar, a named kind of value with rules of its own, has one at `spec/scalars/<scalar>.yaml`, and a value type, a compound value such as money or an address, has one at `spec/value-types/<value-type>.yaml`, both in the same format. The service's operations aren't here: they're in `spec/schema.graphql` beside these files, which follows the [operation spec format](operation-spec-format.md) and points into them by reference. The GraphQL types and the Postgres tables are generated from these files, so a field here is a decision, not documentation. If you've found one in a repo, it records what was approved about that entity before the service was built. While a file is still being reviewed it's named with `.draft` before its extension, `booking.draft.yaml`; the checker checks a draft in place of a final file of the same name, and the files are renamed once approved.
 
-**This version's link:** `https://github.com/clarabstract/spec-component/blob/v0.7/references/entity-spec-format.md`
+**This version's link:** `https://github.com/clarabstract/spec-component/blob/v0.8/references/entity-spec-format.md`
 
 Every entity, scalar and value type file links to this version in its `format` field and stays pinned to it. A change to the format gets a new tag.
 
@@ -297,7 +297,7 @@ A property with `set-by: ai` is filled by a model the service calls itself, so i
 `spec/entities/booking.yaml` from the example service, which keeps bookings of an office's meeting rooms. The rest of that service is in [example/room-booking-service](example/room-booking-service); its `room.yaml` shows `boundary`, a `definitions` section, a scalar-typed property and a scalar of another package. Beside it are the solution it serves, [example/room-booking](example/room-booking), the package it takes a scalar from, [example/contact-formats](example/contact-formats), and the `spec-locations.yaml` that says where both are.
 
 ```yaml
-format: https://github.com/clarabstract/spec-component/blob/v0.7/references/entity-spec-format.md
+format: https://github.com/clarabstract/spec-component/blob/v0.8/references/entity-spec-format.md
 entity: booking
 description: >
   A room held for one span of time by a member of staff. A booking
@@ -389,7 +389,7 @@ A scalar is a named kind of value with rules of its own, which every property of
 `spec/scalars/room-code.yaml` from the same service.
 
 ```yaml
-format: https://github.com/clarabstract/spec-component/blob/v0.7/references/entity-spec-format.md
+format: https://github.com/clarabstract/spec-component/blob/v0.8/references/entity-spec-format.md
 scalar: room-code
 base: short-text
 description: >
@@ -418,7 +418,7 @@ A value type is a compound value with parts, such as money or an address, define
 An illustration of the shape, not from the example service, which needs no value type:
 
 ```yaml
-format: https://github.com/clarabstract/spec-component/blob/v0.7/references/entity-spec-format.md
+format: https://github.com/clarabstract/spec-component/blob/v0.8/references/entity-spec-format.md
 value-type: money
 description: >
   An amount in one currency, as it appears on a price or a bill.
@@ -448,7 +448,7 @@ The format has no place for a decisions log, an open-questions section, a `why` 
 
 The checker, `node <skill>/scripts/check-spec.mjs <spec folder> [--component <reference>] [--modify]`, prints one line per finding as `CHECK: message (file:line)`, errors first, and exits 1 on any error. The spec folder has to be named `spec`. `--component` is a reference to the service's component in the solution spec, `<solution>:solution-spec.components.<key>`; one that doesn't resolve to a component ends the run with exit code 2. Every reference is followed to the file and line it names, in this service or outside it, and files are cited relative to the spec folder checked. From a solution the checker reads the component's `requirements` list, the names of the files in `findings/`, and three fields of each provider file a `provider` names. It opens a requirement file only to find its `Feature:` line and prints nothing from it. A `.draft.` file shadows its final namesake: when both `booking.draft.yaml` and `booking.yaml` exist, the draft is checked and the final ignored, a draft with no final is checked on its own, findings cite the draft's file name, and a closing `Drafts` note lists the draft files present. On the YAML files it runs:
 
-- **Findings**, with `--slices` or `--component`: the package's own `findings/` is empty or absent. With `--component`, a file in the solution folder's `findings/` is a note: it holds this component back only if it touches it, or one it relies on.
+- **Findings**, with `--slices` or `--component`: the package's own `findings/` is empty or absent. With `--component`, a file in the solution folder's `findings/` is an error when it names this component, a requirement it has or a connection of it, by reference, and when it names no component at all, because then everyone waits until the planner says whom it touches. One that names only others is a note: it holds this component back only if it relies on one of them.
 - **Valid YAML:** each file parses; one that doesn't gets no other check.
 - **Format links:** each `format` points at a fixed version of this reference, judged by shape: a tag segment, never a branch.
 - **Fields:** each file has only the fields above, with the required ones present; `entity`, `scalar` or `value-type` matches the file name without `.draft`; `values` only with `one-of`; `calculated` only with `set-by: calculated`; `provider` and `inputs` with `set-by: ai` and only then; a property set by AI has `untrusted: true` and a `sensitivity` at least the highest of its inputs'; `sensitivity-category` only with `sensitivity: personal` or `sensitive`; `erasure-properties` only with `erasure: anonymize`; `why` only with `changes` or `retention`; `starts`, every `from` and `to` and every `final` is `states.<key>` for a state of the same lifecycle; a lifecycle-typed property declares none of `required`, `default` or `set-by`; a value type part's type is a built-in other than `one-of`, a scalar or another value type, never a link to an entity or a lifecycle; `inputs` are properties of the same entity, and a property set by AI never lists itself.

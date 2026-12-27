@@ -2959,27 +2959,50 @@ function loadSolutions(options) {
   };
 }
 
+// What a finding on the plan names, by reference, as solution-planner's
+// SKILL.md has it ("What a finding holds back"): the components of its
+// solution, and whether one is this one, by name, by a requirement this one
+// has, or as an end of a connection. Nothing else of it is read or printed.
+function namedInFinding(text, component) {
+  const plan = component.yf.doc.toJS() ?? {};
+  const all = (pattern) => [...text.matchAll(pattern)].map((m) => m[1]);
+  const names = new Set(all(/\bsolution-spec\.components\.([a-z0-9]+(?:-[a-z0-9]+)*)/g));
+  for (const key of all(/\bsolution-spec\.connections\.([a-z0-9]+(?:-[a-z0-9]+)*)/g)) {
+    const { from, to } = plan.connections?.[key] ?? {};
+    for (const end of [from, to]) if (/^(solution-spec\.)?components\./.test(end ?? '')) names.add(end.split('components.')[1].split('.')[0]);
+  }
+  const requirements = new Set(all(/\b(requirements\.[a-z0-9-]+\.[a-z0-9-]+)/g));
+  const has = plan.components?.[component.key]?.requirements;
+  if (Array.isArray(has) && has.some((r) => requirements.has(String(r)))) names.add(component.key);
+  return names;
+}
+
 // A finding in the package's own findings/ came from work on this
 // component, which stops until it's settled: an error. One in the
-// solution's holds back only the components it touches and those that
-// rely on them. Only the names are read, so whether that is this one is a
-// note, for the agent to work out.
+// solution's holds back the components it names, and everyone when it names
+// none until the planner says whom it touches. One that names only others is
+// a note, because this component may rely on one of them.
 function checkFindings(solutions) {
-  const roots = [ownRoot];
-  for (const component of solutions?.components ?? []) {
-    if (!component.slice && !roots.some((root) => pathKey(root) === pathKey(component.root))) {
-      roots.push(component.root);
-    }
-  }
-  for (const root of roots) {
+  const open = (root) => {
     const dir = path.join(root, 'findings');
-    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) continue;
-    for (const name of fs.readdirSync(dir).sort()) {
-      const absolute = path.join(dir, name);
-      if (!fs.statSync(absolute).isFile()) continue;
+    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return [];
+    return fs.readdirSync(dir).sort().map((name) => path.join(dir, name)).filter((file) => fs.statSync(file).isFile());
+  };
+  for (const absolute of open(ownRoot)) error('Findings', `${labelOf(absolute)} is open, so the component isn't ready to spec`, labelOf(absolute), 1);
+  const roots = new Map(); // solution folder -> the components checked against it
+  for (const component of solutions?.components ?? []) {
+    const key = pathKey(component.root);
+    if (!component.slice && key !== pathKey(ownRoot)) roots.set(key, [...(roots.get(key) ?? []), component]);
+  }
+  for (const components of roots.values()) {
+    for (const absolute of open(components[0].root)) {
       const file = labelOf(absolute);
-      if (root === ownRoot) error('Findings', `${file} is open, so the component isn't ready to spec`, file, 1);
-      else note('Findings', `${file} is an open finding on the plan: if it touches this component, or one it relies on, stop until it's settled`, file, 1);
+      const text = fs.readFileSync(absolute, 'utf8');
+      const names = new Set(components.flatMap((component) => [...namedInFinding(text, component)]));
+      const wait = `${file} is an open finding on the plan`;
+      if (components.some((component) => names.has(component.key))) error('Findings', `${wait} and names this component, which waits until it's settled`, file, 1);
+      else if (!names.size) error('Findings', `${wait} and names no component, so everyone waits until the planner says whom it touches`, file, 1);
+      else note('Findings', `${wait.replace(/the plan$/, [...names].join(', '))}: if this component relies on it, directly or through another, stop until it's settled`, file, 1);
     }
   }
 }
