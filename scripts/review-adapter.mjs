@@ -11,10 +11,10 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadRater } from 'review-viewer/attention.mjs';
-import { docAdapter } from 'review-viewer/review-doc.mjs';
+import { docAdapter, docTargets } from 'review-viewer/review-doc.mjs';
 import { folderReader } from 'review-viewer/readers.mjs';
 import { contractDoc } from './review-doc.mjs';
-import { FINDING_RATINGS, SpecLoadError, contractFiles, keptFiles, kindOf, loadContract } from './review-model.mjs';
+import { FINDING_RATINGS, SpecLoadError, checkTradeoffs, contractFiles, keptFiles, kindOf, loadContract } from './review-model.mjs';
 import { classifyChanges } from './breaking-changes.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -53,7 +53,11 @@ export default docAdapter({
     drafts: () => [],
   },
 
-  load: (dir, reader = folderReader(dir)) => loadContract(dir, reader),
+  load: (dir, reader = folderReader(dir)) => {
+    const loaded = loadContract(dir, reader);
+    checkTradeoffs(reader, loaded.model, docTargets(contractDoc(loaded.model)).notes, loaded.lines);
+    return loaded;
+  },
   isLoadError: (e) => e instanceof SpecLoadError,
   doc: contractDoc,
   // breaking-change verdicts in the "what changed" view (breaking-changes.mjs)

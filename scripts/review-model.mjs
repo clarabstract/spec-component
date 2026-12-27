@@ -9,6 +9,8 @@ import path from 'node:path';
 import { parse as parseGraphql, print, valueFromASTUntyped } from 'graphql';
 import YAML from 'yaml';
 import { readRatings, textSum } from 'review-viewer/attention.mjs';
+import { acceptHolds } from 'review-viewer/finding-records.mjs';
+import { hasTradeoff, readTradeoff, tradeoffProblems } from 'review-viewer/tradeoff.mjs';
 import { parseLibraryApi, traceHelpers } from './library-api.mjs';
 import { MARKDOWN_KINDS, findMarkdownContracts, parseMarkdownContract, readSkillFrontmatter } from './markdown-contract.mjs';
 import { findUiContract, parseUiContract } from './ui-contract.mjs';
@@ -90,7 +92,7 @@ function packageName(reader, dir) {
   return path.basename(dir);
 }
 
-// key -> { origin, requirements, quote?, date? }, for the contract's items; a decision on a finding (finding:<id>) is the rating popup's to show
+// key -> { origin, requirements, added?, tradeoff, quote?, date? }, for the contract's items; a decision on a finding (finding:<id>) is the rating popup's to show
 function readProvenance(reader, lines) {
   const rel = 'review/provenance.yaml';
   if (!reader.exists(rel)) {
@@ -99,7 +101,30 @@ function readProvenance(reader, lines) {
   }
   const raw = readYaml(reader, rel, lines);
   if (!isObject(raw)) return new Map();
-  return new Map(Object.entries(raw).filter(([k, v]) => isObject(v) && !k.startsWith('finding:')).map(([k, v]) => [k, { origin: String(v.origin ?? ''), requirements: asList(v.requirements).map(String), quote: v.quote ?? null, date: v.date == null ? null : String(v.date instanceof Date ? v.date.toISOString().slice(0, 10) : v.date) }]));
+  return new Map(Object.entries(raw).filter(([k, v]) => isObject(v) && !k.startsWith('finding:')).map(([k, v]) => [k, { origin: String(v.origin ?? ''), requirements: asList(v.requirements).map(String), added: v.added ?? null, tradeoff: readTradeoff(v), quote: v.quote ?? null, date: v.date == null ? null : String(v.date instanceof Date ? v.date.toISOString().slice(0, 10) : v.date) }]));
+}
+
+// The choices the reviewer is asked to look at have to say what they trade
+// (tradeoff.mjs in review-viewer). `notes`: the page's choices, as targets. One
+// whose accept still holds is left alone: rewording it would only ask again.
+export function checkTradeoffs(reader, { provenance }, notes, lines) {
+  let rated = {};
+  let answers = [];
+  try {
+    rated = readRatings('', reader)?.items ?? {};
+  } catch {} // the review server says what is wrong with them
+  try {
+    if (reader.exists('review/answers.yaml')) answers = asList(YAML.parse(reader.read('review/answers.yaml'))?.answers);
+  } catch {}
+  const byKey = new Map(notes.map((n) => [n.note, n]));
+  const accepted = new Set(answers.filter((a) => a?.note != null && acceptHolds(a, byKey.get(String(a.note)))).map((a) => String(a.note)));
+  const untraded = [];
+  for (const [key, p] of provenance) {
+    if (!['own', 'built-on'].includes(p.origin) || accepted.has(key)) continue;
+    if (hasTradeoff(p.tradeoff)) for (const problem of tradeoffProblems(p.added ?? '', p.tradeoff, { bodyIs: 'added' })) lines.push(`review/provenance.yaml: ${key}: ${problem}`);
+    else if (['review', 'maybe'].includes(rated[key]?.level)) untraded.push(key);
+  }
+  if (untraded.length) lines.push(`review/provenance.yaml: choices the person is asked to look at that don't say what they get and what it costs them (gets, costs, alternative): ${untraded.join(', ')}`);
 }
 
 // The slices' requirement statements: reference -> { slice, key, statement }.

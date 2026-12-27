@@ -5,6 +5,8 @@
 // lifecycle (lifecycle-diagram.mjs). A UI has a section per screen. Scripts and skills are drawn section by
 // section, as their Markdown contract is laid out.
 
+import { fieldsSaid } from 'review-viewer/review-doc.mjs';
+import { hasTradeoff, readTradeoff, tradeoffFields, tradeoffWording } from 'review-viewer/tradeoff.mjs';
 import { lifecycleDiagram } from './lifecycle-diagram.mjs';
 import { isMobileRule } from './ui-contract.mjs';
 
@@ -90,6 +92,13 @@ const tickFirst = (choices) => (choices.length ? {
 // What the agent added, when the rest of the item comes from its requirements
 // or from something the person said.
 const addedHere = (p) => p.added && { label: 'Added here', value: asProse(oneLine(p.added)) };
+const tradeoffOf = (p) => p.tradeoff ?? readTradeoff();
+// what was decided, then what it trades, before the item's own fields: that is what the reviewer decides on
+const choiceFields = (p, fields = []) => [addedHere(p), ...tradeoffFields(tradeoffOf(p), asProse), ...fields, p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean);
+// What accepting a choice accepts. One that doesn't say what it trades was
+// accepted before the page showed what was added, so that isn't part of it
+// and the accept stands.
+const choiceWording = (p, c) => ({ ...c, wording: [c.title, c.body ?? '', ...fieldsSaid({ fields: c.fields.filter((f) => hasTradeoff(tradeoffOf(p)) || f.label !== 'Added here') }), c.codeText ?? ''] });
 const choiceTags = (p) => [{ text: p.origin === 'own' ? 'chosen here' : 'built on what you said', tone: 'warn' }];
 
 // ---- Libraries -----------------------------------------------------------
@@ -109,7 +118,7 @@ function libraryDoc(model) {
     .filter((e) => PROVISIONAL.has(model.provenance.get(e.name)?.origin))
     .map((e) => {
       const p = model.provenance.get(e.name);
-      return {
+      return choiceWording(p, {
         id: `choice:${e.name}`,
         kind: 'provisional',
         what: 'a provisional choice',
@@ -118,14 +127,11 @@ function libraryDoc(model) {
         tags: choiceTags(p),
         where: where(e),
         body: e.serves.length ? `The values and behaviour of ${ref(e.name)} that callers would notice.` : `${ref(e.name)}, which no requirement asks for by name.`,
-        fields: [
-          e.serves.length && { label: 'For', value: e.serves.map((s) => `${ref(s.reference)}${s.partly ? ', partly' : ''}`) },
-          addedHere(p), p.quote && { label: 'You said', value: oneLine(p.quote) },
-        ].filter(Boolean),
+        fields: choiceFields(p, [e.serves.length && { label: 'For', value: e.serves.map((s) => `${ref(s.reference)}${s.partly ? ', partly' : ''}`) }]),
         codeText: e.declaration,
         codeOpen: true,
         target: { note: e.name, of: e.name },
-      };
+      });
     });
 
   const exportItem = (e) => ({
@@ -368,9 +374,9 @@ function serviceDoc(model) {
         code: true,
         tags: choiceTags(p),
         body: item ? `${ref(key)}${item.body ? `: ${item.body}` : ''}` : `\`${key}\`, which is not on this page.`,
-        fields: [addedHere(p), p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean),
+        fields: choiceFields(p),
         // what accepting it accepts: the whole item, not only the line shown here. Which requirements it serves isn't part of it
-        wording: [key, item?.body ?? '', p.added ?? '', JSON.stringify((item?.fields ?? []).filter((f) => f.label !== 'Serves').map((f) => [f.label, plain.get(f) ?? f.value]))],
+        wording: [key, item?.body ?? '', hasTradeoff(tradeoffOf(p)) ? p.added ?? '' : '', JSON.stringify((item?.fields ?? []).filter((f) => f.label !== 'Serves').map((f) => [f.label, plain.get(f) ?? f.value])), ...(hasTradeoff(tradeoffOf(p)) ? tradeoffWording(tradeoffOf(p)) : [])],
         target: { note: key, of: key },
       };
     });
@@ -536,7 +542,7 @@ function markdownDoc(model) {
     .map(([key, p]) => {
       const item = byName.get(key);
       const { body, tags, fields } = item ? said(item) : { body: null, tags: [], fields: [] };
-      return {
+      return choiceWording(p, {
         id: `choice:${key}`,
         kind: 'provisional',
         what: 'a provisional choice',
@@ -545,12 +551,12 @@ function markdownDoc(model) {
         tags: [...choiceTags(p), ...tags],
         where: item ? `${file}:${item.line}` : null,
         body: item ? `${keyRef(key)}${body ? `: ${body}` : ''}` : `${keyRef(key)}, which is not on this page.`,
-        fields: [...fields, addedHere(p), p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean),
+        fields: choiceFields(p, fields),
         codeText: item?.code ?? null,
         codeLabel: 'As written',
         codeOpen: true,
         target: { note: key, of: key },
-      };
+      });
     });
 
   const sections = model.sections.map((s) => {
@@ -676,7 +682,7 @@ function uiDoc(model) {
     .map(([key, p]) => {
       const item = byName.get(key);
       const { body, fields } = item ? said(item) : { body: '', fields: [] };
-      return {
+      return choiceWording(p, {
         id: `choice:${key}`,
         kind: 'provisional',
         what: 'a provisional choice',
@@ -685,9 +691,9 @@ function uiDoc(model) {
         tags: choiceTags(p),
         where: item ? `${file}:${item.line}` : null,
         body: item ? `${ref(key)}${body ? `: ${body}` : ''}` : `\`${key}\`, which is not on this page.`,
-        fields: [...fields, addedHere(p), p.quote && { label: 'You said', value: oneLine(p.quote) }].filter(Boolean),
+        fields: choiceFields(p, fields),
         target: { note: key, of: key },
-      };
+      });
     });
 
   const screens = model.items.filter((i) => i.kind === 'screen');

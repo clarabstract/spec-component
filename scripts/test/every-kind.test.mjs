@@ -172,11 +172,44 @@ for (const [kind, c] of Object.entries(CASES)) {
 
     test('the page says what was added to a choice that partly comes from its requirements', () => {
       const dir = packageOf(c);
-      assert.ok(!adapter.render(adapter.load(dir).model, {}).includes('<dt>Added here</dt>'), 'nothing was added yet');
-      const { model } = adapter.load(dir);
-      model.provenance.set(c.choice, { origin: 'own', added: 'a second try is refused' });
-      const html = adapter.render(model, {});
-      assert.ok(/<dt>Added here<\/dt>\s*<dd>(<[^>]*>)*a second try is refused/.test(html), 'the added line is on the page');
+      // through the file, as the page reads it: `added` was once dropped on the way
+      const set = (entry) => {
+        const file = path.join(dir, 'review/provenance.yaml');
+        writeFileSync(file, YAML.stringify({ ...YAML.parse(readFileSync(file, 'utf8')), [c.choice]: entry }));
+        const { model, lines } = adapter.load(dir);
+        const note = adapter.targets(model).notes.find((n) => n.note === c.choice);
+        return { html: adapter.render(model, {}), wording: note.wording, lines: lines.join('\n') };
+      };
+      const plain = set({ origin: 'own' });
+      const added = set({ origin: 'own', added: 'a second try is refused' });
+      assert.match(added.html, /<dt>Added here<\/dt>\s*<dd>(<[^>]*>)*a second try is refused/);
+      assert.deepEqual(added.wording, plain.wording, 'an accept from before the page showed it still stands');
+
+      const trade = { gets: 'Nobody is charged twice.', costs: 'You wait a minute before trying again.', alternative: { text: 'A second try is let through.', gets: 'No wait.', costs: 'About one double charge a month.' } };
+      const full = set({ origin: 'own', added: 'a second try is refused', ...trade });
+      assert.match(full.html, /<dt>You get<\/dt>\s*<dd>(<[^>]*>)*Nobody is charged twice/);
+      assert.match(full.html, /<dt>It would cost you<\/dt>\s*<dd>(<[^>]*>)*About one double charge/);
+      assert.notDeepEqual(full.wording, added.wording);
+      assert.notDeepEqual(set({ origin: 'own', added: 'a second try is refused', ...trade, costs: 'You wait a day.' }).wording, full.wording, 'another cost is another choice');
+      assert.doesNotMatch(full.lines, /provenance\.yaml: /);
+      assert.match(set({ origin: 'own', added: 'as finding 5 asked', ...trade, costs: undefined }).lines, /costs is missing[\s\S]*finding 5/);
+    });
+
+    test('a choice to look at that says nothing of what it trades is reported, until it is accepted', () => {
+      const dir = packageOf(c);
+      const says = () => adapter.load(dir).lines.filter((l) => l.includes('what it costs them') && l.includes(c.choice)).length;
+      const rated = path.join(dir, 'review/attention.json');
+      const ratings = existsSync(rated) ? JSON.parse(readFileSync(rated, 'utf8')) : { items: {} };
+      ratings.items[c.choice] = { ...ratings.items[c.choice], level: 'skip' };
+      writeFileSync(rated, JSON.stringify(ratings));
+      assert.equal(says(), 0, 'a Skip needs none');
+      ratings.items[c.choice].level = 'review';
+      writeFileSync(rated, JSON.stringify(ratings));
+      assert.equal(says(), 1);
+      writeFileSync(path.join(dir, 'review/answers.yaml'), YAML.stringify({ answers: [{ note: c.choice, verdict: 'accept' }] }));
+      assert.equal(says(), 0);
+      writeFileSync(path.join(dir, 'review/answers.yaml'), YAML.stringify({ answers: [{ note: c.choice, verdict: 'accept', 'verdict-of': 'AAAAAAAAAAAAAAAA' }] }));
+      assert.equal(says(), 1, 'an accept of other words has lapsed, so the choice is asked again');
     });
 
     test('outcome: on a finding, a choice, an item and a section', () => {
