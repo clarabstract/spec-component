@@ -17,7 +17,7 @@ The contract is annotated in place. Nothing else lists the exports or the requir
 
 ## What each export says
 
-In the doc comment, or the export's section:
+In the doc comment, or the export's section (doc comments are Markdown, and the review page draws them so: use a table or a list where it reads better than a sentence):
 
 - One or two sentences on what it does, in terms a caller needs, never how. Markers on a class's or interface's members count for the export.
 - `@spec(<solution>:requirements.<group>.<name>)` for each requirement it serves, one per line. When it serves only part of a requirement and the rest is another component's or the caller's job, write `@spec(partly: "<solution>:requirements.<group>.<name>")`, and say in the doc comment what it leaves to whom.

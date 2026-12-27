@@ -106,6 +106,8 @@ const choiceTags = (p) => [{ text: p.origin === 'own' ? 'chosen here' : 'built o
 // ---- Libraries -----------------------------------------------------------
 
 function libraryDoc(model) {
+  // a .d.ts contract's doc comments are Markdown; an api.md is Markdown throughout
+  const declaration = (e) => ({ codeText: e.declaration, ...(model.contract.endsWith('.ts') ? { codeLanguage: 'typescript', docComments: true } : {}) });
   const where = (e) => `${model.contract.replace(/^spec\//, '')}:${e.line}`;
   const cited = model.exports.filter((e) => e.serves.length);
   const helpers = model.exports.filter((e) => !e.serves.length);
@@ -130,7 +132,7 @@ function libraryDoc(model) {
         where: where(e),
         body: e.serves.length ? `The values and behaviour of ${ref(e.name)} that callers would notice.` : `${ref(e.name)}, which no requirement asks for by name.`,
         fields: choiceFields(p, [e.serves.length && { label: 'For', value: e.serves.map((s) => `${ref(s.reference)}${s.partly ? ', partly' : ''}`) }]),
-        codeText: e.declaration,
+        ...declaration(e),
         codeOpen: true,
         target: { note: e.name, of: e.name },
       });
@@ -147,7 +149,7 @@ function libraryDoc(model) {
     fields: e.serves.length
       ? [{ label: 'Serves', value: e.serves.map((s) => `${ref(s.reference)}${s.partly ? ', partly' : ''}`) }]
       : e.neededBy.length ? [{ label: 'Needed by', value: [e.neededBy.map(ref).join(', ')] }] : [],
-    codeText: e.declaration,
+    ...declaration(e),
     target: { on: e.name },
     // names a finding or a reply may use for it: the values of a union type
     // or enum, which have no entry of their own, link here
@@ -839,8 +841,24 @@ function markBroken(doc, model) {
 
 const DOCS = { library: libraryDoc, service: serviceDoc, script: markdownDoc, skill: markdownDoc, ui: uiDoc };
 
+// What the component is for, first on the page: the plan's own sentence for
+// it, from the slice, so that nothing in the contract repeats it. Solutions
+// that say it differently each have their line. With none, the first
+// paragraph of what the contract says of itself.
+function purposeOf(model) {
+  const said = new Map(); // purpose -> the slices that have it
+  for (const s of model.slices) {
+    const purpose = oneLine(s.purpose).replace(/([^.!?])$/, '$1.');
+    if (purpose) said.set(purpose, [...(said.get(purpose) ?? []), `\`${s.name}\``]);
+  }
+  if (said.size === 1) return asProse([...said.keys()][0]);
+  if (said.size) return [...said].map(([purpose, names]) => `For ${names.join(' and ')}: ${asProse(purpose)}`).join('\n\n');
+  const own = String(model.intro ?? model.description ?? '').trim().split(/\n\s*\n/)[0];
+  return own ? asProse(oneLine(own)) : null;
+}
+
 export function contractDoc(model) {
-  const doc = DOCS[model.kind](model);
+  const doc = { ...DOCS[model.kind](model), purpose: purposeOf(model) };
   if (!model.findings) return doc;
   const holders = markBroken(doc, model);
   const section = findingsSection(model, holders);

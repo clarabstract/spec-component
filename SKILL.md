@@ -31,7 +31,7 @@ Any other kind: stop and say so. A new kind is a change to this skill, its revie
 Only the component's own folder. You never open a solution folder, even if you know where one is, because solution folders hold holdout test cases that must not shape the contract.
 
 - **`spec/plan/<solution>/`, one folder per solution that uses the component.** Each is a slice of that solution's plan, copied in for you, laid out like a cut-down solution folder so references resolve as usual:
-  - `spec/solution-spec.yaml` holds this component's entry (its only component), and the connections to or from it. A connection's other end names a component that isn't in the slice. That's expected.
+  - `spec/solution-spec.yaml` holds this component's entry (its only component), and the connections to or from it. A connection's other end names a component that isn't in the slice. That's expected. The review page opens with the entry's `purpose`, so nothing in the contract has to repeat it for the page. If it doesn't say plainly what the component is for, say so in the summary.
   - `plan-context.yaml` holds the solution's `problem`, `budget`, `stakes`, constraints and no-gos. It's about the whole plan, so git ignores it and a fresh clone lacks it. If it's missing, and `solution-spec.yaml` doesn't hold those sections itself as older slices do, ask for the slice to be copied in again. Never commit it, and never quote or paraphrase it in the contract or the records. A finding may cite it by `path:line`.
   - `spec/requirements.yaml` holds the statements of the requirements on this component, keyed by group and then name, as the plan's statement script prints them. It never holds cases.
   - `spec/model-providers/` holds the plan's provider specs, for a service.
