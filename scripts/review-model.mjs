@@ -92,7 +92,7 @@ function packageName(reader, dir) {
   return path.basename(dir);
 }
 
-// key -> { origin, requirements, added?, tradeoff, quote?, date? }, for the contract's items; a decision on a finding (finding:<id>) is the rating popup's to show
+// key -> { origin, requirements, title?, added?, tradeoff, quote?, date? }, for the contract's items; a decision on a finding (finding:<id>) is the rating popup's to show
 function readProvenance(reader, lines) {
   const rel = 'review/provenance.yaml';
   if (!reader.exists(rel)) {
@@ -101,7 +101,7 @@ function readProvenance(reader, lines) {
   }
   const raw = readYaml(reader, rel, lines);
   if (!isObject(raw)) return new Map();
-  return new Map(Object.entries(raw).filter(([k, v]) => isObject(v) && !k.startsWith('finding:')).map(([k, v]) => [k, { origin: String(v.origin ?? ''), requirements: asList(v.requirements).map(String), added: v.added ?? null, tradeoff: readTradeoff(v), quote: v.quote ?? null, date: v.date == null ? null : String(v.date instanceof Date ? v.date.toISOString().slice(0, 10) : v.date) }]));
+  return new Map(Object.entries(raw).filter(([k, v]) => isObject(v) && !k.startsWith('finding:')).map(([k, v]) => [k, { origin: String(v.origin ?? ''), requirements: asList(v.requirements).map(String), title: v.title ? String(v.title).trim() : null, added: v.added ?? null, tradeoff: readTradeoff(v), quote: v.quote ?? null, date: v.date == null ? null : String(v.date instanceof Date ? v.date.toISOString().slice(0, 10) : v.date) }]));
 }
 
 // The choices the reviewer is asked to look at have to say what they trade
@@ -121,10 +121,15 @@ export function checkTradeoffs(reader, { provenance }, notes, lines) {
   const untraded = [];
   for (const [key, p] of provenance) {
     if (!['own', 'built-on'].includes(p.origin) || accepted.has(key)) continue;
-    if (hasTradeoff(p.tradeoff)) for (const problem of tradeoffProblems(p.added ?? '', p.tradeoff, { bodyIs: 'added' })) lines.push(`review/provenance.yaml: ${key}: ${problem}`);
+    if (hasTradeoff(p.tradeoff)) {
+      if (!p.title) lines.push(`review/provenance.yaml: ${key}: title is missing`);
+      else if (p.title.split(/\s+/).length > 10) lines.push(`review/provenance.yaml: ${key}: its title is over ten words`);
+      else if (/(?:…|\.\.\.)$/.test(p.title)) lines.push(`review/provenance.yaml: ${key}: its title is cut off: write one that is whole`);
+      for (const problem of tradeoffProblems(p.added ?? '', p.tradeoff, { bodyIs: 'added' })) lines.push(`review/provenance.yaml: ${key}: ${problem}`);
+    }
     else if (['review', 'maybe'].includes(rated[key]?.level)) untraded.push(key);
   }
-  if (untraded.length) lines.push(`review/provenance.yaml: choices the person is asked to look at that don't say what they get and what it costs them (gets, costs, alternative): ${untraded.join(', ')}`);
+  if (untraded.length) lines.push(`review/provenance.yaml: choices the person is asked to look at that don't say what they get and what it costs them (title, gets, costs, alternative): ${untraded.join(', ')}`);
 }
 
 // The slices' requirement statements: reference -> { slice, key, statement }.

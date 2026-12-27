@@ -98,7 +98,9 @@ const choiceFields = (p, fields = []) => [addedHere(p), ...tradeoffFields(tradeo
 // What accepting a choice accepts. One that doesn't say what it trades was
 // accepted before the page showed what was added, so that isn't part of it
 // and the accept stands.
-const choiceWording = (p, c) => ({ ...c, wording: [c.title, c.body ?? '', ...fieldsSaid({ fields: c.fields.filter((f) => hasTradeoff(tradeoffOf(p)) || f.label !== 'Added here') }), c.codeText ?? ''] });
+// Its key is part of that; a title only names it, so giving it one asks nobody again.
+const titled = (p, c) => (p.title ? { ...c, title: p.title, code: false } : c);
+const choiceWording = (p, c) => ({ ...titled(p, c), wording: [c.title, c.body ?? '', ...fieldsSaid({ fields: c.fields.filter((f) => hasTradeoff(tradeoffOf(p)) || f.label !== 'Added here') }), c.codeText ?? ''] });
 const choiceTags = (p) => [{ text: p.origin === 'own' ? 'chosen here' : 'built on what you said', tone: 'warn' }];
 
 // ---- Libraries -----------------------------------------------------------
@@ -366,7 +368,7 @@ function serviceDoc(model) {
     .filter(([, p]) => PROVISIONAL.has(p.origin))
     .map(([key, p]) => {
       const item = items.get(key);
-      return {
+      return titled(p, {
         id: `choice:${key}`,
         kind: 'provisional',
         what: 'a provisional choice',
@@ -378,7 +380,7 @@ function serviceDoc(model) {
         // what accepting it accepts: the whole item, not only the line shown here. Which requirements it serves isn't part of it
         wording: [key, item?.body ?? '', hasTradeoff(tradeoffOf(p)) ? p.added ?? '' : '', JSON.stringify((item?.fields ?? []).filter((f) => f.label !== 'Serves').map((f) => [f.label, plain.get(f) ?? f.value])), ...(hasTradeoff(tradeoffOf(p)) ? tradeoffWording(tradeoffOf(p)) : [])],
         target: { note: key, of: key },
-      };
+      });
     });
 
   const sections = [

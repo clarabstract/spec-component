@@ -112,11 +112,12 @@ Caller:
 
 **Whatever you add beyond the plan's words is your own choice, and is recorded as one.** Before you write `from-solution`, read the item against the statements it cites, clause by clause. If it says any value or behaviour a caller or a user would notice that they don't, such as a table of codes, a limit or what a form opens with, the item is `own` (`built-on` when it extends something the person told you), with `added` saying what, even when the rest restates its requirements, and however obvious the addition seems. What the conventions or a called component's contract already fix isn't an addition. Naming an item, or choosing how to group capabilities into items, doesn't make it `own` by itself. A helper that exists only to type another item needs no entry. A decision on a reviewer's finding is recorded in the same format under `finding:<id>` (the attention-rater skill's provenance format, "Findings"), but in a file of its own, `review/findings-provenance.yaml`, until the finding is fixed or moot. Claim `told` only with a quote that covers the whole item. When the item changes, change its entry; when it's removed, remove the entry.
 
-**A choice the person is asked to look at says what it trades.** Every `own` or `built-on` item rated Look or Maybe that the person hasn't accepted yet also has, in its entry, `gets` (what it buys the person), `costs` (what it costs them) and `alternative` (the closest one: `text`, `gets` and `costs`). The review page shows them first, because they are what the person decides on. Leave the entry of an accepted item alone unless the item itself changes: adding these to it asks the person again.
+**A choice the person is asked to look at says what it trades.** Every `own` or `built-on` item rated Look or Maybe that the person hasn't accepted yet also has, in its entry, `title` (the decision in at most ten plain words, with the part that matters most to them, so someone who reads only the titles knows what is being decided), `gets` (what it buys the person), `costs` (what it costs them) and `alternative` (the closest one: `text`, `gets` and `costs`). The review page shows them first, because they are what the person decides on. Leave the entry of an accepted item alone unless the item itself changes: adding these to it asks the person again.
 
 ```yaml
 Mutation.requestExport:
   origin: own
+  title: Export links stop working after an hour
   added: an export link works for one hour
   gets: A link sent on by mistake is useless an hour later.
   costs: >

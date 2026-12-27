@@ -185,10 +185,13 @@ for (const [kind, c] of Object.entries(CASES)) {
       assert.match(added.html, /<dt>Added here<\/dt>\s*<dd>(<[^>]*>)*a second try is refused/);
       assert.deepEqual(added.wording, plain.wording, 'an accept from before the page showed it still stands');
 
-      const trade = { gets: 'Nobody is charged twice.', costs: 'You wait a minute before trying again.', alternative: { text: 'A second try is let through.', gets: 'No wait.', costs: 'About one double charge a month.' } };
+      const trade = { title: 'A second try is refused', gets: 'Nobody is charged twice.', costs: 'You wait a minute before trying again.', alternative: { text: 'A second try is let through.', gets: 'No wait.', costs: 'About one double charge a month.' } };
       const full = set({ origin: 'own', added: 'a second try is refused', ...trade });
       assert.match(full.html, /<dt>You get<\/dt>\s*<dd>(<[^>]*>)*Nobody is charged twice/);
       assert.match(full.html, /<dt>It would cost you<\/dt>\s*<dd>(<[^>]*>)*About one double charge/);
+      assert.match(full.html, />A second try is refused</, 'it is named by its title');
+      assert.deepEqual(set({ origin: 'own', title: 'A second try is refused' }).wording, plain.wording, 'a title asks nobody again');
+      assert.match(set({ origin: 'own', ...trade, title: undefined }).lines, /title is missing/);
       assert.notDeepEqual(full.wording, added.wording);
       assert.notDeepEqual(set({ origin: 'own', added: 'a second try is refused', ...trade, costs: 'You wait a day.' }).wording, full.wording, 'another cost is another choice');
       assert.doesNotMatch(full.lines, /provenance\.yaml: /);
