@@ -49,13 +49,13 @@ An entity spec holds only rules the service makes true for every record, whoever
 
 ## Tenancy
 
-Every entity belongs to a tenant by default, including in a single-user service. `every-tenant` is for records every tenant reads and that belong to none, and only when a requirement says so: its `written-by` names the roles that may add, change and remove one, each from a requirement. If the slices don't say who may, ask the person, and say what each answer lets people do, because the setting looks smaller than it is:
+Every entity belongs to a tenant by default, including in a single-user service. `every-tenant` is for records every tenant reads and that belong to none, and only when a requirement says so: its `written-by` names the roles that may add, change and remove one, each from a requirement. Nobody else can write one, not even a tenant's owner or admin, so never add such a role because it seems to go without saying. If the slices don't say who may, ask the person, and say what each answer lets people do, because the setting looks smaller than it is:
 
 - **A role is handed out inside a tenant, and its writes reach all of them.** So whoever hands out that role in any one tenant decides for everyone. "Facilities staff may change a room type" means the facilities staff of every tenant, chosen by people the others have never met.
 - **Letting everyone add puts one tenant's text in front of all the others,** and nothing records who added it, or from where.
 - **Everyone reads all of it,** so nothing that is private to one tenant can be in it.
 
-Offer the narrow answer too: `nobody`, with the records put in and changed straight in the database. **Marking an entity that already exists as shared always needs the person's yes,** even when a requirement or a slice's `changes` asks for it: records that were private to a tenant can be read by all of them from then on, and that can't be taken back. Ask that on its own, and record the answer as `told`.
+Offer the narrow answer too: `nobody`, with the records put in and changed straight in the database. **Marking an entity that already exists as shared always needs the person's yes,** even when a requirement or a slice's `changes` asks for it: records that were private to a tenant can be read by all of them from then on, and that can't be taken back. Ask that on its own, and record the answer as `told` on the entity. Without it, `goes-ahead.mjs` waits. If the answer is no, the entity stays each tenant's.
 
 `global` is only for reference data copied to every tenant. For a service built for one list or one user, declare nothing special, and report the one-tenant inference in step 8.
 

@@ -144,6 +144,19 @@ test('notes: what every tenant reads that is sensitive, and text anyone may add'
   assert.doesNotMatch(closed.out, /Shared:/);
 });
 
+test("notes a tenant's owner or admin named to write what every tenant shares", async () => {
+  const { code, out } = await check(service({ ...writtenBy(WRITTEN_BY.replace('change: nobody', 'change: [TENANT_ADMIN]')), [SCHEMA]: swap('enum Role {\n', 'enum Role {\n  """Runs one tenant."""\n  TENANT_ADMIN\n') }));
+  assert.equal(code, 0, out);
+  assert.match(out, /Shared: written-by\.change of room names TENANT_ADMIN: check by hand that a requirement or the person names it/);
+});
+
+test('breaking changes: sharing an entity asks for the person\'s yes, and so does letting more people write it', () => {
+  const why = (from, to) => classifyChanges(folderReader(from), folderReader(to), to).changes.filter((c) => c.ref === 'entities.room').map((c) => c.why).join('\n');
+  const shared = service();
+  assert.match(why(path.join(EXAMPLE, 'room-booking-service'), shared), /only with the person's yes/);
+  assert.match(why(shared, service(writtenBy(WRITTEN_BY.replace('change: nobody', 'change: [STAFF]')))), /allowing more lets them write for every tenant/);
+});
+
 test('breaking changes: sharing an entity is major, changing who writes it is for a person to judge', () => {
   const verdict = (from, to) => classifyChanges(folderReader(from), folderReader(to), to).changes.filter((c) => c.ref === 'entities.room').map((c) => c.verdict);
   const shared = service();

@@ -22,6 +22,7 @@ needs:
   services:
     room-booking-service:
       role: STAFF
+      others-can-write: true
       operations:
         - contracts.room-booking-service.schema.Query.bookings
         - contracts.room-booking-service.schema.Mutation.cancelBooking
@@ -47,6 +48,7 @@ needs:
     room-list:
       what: The codes of the rooms to look at, one a line.
       access: read
+      others-can-write: false
       at: needs.settings.ROOM_LIST
   settings:
     ROOM_LIST:

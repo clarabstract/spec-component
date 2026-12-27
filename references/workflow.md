@@ -33,6 +33,7 @@ needs:
   services:
     room-booking-service:
       role: STAFF
+      others-can-write: true
       operations:
         - contracts.room-booking-service.schema.Mutation.cancelBooking
   outside:
@@ -131,6 +132,7 @@ A start that falls due while the workflow is still running is always skipped, so
 | Entry | Field | Required | Holds |
 | --- | --- | --- | --- |
 | `services.<callee>` | `role` | Yes | The role it signs in with, a value of the service's `Role`, allowed by every operation listed |
+| | `others-can-write` | No | As for a file, about the text in its records |
 | | `operations` | Yes | Every operation it calls, as `contracts.<callee>.schema.<Query\|Mutation>.<operation>`. The entry's name is the callee's folder in `spec/contracts/` |
 | `outside.<name>` | `what` | Yes | A system someone else runs, the one that runs Claude included |
 | | `access` | Yes | `read` or `read-write` |
@@ -138,11 +140,17 @@ A start that falls due while the workflow is still running is always skipped, so
 | | `limits` | Yes | How much it may be used: rate, quota, cost. `none known` if so |
 | `files.<name>` | `what`, `access` | Yes | What's in it, and `read`, `write` or `read-write` |
 | | `at` | Yes | The setting that says where it is, as `needs.settings.<NAME>`. Never a path |
+| | `others-can-write` | No | `false` only when nobody but the person can have written anything in it, nor anything it was made from. Not said is `true` |
 | `settings.<NAME>` | `what` | Yes | A value that differs between computers, named like an environment variable |
 | | `default` | No | Its value when none is given. Without one it has to be given. It's text: a number, `true` or `false` goes in quotes, and it can't be empty or name a place on one computer |
+| | `others-can-write` | No | As for a file, about its value |
 | `secrets.<NAME>` | `what`, `for` | Yes | A credential by name, and the service or outside system it opens. Never its value, or where it's kept |
 
 A service, an outside system or a file also has `extra-access` when it won't let the workflow go without more than it uses, such as a key that opens a whole mailbox. It says what the workflow could do with that. The person agrees to it with the rest.
+
+**`others-can-write` is about where text began, not who saved it.** A summary of a web page, a service record holding a visitor's note and a file another workflow fills are all `true`, even when only the person's own programs write there. An outside system has no such field: it always counts as `true`, since someone else runs it. What this workflow writes counts too: a step or an answer that may hold others' text can't write where `others-can-write` is `false`, and the checker refuses it.
+
+**Nothing the workflow may write runs workflows.** A workflow that was broken into could otherwise rewrite itself, another one or what runs them, and give itself any access. So no write access, and no `extra-access`, reaches a program, a workflow's contract or schedule, or the runner's own files. A workflow meant to change one of those is a [finding](../SKILL.md#findings) against the plan. The contract can only refuse what its words give away, so the place itself is for [whoever schedules it](#what-whoever-schedules-it-guarantees) to keep apart.
 
 **Credentials come from one place, which is a setting of the runner's.** The program asks for `MAILBOX_KEY` by name. Whether that comes from a store on a computer or in a cloud isn't in the contract, so that the same program runs in both.
 
@@ -155,6 +163,7 @@ In the order they run.
 | `does` | Yes | What it does, exactly enough to test |
 | `when` | No | When it runs, if not always |
 | `acts-on` | When it changes anything after a Claude step | Which of Claude's answers it acts on, such as `steps.judge-reply.claude.answers.unclear`, or `nothing` |
+| `builds-on` | No | The earlier steps whose results it uses, or `nothing`. Not said is all of them. A Claude step has `given` instead |
 | `uses` | When it uses any | The outside systems, files, settings and secrets it uses, from `needs` |
 | `calls` | When it calls any | Service operations, each listed in `needs.services` |
 | `claude` | When Claude judges something | See [Claude steps](#claude-steps). Such a step has no `acts-on`, `uses`, `calls` or `changes` of its own |
@@ -166,14 +175,14 @@ In the order they run.
 
 ### Claude steps
 
-Claude judges, and code does the rest. A Claude step is given no tools and no credentials: only text, and a question with a closed list of answers. The code checks the answer against the list, and does what the contract says of it.
+Claude judges, and code does the rest. Claude can only answer: a Claude step is given no tools and no credentials, so it can't fetch, send or change anything, and gets only text, and a question with a closed list of answers. The program asks with every tool of the system that runs Claude turned off, web search included. The code checks the answer against the list, and does what the contract says of it.
 
 | Field | Required | Holds |
 | --- | --- | --- |
 | `judges` | Yes | The question |
 | `through` | Yes | The outside system that runs Claude |
 | `given` | Yes | A list of everything it's shown: `what`, and `from` which need or earlier step. Never a secret |
-| `reads-outside-text` | Yes | `true` when any of it could have been written by someone other than the person: a web page, a message, a form anyone fills in, or a record holding text from one. If in doubt, `true` |
+| `reads-outside-text` | Yes | `true` when any of it could have been written by someone other than the person, or was made from something that was: a web page, a message, a form anyone fills in, a record holding text from one, a summary of one. The checker follows each source back and refuses `false` unless all of them are the person's own |
 | `answers` | Yes | Every answer it may give |
 
 Each answer:
@@ -190,6 +199,7 @@ Each answer:
 - **Nothing off the list can happen.** An answer that isn't on it, or doesn't fit its form, changes nothing. `fails.bad-answer` says what the run does then.
 - **What comes of an answer is said on the answer.** If a later step acts on it, the answer's `then`, `effects` and `calls` still say so, and the step names the answer in `acts-on`. The checker refuses a step that changes something its answers don't say, and an effect that nothing brings about.
 - **Asking or telling the person is an effect,** `tells-the-person`, because Claude's answer decides whether they hear something. It's for what goes where `asks` and `tells` go, and nowhere else. A message to anyone else is `sends-to-others`, and so is calling an operation that passes data to a model provider (`@calls` in the service's schema).
+- **Others' text is followed through every step.** What a step hands on holds text others wrote when anything it `uses` or `calls` does, any answer it acts on came from such text, or any step it builds on does. So does the answer of a Claude step that read some: a second Claude step judging the first one's answer has read it too. Say `builds-on` when a step uses nothing of an earlier one, or it's taken to use everything before it.
 - **Text from outside can talk Claude into a wrong answer on the list.** So where `reads-outside-text` is `true`, an answer with `deletes-for-good`, `spends-money`, `gives-access` or `sends-to-others` has `only-after`. The checker refuses one without. The question can't be put in a system such a step reads from, or in the one that runs Claude: whoever wrote the text could give the go-ahead too. If the person's own rule in code should decide instead, it's a code step, and Claude isn't asked.
 - **What Claude may be given follows the rules for its data.** `sends` of the system that runs it names every kind of personal data in `given`. Leave out what the question doesn't need.
 
@@ -233,6 +243,8 @@ An item's key, in the provenance record, in findings and in the code's markers, 
 
 Start from the component's `owns`, its statements and its outgoing connections: each `uses` entry is an operation, or something an outside system is used for. Then ask of each step what happens if the run dies right there, and what the next run finds.
 
+For each thing the workflow reads, find who can have written it, back to where it began: the callee's contract marks others' text `untrusted`. When you can't tell, leave `others-can-write` out.
+
 Read the callee's schema for each operation: its errors are what `fails` answers, and its roles say what the workflow signs in as. If no operation does what a step needs, or nothing can hold what a later run needs, that's a [finding](../SKILL.md#findings) against the plan.
 
 **What a missed or half-done run should lead to is the person's to say.** If the statements don't, ask, with the rest of your questions.
@@ -243,13 +255,13 @@ A workflow that seems to need business rules of its own is a breakdown problem. 
 
 ## Step 6: what the summary adds
 
-When it runs and when the person would hear that it didn't; what it may reach, with every `extra-access`; what it may change in one run; and for each Claude step the answers, what each leads to and anything Claude approves alone. Approving the contract doesn't put the workflow on its schedule. That's asked for apart, once it's built.
+When it runs and when the person would hear that it didn't; what it may reach, with every `extra-access`; what it may change in one run; and for each Claude step the answers, what each leads to and anything Claude approves alone. Say which sources are called the person's own, since what Claude may do alone rests on that. Approving the contract doesn't put the workflow on its schedule. That's asked for apart, once it's built and [what it runs on](#what-whoever-schedules-it-guarantees) is ready.
 
 ## Breaking changes
 
 Nobody calls a workflow. What counts on its contract is whatever runs it, which gives it access and reads its exit codes, and the person, who agreed to what it may do with nobody there.
 
-Major: a new name; anything new or wider in `needs`, except a setting with a default; an answer Claude couldn't give before, or one that now leads to more, approves more or no longer waits for the person; Claude deciding what code decided; a limit raised or removed; a secret that opens another system; something sent to a system that was sent nothing; Claude reading text that others can have written; a question or message to the person removed; a failure removed or given another exit code; what later runs need kept somewhere else; no more warning of silence. Minor: less access, new failures, a setting with a default. The rest needs a look: a new or tighter limit can stop a run that used to finish, and another time, step or order of steps can matter to something the file doesn't name.
+Major: a new name; anything new or wider in `needs`, except a setting with a default; an answer Claude couldn't give before, or one that now leads to more, approves more or no longer waits for the person; Claude deciding what code decided; a limit raised or removed; a secret that opens another system; something in `needs` that others can now have written; something sent to a system that was sent nothing; Claude reading text that others can have written; a question or message to the person removed; a failure removed or given another exit code; what later runs need kept somewhere else; no more warning of silence. Minor: less access, new failures, a setting with a default. The rest needs a look: a new or tighter limit can stop a run that used to finish, and another time, step or order of steps can matter to something the file doesn't name.
 
 ## Checks
 
@@ -260,18 +272,33 @@ Run `npm ci` once in `scripts/`, then `node <skill>/scripts/check-workflow.mjs <
 - every operation called is on the access list and allows the role, everything on the list is used, nothing has write access that no step needs, and nothing is written where the access only reads;
 - nothing names a path, a computer or an address on one computer or its own network;
 - a step that changes something has `changes`, `repeat` and a limit, and nothing a later run needs is kept in a file;
-- a Claude step has no access of its own and says what a bad answer does, `reads-outside-text` is `true` when what it's given comes from an outside system through any number of steps, a later step that changes something names the answers it acts on and does no more than they say, the person's go-ahead isn't read from where others can write, an answer calling an operation that removes records says so, and none of the four grave effects rests on Claude's answer alone;
+- a Claude step has no access of its own and says what a bad answer does, `reads-outside-text` is `true` unless every source it's given, through any number of steps, says `others-can-write: false`, and nothing says it that this workflow writes others' text to, or whose own contract marks text `untrusted` or lets everyone add. A later step that changes something names the answers it acts on and does no more than they say, the person's go-ahead isn't read from where others can write, an answer calling an operation that removes records says so, and none of the four grave effects rests on Claude's answer alone;
+- nothing it may write, no `extra-access` and no `changes` names a workflow's program or schedule, a folder of programs or something of the runner's. Each file it may write is a note for whoever schedules it;
 - everything that can fail has an `otherwise`, and no two failures share an exit code. An error named like a type that no operation it calls declares is a note;
 - the provenance record names every item, and only items.
 
 Check by hand, because the script can't:
 
 - Each `because` holds for all three cases: twice, twice at once, and after dying halfway.
-- `reads-outside-text: false` is true of records too: who can write the text in them?
+- Each `others-can-write: false` is true, of what the thing was made from too: which programs and people write there, and where did they get it? Each is a note.
+- Each `builds-on` leaves out only steps whose results it really doesn't use.
+- Nothing it may write to is where programs, workflows' contracts or the runner's files are kept or fetched from, a code host included, whatever it's called.
 - `acts-on: nothing` is true, and everything that comes of a Claude answer, in any step, is said on the answer, and its `effects` are honest. A mail to a customer is `sends-to-others` even if the step calls it a notification.
 - No failure's name, and nothing in `tells` beyond what its requirement asks, gives away personal details.
 - No question is asked again on every run, however `again` words it, and a bad answer changes nothing.
 - Someone with only this file and fakes of what it needs could run it, twice, killed halfway and with each failure, and say whether it did right.
+
+## What whoever schedules it guarantees
+
+A contract says what a workflow may reach. Only the place it runs can hold it to that. So before a workflow goes on a schedule, whoever puts it there makes sure that:
+
+- it gets the access in `needs` and nothing else, and loses it when it's removed;
+- what runs workflows has neither full rights over the computer nor use of the person's own sign-ins;
+- the account a workflow runs under can't write any workflow's program, what those programs load, any contract or schedule, or the runner's program, settings and records of runs, and can't start or change what the computer starts by itself;
+- the settings that say where a file it may write is point away from all of those;
+- the person knows what isn't walled off. Workflows on one computer may be able to use the access given to the others there and the key that sends the person messages.
+
+If one of these can't be made so, the workflow stays off the schedule.
 
 ## Fake
 

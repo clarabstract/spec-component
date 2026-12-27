@@ -29,6 +29,7 @@ import { folderReader } from 'review-viewer/readers.mjs';
 import { readerAtRef } from 'review-viewer/diff-sources.mjs';
 import adapter from './review-adapter.mjs';
 import { SpecLoadError, loadContract } from './review-model.mjs';
+import { othersCanWrite } from './workflow-contract.mjs';
 
 const ts = (await import('typescript')).default;
 
@@ -241,8 +242,8 @@ function entityChanges(ref, a, b) {
   }
   for (const dk of Object.keys(isObject(a.definitions) ? a.definitions : {})) if (!isObject(b.definitions) || !(dk in b.definitions)) out.push({ ref: `${ref}.definitions.${dk}`, verdict: 'major', why: 'the definition was removed' });
   const [heldBefore, heldNow] = [a, b].map((e) => e['belongs-to'] ?? 'tenant');
-  if (heldBefore !== heldNow) out.push({ ref, verdict: 'major', why: `it belonged to ${heldBefore} and belongs to ${heldNow}: who sees its records changes` });
-  else if (!same(a['written-by'], b['written-by'])) out.push({ ref, verdict: 'check', why: 'who may add, change or remove one changed: allowing fewer is major' });
+  if (heldBefore !== heldNow) out.push({ ref, verdict: 'major', why: `it belonged to ${heldBefore} and belongs to ${heldNow}: who sees its records changes${heldNow === 'every-tenant' && heldBefore !== 'global' ? ". It becomes shared only with the person's yes to that, asked on its own" : ''}` });
+  else if (!same(a['written-by'], b['written-by'])) out.push({ ref, verdict: 'check', why: `who may add, change or remove one changed: allowing fewer is major${b['belongs-to'] === 'every-tenant' ? ', and allowing more lets them write for every tenant' : ''}` });
   if (!same(a.identity, b.identity)) out.push({ ref, verdict: 'check', why: 'what makes two of them the same changed' });
   if (a.label == null && b.label != null) out.push({ ref, verdict: 'minor', why: 'it now has a label' });
   else if (a.label != null && b.label == null) out.push({ ref, verdict: 'major', why: 'its label was removed' });
@@ -411,6 +412,10 @@ function workflowItemChange({ kind, fields: a }, { fields: b }) {
     if (!a['extra-access']) out.push(['major', `it now gets more access than it uses: ${plain(b['extra-access'])}`]);
     else if (!b['extra-access']) out.push(['minor', 'it no longer gets more access than it uses']);
     else out.push(['major', `the access it gets beyond what it uses changed: ${plain(b['extra-access'])}`]);
+  }
+  if (['service', 'file', 'setting'].includes(kind)) {
+    const [was, is] = [a, b].map((fields) => othersCanWrite({ kind, fields }));
+    if (was !== is) out.push(is ? ['major', 'others can now have written what is in it'] : ['check', 'what is in it is now said to be the person\u2019s own: is it?']);
   }
   const sendsNothing = (f) => /^(nothing|none)\b/i.test(f.sends ?? '');
   if (kind === 'outside' && sendsNothing(a) && !sendsNothing(b)) out.push(['major', `it was sent nothing, and now gets: ${plain(b.sends)}`]);

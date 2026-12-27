@@ -108,6 +108,37 @@ test('approving a draft is no change to what was rated, and noting the same cont
   assert.deepEqual(await whyItWaits(folder({ after: (dir) => { draft(dir, 'workflow.yaml', 'workflow.draft.yaml'); beforeRating(dir); draft(dir, 'workflow.draft.yaml', 'workflow.yaml'); } })), []);
 });
 
+// The example service, committed with rooms that belong to a tenant, then edited.
+function shares({ provenance = '', committed = '', room = (t) => t.replace('properties:\n', 'belongs-to: every-tenant\nproperties:\n'), git = true, draft = false, was = (t) => t, renamed = null } = {}) {
+  const dir = path.join(temp(), 'room-booking-service');
+  cpSync(path.join(HERE, '../../references/example/room-booking-service'), dir, { recursive: true });
+  const record = path.join(dir, 'review/provenance.yaml');
+  const entity = path.join(dir, 'spec/entities/room.yaml');
+  const base = YAML.parse(readFileSync(record, 'utf8'));
+  const write = (more) => writeFileSync(record, YAML.stringify({ ...base, ...YAML.parse(more || '{}') }));
+  const text = was(readFileSync(entity, 'utf8').replace(/\r\n/g, '\n'));
+  writeFileSync(entity, text);
+  write(committed);
+  if (git) for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'x']]) assert.equal(spawnSync('git', args, { cwd: dir }).status, 0);
+  if (renamed) rmSync(entity);
+  writeFileSync(renamed ? path.join(dir, `spec/entities/${renamed}.yaml`) : draft ? entity.replace('.yaml', '.draft.yaml') : entity, room(text));
+  write(provenance);
+  return dir;
+}
+const YES = "entities.room:\n  origin: told\n  quote: Yes, share the rooms.\n  date: 2026-12-20\n";
+const WANTS_YES = /entities\.room: it belonged to a tenant and every tenant would share it, and nothing records that the person said yes to that/;
+
+test("waits while what a tenant kept becomes shared without the person's yes", { skip }, async () => {
+  const why = async (options) => (await whyItWaits(shares(options), { modify: options?.modify })).join('\n');
+  assert.match(await why(), WANTS_YES);
+  assert.match(await why({ draft: true, git: false }), WANTS_YES, 'from the final a draft replaces');
+  assert.match(await why({ provenance: YES, committed: YES }), WANTS_YES, 'an answer from before is not one to this');
+  assert.match(await why({ provenance: 'entities.room:\n  origin: from-solution\n  requirements: [room-booking:requirements.rooms.manage]\n' }), WANTS_YES, 'a requirement is no yes');
+  assert.match(await why({ git: false, modify: true }), /entities\.room: every tenant shares it, and it can't be told whether it belonged to a tenant before/);
+  assert.match(await why({ renamed: 'space' }), /entities\.space: every tenant shares it, and entities\.room, which belonged to a tenant, is gone/);
+  for (const fine of [{ provenance: YES }, { git: false }, { room: (t) => t }, { was: (t) => t.replace('properties:\n', 'belongs-to: every-tenant\nproperties:\n'), room: (t) => t }]) assert.doesNotMatch(await why(fine), /belonged to a tenant|tenant shares it/, JSON.stringify(fine));
+});
+
 test('the command says which, and exits by it', { skip }, () => {
   const run = (...args) => spawnSync(process.execPath, [path.join(HERE, '../goes-ahead.mjs'), ...args], { encoding: 'utf8' });
   const ahead = run(folder());

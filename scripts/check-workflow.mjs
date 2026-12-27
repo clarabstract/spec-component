@@ -12,10 +12,11 @@
 // the right kind of thing), Times (the time limit, tries, latest finish and
 // schedule fit together, and no start falls when the clocks change), Reach (every operation a step calls is on the
 // access list with a role that may call it, and nothing is on the list that
-// no step uses), Portable (nothing names a place on one computer), Repeat
+// no step uses, and nothing it may write is what runs workflows), Portable (nothing names a place on one computer), Repeat
 // (a step that changes something says why running it again is all right, and
 // what a later run needs isn't kept in a file), Limits (each such step has
-// one), Claude (what its answers may lead to), Fails, Coverage, Nothing
+// one), Claude (what its answers may lead to, and whether others can have
+// written what it reads), Fails, Coverage, Nothing
 // extra, Slices, Findings, Width and Provenance.
 //
 // Output: one line per finding, `CHECK: message (file:line)`, errors
@@ -27,7 +28,7 @@ import path from 'node:path';
 import { parse as parseGraphql, valueFromASTUntyped } from 'graphql';
 import { parse as parseYaml } from 'yaml';
 import { errorsOf, startChecks } from './contract-checks.mjs';
-import { NEVER_ALONE, SUPPORTING, WORKFLOW_REFERENCE, clockChanges, clockHits, findWorkflowContract, parseWorkflowContract, readSchedule, seconds, shortestGap, within } from './workflow-contract.mjs';
+import { NEVER_ALONE, SUPPORTING, WORKFLOW_REFERENCE, clockChanges, clockHits, findWorkflowContract, othersCanWrite, parseWorkflowContract, readSchedule, seconds, shortestGap, within } from './workflow-contract.mjs';
 
 const checks = startChecks('check-workflow');
 const { specDir, label, error, note, extra, usage, folders, resolver } = checks;
@@ -190,29 +191,77 @@ const secrets = of('secret').map((s) => [s, named(s.fields.for, `for of ${s.name
 const personAt = new Set([...of('ask'), ...of('tell')].flatMap((i) => list(i, 'where')).map((r) => within(r.reference)));
 const mayWrite = (need) => (need.kind === 'service' ? list(need, 'operations').some((r) => isMutation(r.reference)) : need.fields.access !== 'read');
 
-// What a step hands on can hold: { needs, judged }, the needs it comes from,
-// and the first Claude step on the way that says it read text from outside.
-// A step that reads nothing itself has what it has from the steps before it.
+// Where text others can have written gets into what a step hands on, or a
+// need holds: the needs, and the Claude steps said to read it. A step has it
+// from what it reads itself, the answers it acts on, and the earlier steps it
+// builds on, which is all of them unless it says.
 const steps = of('step');
-function comesFrom(item) {
-  if (item.kind !== 'step') return { needs: new Set([item]), judged: null };
+const found = new Map();
+function fromOthers(item) {
+  if (item.kind !== 'step') return new Set(othersCanWrite(item) ? [item] : []);
+  if (found.has(item)) return found.get(item);
   const { claude } = item.fields;
   const before = steps.slice(0, steps.indexOf(item));
-  const find = (refs) => refs.map((r) => byName.get(within(r.reference))).filter(Boolean);
-  const own = [...find(list(item, 'uses')).filter((i) => ['outside', 'file'].includes(i.kind)),
-    ...list(item, 'calls').map((r) => byName.get(`workflow.needs.services.${calleeOf(r.reference)}`)).filter(Boolean)];
-  const from = claude ? find((claude.given ?? []).flatMap((g) => g.from ?? [])).filter((i) => i.kind !== 'step' || before.includes(i)) : own.length ? own : before;
-  const all = from.map(comesFrom);
-  return { needs: new Set(all.flatMap((x) => [...x.needs])), judged: claude && claude['reads-outside-text'] !== false ? item : all.find((x) => x.judged)?.judged ?? null };
+  const find = (refs) => refs.map((r) => byName.get(within(r.reference))).filter((i) => i && (i.kind !== 'step' || before.includes(i)));
+  const from = claude ? find((claude.given ?? []).flatMap((g) => g.from ?? [])).filter((i) => i.kind !== 'secret') : [
+    ...find(list(item, 'uses')).filter((i) => i.kind !== 'secret' && i.fields.access !== 'write'),
+    ...list(item, 'calls').map((r) => byName.get(`workflow.needs.services.${calleeOf(r.reference)}`)).filter(Boolean),
+    ...list(item, 'acts-on').map((r) => before.find((s) => within(r.reference).startsWith(`${s.name}.claude.`))).filter(Boolean),
+    ...(item.fields['builds-on'] ? find(item.fields['builds-on']) : before),
+  ];
+  const all = new Set(from.flatMap((i) => [...fromOthers(i)]));
+  if (claude && claude['reads-outside-text'] !== false) all.add(item);
+  found.set(item, all);
+  return all;
 }
-const isOutside = (need) => need.kind === 'outside';
 // Where someone else's words come in, or Claude runs: the person's go-ahead can't be read from there.
 const notForGoAhead = new Set(steps.filter((s) => s.fields.claude).flatMap((s) => [
   ...list({ fields: s.fields.claude }, 'through').map((r) => within(r.reference)),
-  ...(s.fields.claude['reads-outside-text'] === false ? [] : [...comesFrom(s).needs].map((n) => n.name)),
+  ...[...fromOthers(s)].map((n) => n.name),
 ]));
 const actedOn = new Map(); // answer -> the steps that act on it
 for (const s of steps) for (const r of list(s, 'acts-on')) actedOn.set(within(r.reference), [...(actedOn.get(within(r.reference)) ?? []), s]);
+
+// The service's own contract may say that others write in it.
+for (const service of of('service').filter((s) => !othersCanWrite(s))) {
+  const at = path.join(specDir, 'contracts', service.plain, 'entities');
+  for (const f of fs.existsSync(at) ? fs.readdirSync(at).filter((name) => name.endsWith('.yaml')) : []) {
+    let entity;
+    try {
+      entity = parseYaml(fs.readFileSync(path.join(at, f), 'utf8'));
+    } catch {
+      entity = null;
+    }
+    const name = `entities.${f.replace(/(\.draft)?\.yaml$/, '')}`;
+    const where = entity?.['written-by']?.add === 'everyone' ? name : Object.entries(entity?.properties ?? {}).filter(([, p]) => p?.untrusted === true).map(([key]) => `${name}.properties.${key}`)[0];
+    if (where) error('Claude', `${service.name} says only the person can have written what is in it, and its contract says others write ${where}`, file, service.line);
+  }
+}
+for (const need of items.filter((i) => ['service', 'file', 'setting'].includes(i.kind) && !othersCanWrite(i))) note('Claude', `${need.name}: check by hand that nobody but the person can have written what is in it, nor anything it was made from`, file, need.line);
+// What the run itself writes there counts too.
+function writtenTo(needs, step, by) {
+  if (!fromOthers(step).size) return;
+  for (const need of needs) if (need && need.kind !== 'outside' && !othersCanWrite(need)) error('Claude', `${by.name} can put text others wrote, or something made from it, in ${need.name}, so others-can-write is true there`, file, by.line);
+}
+const servicesOf = (operations) => [...new Set(operations.filter(isMutation).map(calleeOf))].map((callee) => byName.get(`workflow.needs.services.${callee}`));
+
+// Rewriting what runs workflows would make every other limit here worthless.
+const RUNS = [
+  /\bworkflow(?:'s|s'|s)? (?:own )?(?:programs?|code|scripts?|definitions?|schedules?)\b/i,
+  /\b(?:runner|scheduler)(?:'s|s') (?:own )?[\w-]+/i,
+  /\b(?:folder|directory|place) (?:where |that |which |of |with |holding )*(?:the |its |their )*(?:programs?|scripts?)\b/i,
+];
+function runsWorkflows(item, says, texts) {
+  const m = texts.flatMap((t) => RUNS.map((r) => r.exec(t ?? ''))).find(Boolean);
+  if (m) error('Reach', `${item.name} ${says}, and "${m[0]}" is what runs workflows: no workflow can change its own program, another's, or what runs them`, file, item.line);
+}
+for (const need of of('file').concat(of('outside'), of('service')).filter(mayWrite)) {
+  const at = need.kind === 'file' ? list(need, 'at').map((r) => byName.get(within(r.reference))?.fields.what) : [];
+  runsWorkflows(need, 'may be written to', [need.fields.what, need.fields['extra-access'], ...at]);
+  if (need.kind === 'file') note('Reach', `${need.name}: whoever schedules the workflow keeps programs and the runner's files out of the place it may write`, file, need.line);
+}
+for (const need of of('file').concat(of('outside'), of('service')).filter((i) => !mayWrite(i))) runsWorkflows(need, 'gets more access than it uses', [need.fields['extra-access']]);
+for (const step of steps) runsWorkflows(step, 'changes something', [step.fields.changes]);
 
 // ---- Steps -----------------------------------------------------------------------------
 
@@ -228,12 +277,16 @@ for (const step of of('step')) {
   const uses = (named(step.fields.uses, `uses of ${step.name}`, ['outside', 'file', 'setting', 'secret'], 'an outside system, a file, a setting or a secret in needs'));
   use(uses.filter((i) => i.kind !== 'secret')); // a secret is used when what it opens is
   const operations = calls(step);
+  for (const i of named(step.fields['builds-on'], `builds-on of ${step.name}`, ['step'], 'an earlier step')) {
+    if (steps.indexOf(i) >= steps.indexOf(step)) error('References', `${step.name} builds on ${i.name}, which doesn't come before it`, file, step.line);
+  }
   const actsOn = named(step.fields['acts-on'], `acts-on of ${step.name}`, ['answer'], "one of Claude's answers");
   const answers = items.filter((i) => i.kind === 'answer' && i.step === step.plain);
   let does = Boolean(changes) || operations.some(isMutation);
 
   if (claude) {
     if (operations.length || step.fields.uses || step.fields['acts-on'] || changes) error('Claude', `${step.name} asks Claude, which is given no tools and no access: what happens is said by its answers, and anything else is a step of its own`, file, step.line);
+    if (step.fields['builds-on']) error('Claude', `${step.name} asks Claude, so given says what it has from earlier steps, not builds-on`, file, step.line);
     for (const runs of use(named(claude.through, `through of ${step.name}`, ['outside'], 'the outside system that runs Claude'))) {
       if (/^(nothing|none)\b/i.test(runs.fields.sends ?? '')) error('Claude', `${runs.name} runs Claude, so its sends says what Claude is given: it can't be ${runs.fields.sends}`, file, runs.line);
     }
@@ -243,17 +296,18 @@ for (const step of of('step')) {
       else if (i.kind !== 'step') use([i]);
     }
     const outside = claude['reads-outside-text'];
-    const source = from.map((i) => [i, i === step ? null : comesFrom(i)]).find(([, has]) => has && (has.judged || [...has.needs].some(isOutside)));
+    const source = from.filter((i) => i.kind !== 'step' || steps.indexOf(i) < steps.indexOf(step)).find((i) => fromOthers(i).size);
     if (outside === false && source) {
-      const [i, has] = source;
-      const first = has.judged ?? [...has.needs].find(isOutside);
-      error('Claude', `${step.name} is given something from ${i.name}${first === i ? '' : `, which has it from ${first.name}`}, so it reads text from outside`, file, step.line);
+      const all = [...fromOthers(source)];
+      const first = all.includes(source) ? source : all[0];
+      const unsaid = ['service', 'file', 'setting'].includes(first.kind) && first.fields['others-can-write'] !== true;
+      error('Claude', `${step.name} is given something from ${source.name}${first === source ? '' : `, which has it from ${first.name}`}, so it reads text from outside${unsaid ? `: nothing says only the person can have written ${first.name}` : ''}`, file, step.line);
     }
-    else if (outside === false) note('Claude', `${step.name}: check by hand that nobody but the person can have written what Claude is given`, file, step.line);
 
     for (const answer of answers) {
       const { effects = [] } = answer.fields;
       const ops = calls(answer);
+      writtenTo(servicesOf(ops), step, answer);
       const asked = named(answer.fields['only-after'], `only-after of ${answer.name}`, ['ask'], 'a question in asks');
       const brings = effects.filter((e) => e !== 'none');
       // asking or telling the person is the later step's to limit and repeat
@@ -283,6 +337,7 @@ for (const step of of('step')) {
   }
   if (!claude && does) {
     const written = uses.filter((i) => ['outside', 'file'].includes(i.kind) && mayWrite(i));
+    writtenTo([...written, ...servicesOf(operations)], step, step);
     if (!written.length && !operations.some(acts)) error('Reach', `${step.name} changes something, and nothing it uses may be written to, nor does it call an operation that makes a change`, file, step.line);
     if (!step.fields['acts-on'] && steps.slice(0, steps.indexOf(step)).some((s) => s.fields.claude)) error('Claude', `${step.name} changes something after Claude judged, so acts-on names the answers it acts on, or is nothing`, file, step.line);
     const effectsOf = (answer) => answer.fields.effects ?? [];

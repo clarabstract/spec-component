@@ -43,12 +43,12 @@ const FIELDS = {
   'time-limit': { 'at-most': ['duration', true], serves: ['serves', false] },
   retries: { times: ['count', true], after: ['duration', true], serves: ['serves', false] },
   'finished-by': { within: ['duration', true], serves: ['serves', false] },
-  service: { role: ['text', true], operations: ['refs', true], 'extra-access': ['text', false], serves: ['serves', false] },
+  service: { role: ['text', true], operations: ['refs', true], 'others-can-write': ['flag', false], 'extra-access': ['text', false], serves: ['serves', false] },
   outside: { what: ['text', true], access: ['choice', true, ['read', 'read-write']], sends: ['text', true], limits: ['text', true], 'extra-access': ['text', false], serves: ['serves', false] },
-  file: { what: ['text', true], access: ['choice', true, ['read', 'write', 'read-write']], at: ['ref', true], 'extra-access': ['text', false], serves: ['serves', false] },
-  setting: { what: ['text', true], default: ['text', false], serves: ['serves', false] },
+  file: { what: ['text', true], access: ['choice', true, ['read', 'write', 'read-write']], at: ['ref', true], 'others-can-write': ['flag', false], 'extra-access': ['text', false], serves: ['serves', false] },
+  setting: { what: ['text', true], default: ['text', false], 'others-can-write': ['flag', false], serves: ['serves', false] },
   secret: { what: ['text', true], for: ['refs', true], serves: ['serves', false] },
-  step: { does: ['text', true], when: ['text', false], 'acts-on': ['answers', false], uses: ['refs', false], calls: ['refs', false], claude: ['claude', false], changes: ['text', false], repeat: ['repeat', false], fails: ['fails', false], serves: ['serves', false] },
+  step: { does: ['text', true], when: ['text', false], 'acts-on': ['answers', false], 'builds-on': ['answers', false], uses: ['refs', false], calls: ['refs', false], claude: ['claude', false], changes: ['text', false], repeat: ['repeat', false], fails: ['fails', false], serves: ['serves', false] },
   claude: { judges: ['text', true], through: ['ref', true], given: ['given', true], 'reads-outside-text': ['flag', true], answers: ['items', true] },
   given: { what: ['text', true], from: ['refs', true] },
   answer: { means: ['text', true], then: ['text', true], effects: ['effects', true], calls: ['refs', false], approves: ['text', false], 'only-after': ['refs', false], serves: ['serves', false] },
@@ -197,7 +197,7 @@ const textOf = (node) => (isScalar(node) && typeof node.value === 'string' && no
  *             durations (see seconds), [text] for `schedule` and `effects`,
  *             { is, because } for `repeat`, [{ error, does, run, line }] for
  *             `fails`, and { judges, through, given, reads-outside-text }
- *             for `claude`; `acts-on` is empty when it is written as nothing
+ *             for `claude`; `acts-on` and `builds-on` are empty when written as nothing
  *   problems  [{ check, message, line }], what doesn't fit the layout
  */
 export function parseWorkflowContract(source) {
@@ -330,6 +330,9 @@ export function parseWorkflowContract(source) {
   }
   return { ...result, title: fields.name ?? null, description: fields.description ?? null };
 }
+
+/** Whether someone other than the person can have written what is in a need. What isn't said is yes, and an outside system is someone else's. */
+export const othersCanWrite = (need) => need.kind === 'outside' || need.fields['others-can-write'] !== false;
 
 /** A reference within the contract by its whole name: `needs.files.x` as `workflow.needs.files.x`. */
 export const within = (reference) => (reference.startsWith('workflow.') || reference.startsWith('contracts.') ? reference : `workflow.${reference}`);

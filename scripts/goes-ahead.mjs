@@ -9,8 +9,10 @@
 // (review/findings.yaml is from a review of the contract, and every finding is
 // dealt with, none rated above Skip by an agent calling it moot), nothing is in
 // findings/, nothing waits for a specialist, every item of the contract is
-// recorded and rated as it is now, and each one rated Look or Maybe has been
-// decided by the person. Anything it can't tell counts as waiting. --modify is
+// recorded and rated as it is now, each one rated Look or Maybe has been
+// decided by the person, and no entity that belonged to a tenant becomes shared
+// by all of them without the person's yes, recorded as told since the last
+// commit. Anything it can't tell counts as waiting. --modify is
 // the checker's.
 //
 // The ratings don't say what text they were made of. So --before-rating, run
@@ -28,8 +30,10 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import YAML from 'yaml';
 import { parseArgs } from 'node:util';
 import { attentionConfig, attentionView, readAllRatings, readProvenance } from 'review-viewer/attention.mjs';
+import { readerAtRef } from 'review-viewer/diff-sources.mjs';
 import { markOutdated } from 'review-viewer/finding-records.mjs';
 import { folderReader } from 'review-viewer/readers.mjs';
 import { readAnswers, readQuestions } from 'review-viewer/review-files.mjs';
@@ -90,6 +94,39 @@ function itemsOf(model) {
   return [...model.operations.map((o) => o.ref), ...[['entities', model.entities], ['scalars', model.scalars], ['value-types', model.valueTypes]].flatMap(([section, all]) => all.map((x) => `${section}.${x.key}`))];
 }
 
+const yamlOf = (reader, rel) => {
+  try {
+    return (reader.exists(rel) && YAML.parse(reader.read(rel))) || null;
+  } catch {
+    return null;
+  }
+};
+const RECORD = 'review/provenance.yaml';
+const heldBy = (entity) => entity['belongs-to'] ?? 'tenant';
+const isTenants = (entity) => Boolean(entity) && !['every-tenant', 'global'].includes(heldBy(entity));
+// What a tenant kept can be read by all of them once it is shared, for good: a rating doesn't settle that.
+async function sharedWithoutYes(dir, reader, model, modify) {
+  const shared = (model.entities ?? []).filter((e) => e.data && heldBy(e.data) === 'every-tenant');
+  if (!shared.length) return [];
+  const committed = await readerAtRef(dir, 'HEAD', adapter.files).then((at) => at.reader, () => null);
+  const before = [reader, committed].filter(Boolean); // the final a draft replaces, and what was committed
+  const wasYes = committed && yamlOf(committed, RECORD);
+  const record = yamlOf(reader, RECORD) ?? {};
+  const keys = new Set(model.entities.map((e) => e.key));
+  const gone = (committed?.list('spec/entities') ?? []).map((f) => f.name).filter((f) => f.endsWith('.yaml') && !f.endsWith('.draft.yaml') && !keys.has(f.slice(0, -5)) && isTenants(yamlOf(committed, `spec/entities/${f}`)));
+  return shared.flatMap(({ key }) => {
+    const item = `entities.${key}`;
+    const rel = `spec/entities/${key}.yaml`;
+    const yes = record[item]?.origin === 'told' && record[item].quote && JSON.stringify(record[item]) !== JSON.stringify(wasYes?.[item]);
+    if (yes) return [];
+    const ask = 'ask them that on its own, and record the answer as told';
+    if (before.some((at) => isTenants(yamlOf(at, rel)))) return [`${item}: it belonged to a tenant and every tenant would share it, and nothing records that the person said yes to that: ${ask}`];
+    if (committed?.exists(rel)) return [];
+    if (gone.length) return [`${item}: every tenant shares it, and entities.${gone[0].slice(0, -5)}, which belonged to a tenant, is gone: if it is the same data, ${ask}`];
+    return !committed && modify ? [`${item}: every tenant shares it, and it can't be told whether it belonged to a tenant before: ${ask}`] : [];
+  });
+}
+
 /** Why the contract waits, a line each; none when it goes ahead. */
 export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null, env = process.env, modify = false } = {}) {
   const dir = path.resolve(folder);
@@ -97,6 +134,7 @@ export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null
   const { model, lines } = adapter.load(dir, reader);
   const why = lines.map((l) => `the contract or its records can't all be read: ${l}`);
   why.push(...refused(dir, model.kind, modify));
+  why.push(...await sharedWithoutYes(dir, reader, model, modify));
   const planFindings = existsSync(path.join(dir, 'findings')) ? readdirSync(path.join(dir, 'findings')) : [];
   if (planFindings.length) why.push(`findings/ holds ${planFindings.join(', ')}`);
 

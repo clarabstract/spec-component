@@ -2,7 +2,7 @@
 // looks on the review page, and which changes to it break something.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -85,6 +85,37 @@ test('the fixture passes the checker', () => {
 });
 
 const CANCEL = '          calls: contracts.room-booking-service.schema.Mutation.cancelBooking\n';
+const NOT_OUTSIDE = ['reads-outside-text: true', 'reads-outside-text: false'];
+const ROOM_CODES = ['from: steps.read-replies', 'from: needs.files.room-list'];
+const WRITES_FILE = ['one a line.\n      access: read', 'one a line.\n      access: read-write'];
+const PASSED_ON = [
+  ['  judge-reply:\n    does: Decides', '  count-rooms:\n    does: Counts the rooms on the list.\n    uses: needs.files.room-list\n    builds-on: nothing\n    fails:\n      otherwise:\n        does: Nothing is counted.\n        run: fails\n    serves: room-booking:requirements.holds.released-by-reply\n  judge-reply:\n    does: Decides'],
+  ['from: steps.read-replies', 'from: steps.count-rooms'],
+];
+const SECOND_JUDGE = [['  ask-desk:\n    does: Asks', `  judge-again:
+    does: Judges the first answer.
+    claude:
+      judges: Was that right?
+      through: needs.outside.model
+      given:
+        - what: The first answer.
+          from: steps.judge-reply
+      reads-outside-text: false
+      answers:
+        right:
+          means: It was.
+          then: Nothing.
+          effects: none
+    fails:
+      bad-answer:
+        does: Nothing.
+        run: carries-on
+      otherwise:
+        does: Nothing.
+        run: carries-on
+    serves: room-booking:requirements.holds.released-by-reply
+  ask-desk:
+    does: Asks`]];
 const REFUSED = {
   'YAML that does not parse': [[['starts:\n', 'starts: [\n']], /Parses: /],
   'a field it does not have': [[['description: >', 'engine: some-runner\ndescription: >']], /Layout: the contract has no field engine/],
@@ -138,7 +169,7 @@ const REFUSED = {
   'a change through access that only reads': [[["desk's channel in the office's chat.\n      access: read-write", "desk's channel in the office's chat.\n      access: read"]], /Reach: workflow\.steps\.ask-desk changes something, and nothing it uses may be written to/],
   'a question put where it can only read': [[['    where: needs.outside.desk-chat\n    meanwhile', '    where: needs.outside.mailbox\n    meanwhile']], /Reach: workflow\.asks\.keep-booking is put in workflow\.needs\.outside\.mailbox, which it may only read/],
   'progress kept where it can only read': [[['kept-in: needs.outside.desk-chat', 'kept-in: needs.outside.mailbox']], /Reach: workflow\.remembers\.asked-about is put in workflow\.needs\.outside\.mailbox/],
-  'a secret for a system nothing uses': [[['  secrets:\n', '    spare:\n      what: Another system.\n      access: read\n      sends: nothing\n      limits: none known\n  secrets:\n    SPARE_KEY:\n      what: Its key.\n      for: needs.outside.spare\n'], ['  files:\n    room-list:\n      what: The codes of the rooms to look at, one a line.\n      access: read\n      at: needs.settings.ROOM_LIST\n  settings:\n    ROOM_LIST:\n      what: Where the list of rooms is.\n', ''], ['uses: [needs.outside.mailbox, needs.files.room-list]', 'uses: needs.outside.mailbox']], /Reach: workflow\.needs\.secrets\.SPARE_KEY is used by nothing/],
+  'a secret for a system nothing uses': [[['  secrets:\n', '    spare:\n      what: Another system.\n      access: read\n      sends: nothing\n      limits: none known\n  secrets:\n    SPARE_KEY:\n      what: Its key.\n      for: needs.outside.spare\n'], ['  files:\n    room-list:\n      what: The codes of the rooms to look at, one a line.\n      access: read\n      others-can-write: false\n      at: needs.settings.ROOM_LIST\n  settings:\n    ROOM_LIST:\n      what: Where the list of rooms is.\n', ''], ['uses: [needs.outside.mailbox, needs.files.room-list]', 'uses: needs.outside.mailbox']], /Reach: workflow\.needs\.secrets\.SPARE_KEY is used by nothing/],
   'nothing sent to what runs Claude': [[["sends: The text of each reply, without its sender's address.", 'sends: nothing']], /Claude: workflow\.needs\.outside\.model runs Claude, so its sends/],
   'a step after Claude that does not say what it acts on': [[['    acts-on: steps.judge-reply.claude.answers.unclear\n', '']], /Claude: workflow\.steps\.ask-desk changes something after Claude judged, so acts-on names the answers/],
   'a step that acts on an answer that leads to nothing': [[['effects: tells-the-person', 'effects: none']], /Claude: workflow\.steps\.ask-desk changes something, and .*unclear, which it acts on, has effects none/],
@@ -149,6 +180,21 @@ const REFUSED = {
   'outside text passed on by a step between': [[['  judge-reply:\n    does: Decides', '  pick-text:\n    does: Keeps the text of each reply.\n    serves: room-booking:requirements.holds.released-by-reply\n  judge-reply:\n    does: Decides'], ['from: steps.read-replies', 'from: steps.pick-text'], ['reads-outside-text: true', 'reads-outside-text: false']], /Claude: .* is given something from workflow\.steps\.pick-text, which has it from workflow\.needs\.outside\.mailbox/],
   'the go-ahead read from where the outside text comes from': [[['access: read\n      sends: nothing', 'access: read-write\n      sends: nothing'], ['    where: needs.outside.desk-chat\n    meanwhile', '    where: needs.outside.mailbox\n    meanwhile'], ['effects: changes-records', 'effects: deletes-for-good\n          only-after: asks.keep-booking']], /Claude: .*not-needed waits for workflow\.asks\.keep-booking, which is answered in workflow\.needs\.outside\.mailbox, where/],
   'the go-ahead asked of what runs Claude': [[["runs Claude.\n      access: read", "runs Claude.\n      access: read-write"], ['    where: needs.outside.desk-chat\n    meanwhile', '    where: needs.outside.model\n    meanwhile'], ['effects: changes-records', 'effects: deletes-for-good\n          only-after: asks.keep-booking']], /Claude: .* is answered in workflow\.needs\.outside\.model, where/],
+  'a source it does not say others can have written': [[ROOM_CODES, ['      others-can-write: false\n', ''], NOT_OUTSIDE], /Claude: .*judge-reply is given something from workflow\.needs\.files\.room-list, so it reads text from outside: nothing says only the person can have written workflow\.needs\.files\.room-list/],
+  'a source others can write, passed on by a step between': [[...PASSED_ON, ['      others-can-write: false\n', '      others-can-write: true\n'], NOT_OUTSIDE], /Claude: .*judge-reply is given something from workflow\.steps\.count-rooms, which has it from workflow\.needs\.files\.room-list, so it reads text from outside/],
+  'a service it does not say others can have written': [[ROOM_CODES, ['from: needs.files.room-list', 'from: needs.services.room-booking-service'], ['      others-can-write: true\n', ''], NOT_OUTSIDE], /Claude: .*is given something from workflow\.needs\.services\.room-booking-service, so it reads text from outside/],
+  'a setting it does not say others can have written': [[ROOM_CODES, ['from: needs.files.room-list', 'from: needs.settings.ROOM_LIST'], NOT_OUTSIDE], /Claude: .*nothing says only the person can have written workflow\.needs\.settings\.ROOM_LIST/],
+  'what a step has from an earlier one, when it does not say it uses nothing of it': [[...PASSED_ON, ['    builds-on: nothing\n', ''], NOT_OUTSIDE], /Claude: .*from workflow\.steps\.count-rooms, which has it from workflow\.needs\.outside\.mailbox, so/],
+  "a summary of others' text given to a second Claude step": [[...SECOND_JUDGE], /Claude: workflow\.steps\.judge-again is given something from workflow\.steps\.judge-reply, so it reads text from outside/],
+  "others' text written where only the person is said to write": [[WRITES_FILE, ['uses: needs.outside.desk-chat', 'uses: [needs.outside.desk-chat, needs.files.room-list]']], /Claude: workflow\.steps\.ask-desk can put text others wrote, or something made from it, in workflow\.needs\.files\.room-list, so others-can-write is true there/],
+  "others' text written to a service by what Claude answers": [[['      others-can-write: true\n', '      others-can-write: false\n']], /Claude: .*not-needed can put text others wrote, .* in workflow\.needs\.services\.room-booking-service/],
+  'an outside system said to hold only what the person wrote': [[['access: read\n      sends: nothing', 'access: read\n      others-can-write: false\n      sends: nothing']], /Layout: workflow\.needs\.outside\.mailbox has no field others-can-write/],
+  'a Claude step that says what it builds on': [[['    does: Decides for each reply', '    builds-on: nothing\n    does: Decides for each reply']], /Claude: .*judge-reply asks Claude, so given says what it has from earlier steps, not builds-on/],
+  'a step that builds on a later one': [[['    uses: [needs.outside.mailbox, needs.files.room-list]\n', '    uses: [needs.outside.mailbox, needs.files.room-list]\n    builds-on: steps.ask-desk\n']], /References: .*read-replies builds on workflow\.steps\.ask-desk, which doesn't come before it/],
+  "write access to a workflow's own program": [[WRITES_FILE, ['what: The codes of the rooms to look at, one a line.', "what: The workflow's program and the rooms it looks at."]], /Reach: workflow\.needs\.files\.room-list may be written to, and "workflow's program" is what runs workflows/],
+  'write access to where programs are kept': [[WRITES_FILE, ['what: Where the list of rooms is.', 'what: The folder the programs are in.']], /Reach: workflow\.needs\.files\.room-list may be written to, and "folder the programs" is/],
+  "a key that can change the runner's settings": [[['Its keys open the whole mailbox, not only the replies.', "Its keys can also change the runner's schedules."]], /Reach: workflow\.needs\.outside\.mailbox .*"runner's schedules" is/],
+  'a step that changes a schedule': [[['changes: One message for each unclear reply not asked about yet.', "changes: One message, and the workflow's own schedule."]], /Reach: workflow\.steps\.ask-desk .*"workflow's own schedule" is/],
   'a requirement nothing serves': [[['    serves:\n      - partly: room-booking:requirements.view.day-plan\n', '    serves: room-booking:requirements.run.noticed\n']], /Coverage: .*view\.day-plan/],
   'a line that is too long': [[['    question: Is this room still needed, with its time and the reply?', '    question: Is this room still needed on that day, with its time and the reply?']], /Width: /],
 };
@@ -163,6 +209,34 @@ test('refuses a place on one computer, however it is written', () => {
   const fine = ['https://rooms.example.com/list', 'and/or', '24/7', 'rooms.txt', 'v1.2.3'];
   const ok = check(['  settings:\n', `  settings:\n${fine.map((at, i) => `    PLACE_${i}:\n      what: A place.\n      default: ${at}\n`).join('')}`]);
   assert.doesNotMatch(ok.out, /Portable:/);
+});
+
+test('takes what only the person can have written, straight or through a step, and asks for a look at who can write it', () => {
+  for (const swaps of [[ROOM_CODES], PASSED_ON]) {
+    const { out } = check(...swaps, NOT_OUTSIDE, ['effects: changes-records', 'effects: deletes-for-good']);
+    assert.doesNotMatch(out, /Claude: workflow\.steps/);
+    assert.match(out, /Claude: workflow\.needs\.files\.room-list: check by hand that nobody but the person can have written what is in it, nor anything it was made from/);
+  }
+  assert.doesNotMatch(check(['      others-can-write: false\n', '']).out, /nobody but the person/);
+});
+
+test("refuses that only the person writes where the service's own contract says others do", () => {
+  const dir = copy(ROOM_CODES, ['from: needs.files.room-list', 'from: needs.services.room-booking-service'], ['      others-can-write: true\n', '      others-can-write: false\n'], NOT_OUTSIDE);
+  const at = path.join(dir, 'spec/contracts/room-booking-service/entities');
+  mkdirSync(at);
+  for (const said of ['properties:\n  note:\n    type: long-text\n    untrusted: true\n', 'belongs-to: every-tenant\nwritten-by:\n  add: everyone\n  change: nobody\n  remove: nobody\n']) {
+    writeFileSync(path.join(at, 'booking.yaml'), `entity: booking\n${said}`);
+    const r = spawnSync(process.execPath, [path.join(HERE, '../check-workflow.mjs'), path.join(dir, 'spec')], { encoding: 'utf8' });
+    assert.match(r.stdout, /Claude: workflow\.needs\.services\.room-booking-service says only the person can have written what is in it, and its contract says others write (entities\.booking\.properties\.note|entities\.booking)/);
+  }
+});
+
+test('asks for a look at each file it may write, and lets its own data be called what it is', () => {
+  const files = [WRITES_FILE, ['uses: needs.outside.desk-chat', 'uses: [needs.outside.desk-chat, needs.files.room-list]'], ['      others-can-write: false\n', ''], ['effects: tells-the-person', 'effects: [tells-the-person, changes-records]']];
+  const { status, out } = check(...files, ['what: Where the list of rooms is.', 'what: Where the theatre programme and the schedule of rooms are.']);
+  assert.equal(status, 0, out);
+  assert.match(out, /Reach: workflow\.needs\.files\.room-list: whoever schedules the workflow keeps programs and the runner's files out of the place it may write/);
+  assert.doesNotMatch(check().out, /whoever schedules/);
 });
 
 test('what every workflow has to have needs no requirement of its own', () => {
@@ -243,6 +317,12 @@ test('the page says what a step acts on, and does not guess whether Claude reads
   assert.equal(step(copy(['reads-outside-text: true', 'reads-outside-text: "no"']), 'judge-reply').find((f) => f.label === 'Text from outside').value, 'not said');
 });
 
+test('the page says of each thing it needs whether others can have written it, and that not said is yes', () => {
+  const needs = (dir) => Object.fromEntries(adapter.doc(adapter.load(dir).model).sections.find((s) => s.key === 'needs').blocks.flatMap((b) => b.items).map((i) => [i.title, i.fields.find((f) => f.label === 'Others can write what is in it')?.value]));
+  const said = needs(FIXTURE);
+  assert.deepEqual([said['room-booking-service'], said.mailbox, said['room-list'], said.ROOM_LIST, said.MAILBOX_KEY], ['yes', 'yes: someone else runs it', 'no, only the person can', 'not said, so yes', undefined]);
+});
+
 test('the page still opens on a contract the checker refuses', () => {
   const { model, lines } = adapter.load(copy(['effects: changes-records', 'effects: cancels'], ['Europe/Paris', 'CET'], ['    claude:\n', '    claude: {}\n    spare:\n']));
   assert.ok(lines.length >= 3);
@@ -263,6 +343,9 @@ const CHANGED = [
   ['a secret that opens something else', [['for: needs.outside.mailbox', 'for: needs.outside.desk-chat']], 'workflow.needs.secrets.MAILBOX_KEY', 'major'],
   ['something sent where nothing was', [['sends: nothing', 'sends: The address of each holder.']], 'workflow.needs.outside.mailbox', 'major'],
   ['Claude reading text from others', [], 'workflow.steps.judge-reply', 'major', [['reads-outside-text: true', 'reads-outside-text: false']]],
+  ['a file others can now write', [['others-can-write: false', 'others-can-write: true']], 'workflow.needs.files.room-list', 'major'],
+  ['a file it no longer says only the person writes', [['      others-can-write: false\n', '']], 'workflow.needs.files.room-list', 'major'],
+  ['a service said to hold only what the person wrote', [['others-can-write: true', 'others-can-write: false']], 'workflow.needs.services.room-booking-service', 'check'],
   ['a tighter limit', [['at-most: 5\n', 'at-most: 2\n']], 'workflow.limits.cancelled', 'check'],
   ['another start', [['"30 6 * * 1-5"', '"30 7 * * 1-5"']], 'workflow.starts', 'check'],
   ['another exit code', [['exit-code: 10', 'exit-code: 11']], 'workflow.failures.no-replies', 'major'],

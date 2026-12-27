@@ -2371,7 +2371,18 @@ function checkGraphql(specDir, referenceBytes, { pageNames, inputNames }) {
     for (const [write, who] of Object.entries(entity.writtenBy)) {
       if (!Array.isArray(who)) continue;
       for (const { value, node } of who) {
-        if (roleNames.has(value)) continue;
+        if (roleNames.has(value)) {
+          // Running one tenant is no reason to write what they all read.
+          if (/(^|_)(OWNER|ADMIN|ADMINISTRATOR)S?(_|$)/i.test(value)) {
+            note(
+              'Shared',
+              `written-by.${write} of ${entity.name} names ${value}: check by hand that a requirement or the person names it, because one tenant's then writes for all`,
+              entity.file,
+              lineOf(entity.yf, node),
+            );
+          }
+          continue;
+        }
         error(
           'Shared',
           `written-by.${write} of ${entity.name} names ${value}, which isn't a value of Role`,
