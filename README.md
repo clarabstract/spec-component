@@ -36,6 +36,16 @@ The checker resolves references with the [`spec-links`](https://github.com/clara
 
 The skill follows the [Agent Skills format](https://agentskills.io/specification). The format doesn't say where skills live, so check your agent's docs for the folder.
 
+## After changing or updating it
+
+A running review server goes on with the code it was started with. After any change under `scripts/`, an `npm ci` included, run this, whoever started the server:
+
+```
+node scripts/review-server.mjs restart
+```
+
+It checks the new code first and keeps the old server if that fails, so read what it prints: `RESTARTED`, or `NOT RESTARTED` and why. Open pages reconnect by themselves. Don't stop and start the server by hand.
+
 ## Needs
 
 - A solution folder written with [solution-planner](https://github.com/clarabstract/solution-planner) v0.3 or later, and whatever that skill's README says it needs; the agent learns how to read the folder from the planner's own files
