@@ -17,10 +17,14 @@
 // and questions.yaml. How the server behaves is in review-viewer's
 // docs/server.md.
 
+import { existsSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { runCli } from 'review-viewer/review-server.mjs';
 import adapter from './review-adapter.mjs';
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// The real path, so it also runs when started through a link to the
+// skill's folder.
+const startedAs = process.argv[1] && existsSync(process.argv[1]) ? realpathSync(process.argv[1]) : '';
+if (startedAs && import.meta.url === pathToFileURL(startedAs).href) {
   runCli(process.argv, { adapter }).then((code) => { if (code !== null) process.exitCode = code; });
 }
