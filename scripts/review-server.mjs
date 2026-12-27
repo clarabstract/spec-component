@@ -7,7 +7,10 @@
 //   node review-server.mjs wait <package folder>
 //   node review-server.mjs received <package folder>
 //   node review-server.mjs reply <package folder> <id> (--text "..." | --file <path>)
-//   node review-server.mjs outcome <package folder> (--note <key> | --on <reference> | --at <address>) (--text "..." | --file <path>)
+//   node review-server.mjs outcome <package folder> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|logged|not-fixed] [--answers <sum>]
+//   node review-server.mjs findings <package folder>
+//   node review-server.mjs calibrate <package folder>
+//   node review-server.mjs reviewer
 //   node review-server.mjs revising <package folder> [--minutes n]
 //   node review-server.mjs revised <package folder>
 //   node review-server.mjs hub

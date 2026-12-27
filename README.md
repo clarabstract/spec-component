@@ -48,19 +48,19 @@ It checks the new code first and keeps the old server if that fails, so read wha
 
 ## Needs
 
-- A solution folder written with [solution-planner](https://github.com/clarabstract/solution-planner) v0.3 or later, and whatever that skill's README says it needs; the agent learns how to read the folder from the planner's own files
-- For a property set by AI, or an operation that calls a model itself, an approved model provider spec in the solution folder's `spec/model-providers/`; the skill never writes one
-- Node.js 20 or later, for the checker
+- For each solution that uses the component, its slice of the plan in the component's `spec/plan/<solution>/`, written by [solution-planner](https://github.com/clarabstract/solution-planner) v0.5's `slice-component` script. The skill never opens the solution folder itself, which holds test cases it mustn't see
+- For a property set by AI, or an operation that calls a model itself, an approved model provider spec in the slice's `spec/model-providers/`; the skill never writes one
+- Node.js 22.22.2 or later in version 22, 24.15 or later in version 24, or 26 and up, for its scripts
 
 ## Use
 
-Ask your agent to write the spec for a service in a solution spec, and give it the solution folder and the component key.
+Ask your agent to write the spec for a component, and give it the component's own folder and its key in the plan.
 
 - It asks questions in batches, numbered, each with a recommendation, and only when the answer could change the spec. Where a common standard gives the answer, such as an HTTP status code, it picks it and lists it as a provisional decision instead. When the stakes are high and an entity's change history or retention would matter, that's one of the questions
-- It asks for the service's `spec/` folder and writes every file as a draft, `schema.draft.graphql` and `<entity>.draft.yaml`, with `framework.graphql` beside them, then summarises for your approval: the operations, the entities, which requirement each operation, rule and transition serves, the checker's output, what was left out and why, and every inference and provisional decision
+- It writes every file as a draft in the component's `spec/`, `schema.draft.graphql` and `<entity>.draft.yaml`, with `framework.graphql` beside them, then summarises for your approval: the operations, the entities, which requirement each operation, rule and transition serves, the checker's output, what was left out and why, and every inference and provisional decision
 - Once you approve, it renames the drafts to their final names, runs the checker again, and reports what the spec doesn't show: each inference with its requirement and a `path:line` citation into the written files
 - You read the schema first, then the entity specs, and start test writing in a new session
-- If speccing shows the solution spec is wrong, because a boundary has to move or the stakes are higher than planned, the agent raises a finding the way the planner's folder says to and stops; the planner revises the plan with you in a new session, and this skill runs again on the revised plan
+- If speccing shows the solution spec is wrong, because a boundary has to move or the stakes are higher than planned, the agent writes a finding in the component's `findings/` and stops; the planner revises the plan with you in a new session, and this skill runs again on the revised plan
 - For a component with `action: modify`, it reads the existing `spec/` in full and writes only the files the component's `changes` touches. If `spec/` is tracked by git, it edits them in place so you review the change with `git diff`, asking you first if any of them has uncommitted changes; otherwise it writes them as `.draft.` siblings, with an empty draft marking a file the change removes. It shows the diff per file and whether the change breaks callers, against what the plan says. If it does and the plan said it wouldn't, it stops and sends you back to the planner
 
 `scripts/check-spec.mjs` runs the mechanical checks on the drafts and again on the final files: the schema parses with the framework declarations merged in, every reference resolves to the right kind of thing, in this spec, in the solution or in another package, every file has only its allowed fields, names don't clash, every operation names its roles and the requirements it serves, every model call names an approved provider, every requirement on the component is served and nothing is unserved, and lines stay within 70 columns. Three checks stay with the agent: that every capability a caller uses exists as an operation, that nothing contradicts `does-not` or a no-go, and that a mock built from the schema could stand in for the service.
