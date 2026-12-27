@@ -2,13 +2,15 @@
 // page, docs/review-doc.md in review-viewer): the choices to tick first, then
 // what the contract offers and which requirements each part serves, then the
 // requirements themselves. Services also get one state diagram per entity
-// lifecycle (lifecycle-diagram.mjs). A UI has a section per screen. Scripts and skills are drawn section by
+// lifecycle (lifecycle-diagram.mjs). A UI has a section per screen, a workflow
+// one per step, after when it runs and what it may reach. Scripts and skills are drawn section by
 // section, as their Markdown contract is laid out.
 
 import { fieldsSaid } from 'review-viewer/review-doc.mjs';
 import { hasTradeoff, readTradeoff, tradeoffFields, tradeoffWording } from 'review-viewer/tradeoff.mjs';
 import { lifecycleDiagram } from './lifecycle-diagram.mjs';
 import { isMobileRule } from './ui-contract.mjs';
+import { SUPPORTING, within } from './workflow-contract.mjs';
 
 const PROVISIONAL = new Set(['own', 'built-on']);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -738,6 +740,175 @@ function uiDoc(model) {
   };
 }
 
+// ---- Workflows -------------------------------------------------------------
+
+// What each kind of item is: its kind on the page, and in messages.
+const WORKFLOW_WORDS = {
+  starts: ['starts', 'when it starts'],
+  'time-limit': ['time-limit', 'its time limit'],
+  retries: ['retries', 'how often it is tried again'],
+  'finished-by': ['finished-by', 'when it has to have finished'],
+  service: ['service', 'a service it uses'],
+  outside: ['outside-system', 'an outside system it uses'],
+  file: ['file', 'a file it uses'],
+  setting: ['setting', 'a setting'],
+  secret: ['secret', 'a secret'],
+  step: ['step', 'a step'],
+  answer: ['answer', 'an answer Claude may give'],
+  limit: ['limit', 'a limit'],
+  remembered: ['remembered', 'something it keeps for later runs'],
+  ask: ['question', 'a question it asks'],
+  tell: ['message', 'something it tells the person'],
+  failure: ['failure', 'a way it can fail'],
+};
+const EFFECT_WORDS = {
+  none: 'changes nothing',
+  'changes-records': 'changes records',
+  'deletes-for-good': 'deletes something for good',
+  'spends-money': 'spends money',
+  'gives-access': 'gives someone access',
+  'sends-to-others': 'sends something to someone else',
+};
+const MISSED_WORDS = { once: 'made up with one run, however many were missed', none: 'not made up' };
+
+function workflowDoc(model) {
+  const file = model.contract.replace(/^spec\//, '');
+  const byName = new Map(model.items.map((i) => [i.name, i]));
+  const servedBy = new Map();
+  for (const i of model.items) {
+    if (i.kind === 'answer' && !i.fields.serves) continue; // its step's, which is listed itself
+    for (const m of i.markers) {
+      if (!servedBy.has(m.reference)) servedBy.set(m.reference, []);
+      servedBy.get(m.reference).push({ id: i.name, partly: m.partly });
+    }
+  }
+  const linkTo = (reference) => (byName.has(within(reference)) ? ref(within(reference)) : `\`${reference.replace(/^contracts\./, '')}\``);
+  const links = (list) => (list ?? []).map((r) => linkTo(r.reference));
+  const field = (label, value) => (value && (!Array.isArray(value) || value.length) ? { label, value } : null);
+  const prose = (label, text) => field(label, text && asProse(text));
+
+  // what both an item's card and its choice say
+  const BODY = {
+    starts: (f) => `Starts at ${(f.schedule ?? []).map((s) => `\`${s}\``).join(' and ')}, ${f['time-zone']} time.`,
+    'time-limit': (f) => `A run is stopped after ${f['at-most']}, with everything it started, and counts as failed.`,
+    retries: (f) => `A run that fails is tried again, up to ${plural(f.times, 'time')}, ${f.after} after it ended.`,
+    'finished-by': (f) => `The person is told when no run has finished within ${f.within} of a start, even if the computer is off.`,
+    limit: (f) => `At most ${f['at-most']} in one run: ${asProse(f.counts ?? '')} A run about to go over stops before changing anything more, and the person is told.`,
+    failure: (f) => `${asProse(f.when ?? '')} The run ends with exit code ${f['exit-code']}.`,
+  };
+  const said = (i) => {
+    const f = i.fields;
+    const c = f.claude;
+    return {
+      body: BODY[i.kind]?.(f) ?? asProse(f.does ?? f.means ?? f.question ?? f.what ?? ''),
+      fields: [
+        i.kind === 'starts' && field('Missed starts', `${MISSED_WORDS[f.missed] ?? f.missed}${f['made-up-within'] ? `, if it is less than ${f['made-up-within']} late` : ''}`),
+        i.kind === 'step' && prose('When', f.when),
+        i.kind === 'tell' && prose('When', f.when),
+        field('Signs in as', f.role && `\`${f.role}\``),
+        field('May use', links(f.operations)),
+        field('Access', f.access),
+        prose('Is sent', f.sends),
+        prose('Its limits', f.limits),
+        prose('Also gets', f['extra-access']),
+        prose('Default', f.default),
+        field('Where', links(f.at ?? f.where)),
+        field('For', links(f.for)),
+        field('Uses', links(f.uses)),
+        field('Calls', links(f.calls)),
+        c && prose('Claude judges', c.judges),
+        c && field('Claude runs at', links(c.through)),
+        c && field('Claude is given', (c.given ?? []).map((g) => `${asProse(g.what ?? '')} From ${links(g.from).join(' and ')}`)),
+        c && field('Text from outside', c['reads-outside-text'] ? 'yes: someone else can have written what Claude reads' : 'no'),
+        prose('Then', f.then),
+        field('Can lead to', f.effects?.map((e) => EFFECT_WORDS[e])),
+        prose('Claude approves alone', f.approves),
+        field('Only after', links(f['only-after'])),
+        prose('Changes', f.changes),
+        f.repeat && prose(f.repeat.is === 'accepted' ? 'Running it again isn\u2019t the same' : 'Safe to run again', f.repeat.because),
+        field('If it fails', (f.fails ?? []).map((x) => `${x.error === 'otherwise' ? 'Otherwise' : `\`${x.error}\``}: ${asProse(x.does ?? '')} ${x.run === 'carries-on' ? 'The run carries on.' : x.run === 'fails' ? 'The run fails.' : `The run fails as ${linkTo(x.run ?? '')}.`}`)),
+        i.kind === 'limit' && field('Limits', links(f.of)),
+        field('Kept in', links(f['kept-in'])),
+        prose('Meanwhile', f.meanwhile),
+        prose('Asked again', f.again),
+        field('Serves', (f.serves ?? []).map((m) => `${ref(m.reference)}${m.partly ? ', partly' : ''}`)),
+      ].filter(Boolean),
+    };
+  };
+
+  const card = (i) => {
+    const [kind, what] = WORKFLOW_WORDS[i.kind];
+    const short = i.name.replace(/^workflow\./, '');
+    return {
+      id: i.name,
+      kind,
+      what,
+      title: i.plain,
+      code: true,
+      tags: [{ text: kind.replaceAll('-', ' ') }, i.fields.claude && { text: 'asks Claude' }, i.fields.approves && { text: 'approves alone', tone: 'warn' }, i.fields['extra-access'] && { text: 'more access than it uses', tone: 'warn' }, ...originTag(model, i.name), !i.markers.length && !SUPPORTING.includes(i.kind) && { text: 'serves nothing', tone: 'warn' }].filter(Boolean),
+      where: `${file}:${i.line}`,
+      ...said(i),
+      target: { on: i.name },
+      refs: short.includes('.') ? [short] : [],
+    };
+  };
+
+  const choices = [...model.provenance.entries()]
+    .filter(([, p]) => PROVISIONAL.has(p.origin))
+    .map(([key, p]) => {
+      const item = byName.get(key);
+      const { body, fields } = item ? said(item) : { body: '', fields: [] };
+      return choiceWording(p, {
+        id: `choice:${key}`,
+        kind: 'provisional',
+        what: 'a provisional choice',
+        title: key.replace(/^workflow\./, ''),
+        code: true,
+        tags: choiceTags(p),
+        where: item ? `${file}:${item.line}` : null,
+        body: item ? `${ref(key)}${body ? `: ${body}` : ''}` : `\`${key}\`, which is not on this page.`,
+        fields: choiceFields(p, fields),
+        target: { note: key, of: key },
+      });
+    });
+
+  const section = (key, title, kinds, text) => {
+    const items = model.items.filter((i) => kinds.includes(i.kind));
+    return items.length ? { key, title, count: items.length, ...(text ? { text } : {}), blocks: [{ block: 'items', items: items.map(card) }] } : null;
+  };
+  const steps = model.items.filter((i) => i.kind === 'step');
+  const claude = steps.filter((i) => i.fields.claude).length;
+  const slices = model.slices.map((s) => `\`${s.name}\``).join(', ');
+  return {
+    title: model.name,
+    kicker: 'Workflow contract',
+    kindIcon: 'workflow',
+    status: model.draft ? { text: 'Draft', draft: true } : { text: 'Approved' },
+    summary: `${plural(steps.length, 'step')}${claude ? `, ${claude} of them judged by Claude` : ''}, run with nobody there, serving ${plural(servedBy.size, 'requirement')}${slices ? ` from ${slices}` : ''}.`,
+    summaryLive: tickFirst(choices),
+    counts: `${model.contract}${model.provenance.size ? '' : ' · no provenance record'}`,
+    sections: [
+      choicesSection(choices, 'The spec agent made these choices itself, or built them on something you said: times, limits and behaviour that no requirement states.'),
+      model.description && { key: 'about', title: 'What the workflow is for', blocks: [{ block: 'prose', text: asProse(model.description) }] },
+      section('runs', 'When it runs', ['starts', 'time-limit', 'retries', 'finished-by'], 'A start that falls due while it still runs is skipped.'),
+      ...steps.map((s) => ({
+        key: `step-${s.plain}`,
+        title: `Step: ${s.plain}`,
+        ...(s.fields.claude ? { text: 'Claude picks one of the answers below. Any other answer changes nothing.' } : {}),
+        blocks: [{ block: 'items', items: model.items.filter((i) => i === s || i.step === s.plain).map(card) }],
+      })),
+      section('limits', 'How much one run may change', ['limit']),
+      section('asks', 'What it asks', ['ask']),
+      section('tells', 'What it tells', ['tell']),
+      section('remembers', 'What it keeps for later runs', ['remembered']),
+      section('needs', 'What it may reach', ['service', 'outside', 'file', 'setting', 'secret'], 'Everything it is given access to, and nothing else.'),
+      section('failures', 'Ways it can fail', ['failure'], 'A failure message gives the workflow, the time and one of these names. A run can also end as failed, over the limit, out of time, interrupted or not finished.'),
+      requirementsSection(model, servedBy),
+    ].filter(Boolean),
+    aliases: new Map(),
+  };
+}
+
 // ---- Findings ------------------------------------------------------------
 // spec-reviewer's findings (review/findings.yaml): a section of their own,
 // first, which the reviewer approves as a list after dismissing what isn't a
@@ -850,7 +1021,7 @@ function markBroken(doc, model) {
   return holders;
 }
 
-const DOCS = { library: libraryDoc, service: serviceDoc, script: markdownDoc, skill: markdownDoc, ui: uiDoc };
+const DOCS = { library: libraryDoc, service: serviceDoc, script: markdownDoc, skill: markdownDoc, ui: uiDoc, workflow: workflowDoc };
 
 // What the component is for, first on the page: the plan's own sentence for
 // it, from the slice, so that nothing in the contract repeats it. Solutions

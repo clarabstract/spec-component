@@ -1,0 +1,165 @@
+format: https://github.com/clarabstract/spec-component/blob/v0.8/references/workflow.md
+name: release-rooms
+description: >
+  Each working morning, cancels the bookings whose holders replied
+  that they don't need the room.
+starts:
+  schedule: "30 6 * * 1-5"
+  time-zone: Europe/Paris
+  missed: once
+  made-up-within: 4h
+  serves: room-booking:requirements.holds.released-by-reply
+time-limit:
+  at-most: 15m
+  serves: room-booking:requirements.run.noticed
+retries:
+  times: 2
+  after: 10m
+  serves: room-booking:requirements.holds.released-by-reply
+finished-by:
+  within: 6h
+  serves: room-booking:requirements.run.noticed
+needs:
+  services:
+    room-booking-service:
+      role: STAFF
+      operations:
+        - contracts.room-booking-service.schema.Query.bookings
+        - contracts.room-booking-service.schema.Mutation.cancelBooking
+  outside:
+    mailbox:
+      what: The mailbox that replies to booking reminders arrive in.
+      access: read
+      sends: nothing
+      limits: 60 requests a minute.
+      extra-access: >
+        Its keys open the whole mailbox, not only the replies.
+    model:
+      what: The API that runs Claude.
+      access: read
+      sends: The text of each reply, without its sender's address.
+      limits: 50 requests a minute.
+    desk-chat:
+      what: The front desk's channel in the office's chat.
+      access: read-write
+      sends: The room and time of a booking a reply is unclear about.
+      limits: One message a second.
+  files:
+    room-list:
+      what: The codes of the rooms to look at, one a line.
+      access: read
+      at: needs.settings.ROOM_LIST
+  settings:
+    ROOM_LIST:
+      what: Where the list of rooms is.
+  secrets:
+    BOOKING_KEY:
+      what: What it signs in to the booking service with.
+      for: needs.services.room-booking-service
+    MAILBOX_KEY:
+      what: What it reads the mailbox with.
+      for: needs.outside.mailbox
+steps:
+  read-replies:
+    does: >
+      Reads each reply that arrived since yesterday's start, and the
+      booking it is about.
+    uses: [needs.outside.mailbox, needs.files.room-list]
+    calls: contracts.room-booking-service.schema.Query.bookings
+    fails:
+      no-such-booking:
+        does: The reply is left out.
+        run: carries-on
+      otherwise:
+        does: Nothing is cancelled.
+        run: failures.no-replies
+    serves: room-booking:requirements.holds.released-by-reply
+  judge-reply:
+    does: Decides for each reply whether it gives up the room.
+    claude:
+      judges: Does this reply say the room isn't needed?
+      through: needs.outside.model
+      given:
+        - what: The text of one reply.
+          from: steps.read-replies
+      reads-outside-text: true
+      answers:
+        not-needed:
+          means: The reply says plainly that the room isn't needed.
+          then: The booking is cancelled.
+          effects: changes-records
+          calls: contracts.room-booking-service.schema.Mutation.cancelBooking
+          approves: Cancelling a booking its holder gave up.
+        needed:
+          means: The reply is about something else, or keeps the room.
+          then: The booking stays.
+          effects: none
+        unclear:
+          means: The reply could mean either.
+          then: The front desk is asked, and the booking stays.
+          effects: none
+          serves: room-booking:requirements.holds.unclear-asked
+    repeat:
+      is: safe
+      because: >
+        A cancelled booking can't be cancelled again: the service
+        answers NotOpen, which counts as done.
+    fails:
+      NotOpen:
+        does: It counts as cancelled.
+        run: carries-on
+      bad-answer:
+        does: The booking stays, and the reply is read again tomorrow.
+        run: carries-on
+      otherwise:
+        does: The replies not reached are left for the next try.
+        run: fails
+    serves: room-booking:requirements.holds.released-by-reply
+  ask-desk:
+    does: Asks the front desk about each unclear reply.
+    uses: needs.outside.desk-chat
+    changes: One message for each unclear reply not asked about yet.
+    repeat:
+      is: accepted
+      because: >
+        A run that dies between sending and noting it asks once more.
+    fails:
+      otherwise:
+        does: The question is asked on the next run.
+        run: carries-on
+    serves: room-booking:requirements.holds.unclear-asked
+limits:
+  cancelled:
+    counts: The bookings one run cancels.
+    at-most: 5
+    of: steps.judge-reply
+    serves: room-booking:requirements.run.not-all-at-once
+  asked:
+    counts: The messages one run sends to the front desk.
+    at-most: 10
+    of: steps.ask-desk
+    serves:
+      - partly: room-booking:requirements.run.not-all-at-once
+remembers:
+  asked-about:
+    what: Which replies the front desk was asked about.
+    kept-in: needs.outside.desk-chat
+    serves: room-booking:requirements.holds.unclear-asked
+asks:
+  keep-booking:
+    question: Is this room still needed, with its time and the reply?
+    where: needs.outside.desk-chat
+    meanwhile: The booking stays, and other replies are dealt with.
+    again: Never. The booking stays if nobody answers.
+    serves: room-booking:requirements.holds.unclear-asked
+tells:
+  cancelled-today:
+    what: The bookings it cancelled, by room and time.
+    when: At the end of a run that cancelled any.
+    where: needs.outside.desk-chat
+    serves:
+      - partly: room-booking:requirements.view.day-plan
+failures:
+  no-replies:
+    when: The mailbox or the bookings couldn't be read.
+    exit-code: 10

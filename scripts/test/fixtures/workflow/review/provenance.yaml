@@ -1,0 +1,54 @@
+workflow.starts:
+  origin: own
+workflow.time-limit:
+  origin: own
+workflow.retries:
+  origin: own
+workflow.finished-by:
+  origin: own
+workflow.needs.services.room-booking-service:
+  origin: own
+workflow.needs.outside.mailbox:
+  origin: own
+workflow.needs.outside.model:
+  origin: own
+workflow.needs.outside.desk-chat:
+  origin: own
+workflow.needs.files.room-list:
+  origin: own
+workflow.needs.settings.ROOM_LIST:
+  origin: own
+workflow.needs.secrets.BOOKING_KEY:
+  origin: own
+workflow.needs.secrets.MAILBOX_KEY:
+  origin: own
+workflow.steps.read-replies:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.holds.released-by-reply
+workflow.steps.judge-reply:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.holds.released-by-reply
+workflow.steps.judge-reply.claude.answers.not-needed:
+  origin: own
+workflow.steps.judge-reply.claude.answers.needed:
+  origin: own
+workflow.steps.judge-reply.claude.answers.unclear:
+  origin: own
+workflow.steps.ask-desk:
+  origin: from-solution
+  requirements:
+    - room-booking:requirements.holds.unclear-asked
+workflow.limits.cancelled:
+  origin: own
+workflow.limits.asked:
+  origin: own
+workflow.remembers.asked-about:
+  origin: own
+workflow.asks.keep-booking:
+  origin: own
+workflow.tells.cancelled-today:
+  origin: own
+workflow.failures.no-replies:
+  origin: own

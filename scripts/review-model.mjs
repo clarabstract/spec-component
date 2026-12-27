@@ -1,6 +1,7 @@
 // Reads a component's contract for its review page: a library's exports with
 // their @spec markers, a service's operations, entities and lifecycles, a
-// UI's screens, or the sections and items of a script's or a skill's Markdown contract, plus the provenance record (review/provenance.yaml) and the requirement
+// UI's screens, a workflow's steps and what it may reach, or the sections and
+// items of a script's or a skill's Markdown contract, plus the provenance record (review/provenance.yaml) and the requirement
 // statements of each slice. Everything is read through a reader (the review
 // viewer's readers.mjs), so a revision in progress or a git commit reads
 // like the disk. Nothing outside the package folder is read.
@@ -14,6 +15,7 @@ import { hasTradeoff, readTradeoff, tradeoffProblems } from 'review-viewer/trade
 import { parseLibraryApi, traceHelpers } from './library-api.mjs';
 import { MARKDOWN_KINDS, findMarkdownContracts, parseMarkdownContract, readSkillFrontmatter } from './markdown-contract.mjs';
 import { findUiContract, parseUiContract } from './ui-contract.mjs';
+import { findWorkflowContract, parseWorkflowContract } from './workflow-contract.mjs';
 
 const ts = (await import('typescript')).default;
 
@@ -67,14 +69,16 @@ export function keptFiles(reader) {
 }
 
 const uiContract = (reader) => findUiContract((base) => reader.exists(`spec/${base}`));
+const workflowContract = (reader) => findWorkflowContract((base) => reader.exists(`spec/${base}`));
 const markdownContracts = (reader) => findMarkdownContracts((base) => reader.exists(`spec/${base}`));
 
 // Every kind in SKILL.md's Kinds table, or null for a spec/ that holds none's contract.
-export const COMPONENT_KINDS = ['service', 'library', 'ui', ...Object.keys(MARKDOWN_KINDS)];
+export const COMPONENT_KINDS = ['service', 'library', 'ui', 'workflow', ...Object.keys(MARKDOWN_KINDS)];
 export function kindOf(reader) {
   if (LIBRARY_CONTRACTS.some((rel) => reader.exists(rel))) return 'library';
   if (reader.exists('spec/schema.graphql') || reader.exists('spec/schema.draft.graphql') || reader.list('spec/entities').length) return 'service';
   if (uiContract(reader)) return 'ui';
+  if (workflowContract(reader)) return 'workflow';
   return markdownContracts(reader)[0]?.kind ?? null;
 }
 
@@ -413,6 +417,17 @@ function loadService(reader, lines) {
   return { ...schema, entities, scalars, valueTypes, draft };
 }
 
+// ---- Workflows -----------------------------------------------------------------
+
+function loadWorkflow(reader, lines) {
+  const rel = `spec/${workflowContract(reader)}`;
+  const { title, description, items, problems } = parseWorkflowContract(reader.read(rel));
+  const broken = problems.find((p) => p.check === 'Parses');
+  if (broken) throw new SpecLoadError(`${reader.describe(rel)} isn't valid YAML: ${broken.message} (line ${broken.line})`);
+  for (const p of problems) lines.push(`${rel}:${p.line}: ${p.message}`);
+  return { contract: rel, draft: rel.includes('.draft.'), title, description, items };
+}
+
 // ---- UIs ----------------------------------------------------------------------
 
 function loadUi(reader, lines) {
@@ -453,12 +468,12 @@ export function loadContract(dir, reader) {
   if (!reader.exists('spec') && !reader.list('spec').length) throw new SpecLoadError(`${reader.describe('spec')} is missing`);
   const kind = kindOf(reader);
   if (!kind) {
-    throw new SpecLoadError(`${reader.describe('spec')} holds no contract this page knows: a service's schema.graphql or entities/, a library's api.d.ts or api.md, a UI's ui.yaml, a script's cli.md, or a skill's contract.md (or a draft of one).`);
+    throw new SpecLoadError(`${reader.describe('spec')} holds no contract this page knows: a service's schema.graphql or entities/, a library's api.d.ts or api.md, a UI's ui.yaml, a workflow's workflow.yaml, a script's cli.md, or a skill's contract.md (or a draft of one).`);
   }
   const provenance = readProvenance(reader, lines);
   const { requirements, slices } = readRequirements(reader, lines);
   const findings = readFindings(reader, lines);
   const model = { dir, name: packageName(reader, dir), kind, provenance, requirements, slices, findings };
-  Object.assign(model, kind === 'library' ? loadLibrary(reader, lines) : kind === 'service' ? loadService(reader, lines) : kind === 'ui' ? loadUi(reader, lines) : loadMarkdown(reader, kind, lines));
+  Object.assign(model, kind === 'library' ? loadLibrary(reader, lines) : kind === 'service' ? loadService(reader, lines) : kind === 'ui' ? loadUi(reader, lines) : kind === 'workflow' ? loadWorkflow(reader, lines) : loadMarkdown(reader, kind, lines));
   return { model, lines };
 }

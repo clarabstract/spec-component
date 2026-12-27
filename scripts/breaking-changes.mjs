@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Which changes to a component's contract break its callers: the verdict on
 // each changed item, from the rules in the kind's reference (references/
-// library.md, service.md, ui.md, script.md and skill.md, "Breaking changes"), and
-// the version effect.
+// library.md, service.md, ui.md, workflow.md, script.md and skill.md, "Breaking
+// changes"), and the version effect.
 //
 //   node breaking-changes.mjs <package folder> [--against <git ref>]
 //
@@ -364,7 +364,97 @@ function uiChanges(before, after) {
   return out;
 }
 
-const CHANGES = { library: libraryChanges, service: serviceChanges, script: markdownChanges, skill: markdownChanges, ui: uiChanges };
+// ---- Workflows -----------------------------------------------------------------
+
+// Nobody calls a workflow. What counts on its contract is whatever runs it,
+// which grants its access and reads its failures, and the person, who agreed
+// to what it may do with nobody there: [removed, added, changed], each a
+// verdict and why.
+const NEW_ACCESS = ['major', 'it needs something new: it has to be given before the next run, and agreed to'];
+const LESS_ACCESS = ['minor', 'it no longer needs this: take the access back'];
+const WORKFLOW_RULES = {
+  starts: [['major', 'it no longer says when it starts'], ['check', 'it now says when it starts'], ['check', 'when it starts, or what becomes of a missed start, changed: major if something counts on it being done by then']],
+  'time-limit': [['major', 'its time limit was removed'], ['check', 'it now has a time limit'], ['check', 'its time limit changed: shorter can stop a run that used to finish']],
+  retries: [['check', 'a failed run is no longer tried again'], ['check', 'a failed run is now tried again: major if the steps weren\u2019t safe to repeat'], ['check', 'how often a failed run is tried again changed']],
+  'finished-by': [['major', 'nobody is told any more when it goes silent'], ['minor', 'the person is now told when it goes silent'], ['check', 'when the person is told of a silence changed: later is major if they counted on it']],
+  service: [LESS_ACCESS, NEW_ACCESS, ['check', 'what it may do in the service changed']],
+  outside: [LESS_ACCESS, NEW_ACCESS, ['check', 'what it uses the outside system for changed: sending it more is major']],
+  file: [LESS_ACCESS, NEW_ACCESS, ['check', 'what it uses the file for changed: needing it in another form is major']],
+  setting: [['minor', 'the setting was removed'], ['major', 'a new setting without a default, which has to be given'], ['check', 'the setting changed: a value that was fine and no longer is is major']],
+  secret: [LESS_ACCESS, NEW_ACCESS, ['check', 'the secret is for something else now']],
+  step: [['check', 'the step was removed: major if something counted on what it did'], ['check', 'a new step: does it do anything the person hasn\u2019t agreed to?'], ['check', 'what the step does changed']],
+  answer: [['check', 'Claude can no longer give this answer: what happens to those cases now?'], ['major', 'Claude can now give an answer it couldn\u2019t'], ['check', 'what the answer means or leads to changed']],
+  limit: [['major', 'the limit was removed: one run can change any number'], ['minor', 'a new limit'], ['check', 'what the limit counts changed']],
+  remembered: [['check', 'it no longer keeps this for later runs'], ['minor', 'it now keeps this for later runs'], ['check', 'what it keeps for later runs changed: the next run has to understand what the last one kept']],
+  ask: [['major', 'it no longer asks the person this'], ['check', 'it now asks the person something'], ['check', 'what it asks the person, or does meanwhile, changed']],
+  tell: [['major', 'it no longer tells the person this'], ['minor', 'it now tells the person this'], ['check', 'what it tells the person changed']],
+  failure: [['major', 'the failure was removed: whatever reads its exit code no longer knows it'], ['minor', 'a new failure'], ['check', 'what the failure means changed']],
+};
+
+// What of an item is given up or widened by its new fields, as [verdict, why], beyond "it changed".
+function workflowItemChange({ kind, fields: a }, { fields: b }) {
+  const refs = (list) => (list ?? []).map((r) => r.reference);
+  const gained = (field) => refs(b[field]).filter((r) => !refs(a[field]).includes(r));
+  const lost = (field) => refs(a[field]).filter((r) => !refs(b[field]).includes(r));
+  const out = [];
+  if (kind === 'service') {
+    if (a.role !== b.role) out.push(['major', `it signed in as ${a.role} and signs in as ${b.role}: the access has to be given again`]);
+    if (gained('operations').length) out.push(['major', `it may now also use ${gained('operations').join(', ')}`]);
+    if (lost('operations').length) out.push(['minor', `it may no longer use ${lost('operations').join(', ')}`]);
+  }
+  if ((kind === 'outside' || kind === 'file') && a.access !== b.access) {
+    const less = a.access === 'read-write';
+    out.push([less ? 'minor' : 'major', `its access was ${a.access} and is ${b.access}`]);
+  }
+  if (['service', 'outside', 'file'].includes(kind) && b['extra-access'] && plain(a['extra-access']) !== plain(b['extra-access'])) out.push(['major', 'the access it gets beyond what it uses changed']);
+  if (kind === 'setting' && a.default !== undefined && b.default === undefined) out.push(['major', 'it no longer has a default, so it has to be given']);
+  else if (kind === 'setting' && a.default !== undefined && plain(a.default) !== plain(b.default)) out.push(['major', `its default was ${a.default} and is ${b.default}`]);
+  else if (kind === 'setting' && a.default === undefined && b.default !== undefined) out.push(['minor', 'it now has a default']);
+  if (kind === 'answer') {
+    const effects = (b.effects ?? []).filter((e) => e !== 'none' && !(a.effects ?? []).includes(e));
+    if (effects.length) out.push(['major', `Claude's answer can now also lead to ${effects.join(', ')}`]);
+    if (gained('calls').length) out.push(['major', `Claude's answer can now also lead to ${gained('calls').join(', ')}`]);
+    if (lost('only-after').length) out.push(['major', 'it no longer waits for the person\u2019s answer']);
+    if (b.approves && plain(a.approves) !== plain(b.approves)) out.push(['major', 'what Claude may approve alone changed']);
+  }
+  if (kind === 'step' && b.claude && !a.claude) out.push(['major', 'Claude now decides what code decided']);
+  if (kind === 'limit') {
+    if (b['at-most'] > a['at-most']) out.push(['major', `one run could change ${a['at-most']} and can now change ${b['at-most']}`]);
+    if (b['at-most'] < a['at-most']) out.push(['check', `one run could change ${a['at-most']} and can now change ${b['at-most']}: a run that used to finish may stop`]);
+    if (lost('of').length) out.push(['major', `it no longer limits ${lost('of').join(', ')}`]);
+  }
+  if (kind === 'remembered' && (gained('kept-in').length || lost('kept-in').length)) out.push(['major', 'it is kept somewhere else, so the next run won\u2019t find what the last one kept']);
+  if (kind === 'failure' && a['exit-code'] !== b['exit-code']) out.push(['major', `its exit code was ${a['exit-code']} and is ${b['exit-code']}`]);
+  return out;
+}
+
+function workflowChanges(before, after) {
+  const out = [];
+  const add = (ref, [verdict, why]) => out.push({ ref, verdict, why });
+  const was = new Map(before.items.map((i) => [i.name, i]));
+  const now = new Map(after.items.map((i) => [i.name, i]));
+  // where a thing is written and which requirements it serves are nobody else's concern
+  const said = (v, key) => (key === 'serves' || key === 'line' ? undefined : typeof v === 'string' ? plain(v) : v);
+  const same = (a, b) => JSON.stringify(a.fields, (k, v) => said(v, k)) === JSON.stringify(b.fields, (k, v) => said(v, k));
+  for (const [ref, i] of was) if (!now.has(ref)) add(ref, WORKFLOW_RULES[i.kind][0]);
+  for (const [ref, i] of now) {
+    const old = was.get(ref);
+    if (!old) {
+      const fine = i.kind === 'setting' && i.fields.default !== undefined;
+      add(ref, fine ? ['minor', 'a new setting with a default'] : WORKFLOW_RULES[i.kind][1]);
+    } else if (!same(old, i)) {
+      const found = workflowItemChange(old, i);
+      for (const f of found) add(ref, f);
+      // what else changed, or all of it, is a person's to judge
+      if (!found.some(([verdict]) => verdict === 'major')) add(ref, WORKFLOW_RULES[i.kind][2]);
+    }
+  }
+  if (before.title !== after.title) add('about', ['major', `it was called ${before.title} and is called ${after.title}: its schedule, history and warnings go by the name`]);
+  if (oneLine(before.description) !== oneLine(after.description)) add('about', ['check', 'what it is for was reworded']);
+  return out;
+}
+
+const CHANGES = { library: libraryChanges, service: serviceChanges, script: markdownChanges, skill: markdownChanges, ui: uiChanges, workflow: workflowChanges };
 
 // ---- Command line ------------------------------------------------------------
 

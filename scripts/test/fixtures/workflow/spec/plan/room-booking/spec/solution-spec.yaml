@@ -1,0 +1,12 @@
+solution: room-booking
+components:
+  release-rooms:
+    kind: workflow
+    action: build
+    purpose: A small workflow for the tests
+    requirements:
+      - requirements.holds.released-by-reply
+      - requirements.holds.unclear-asked
+      - requirements.view.day-plan
+      - requirements.run.noticed
+      - requirements.run.not-all-at-once

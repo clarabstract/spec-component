@@ -1,0 +1,94 @@
+// When a contract goes ahead without the person, and what holds it.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import YAML from 'yaml';
+import { textSum } from 'review-viewer/attention.mjs';
+import { stamp } from 'review-viewer/finding-records.mjs';
+import adapter from '../review-adapter.mjs';
+import { whyItWaits } from '../goes-ahead.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const RATER = [process.env.ATTENTION_RATER_DIR, path.resolve(HERE, '../../../attention-rater')].find((d) => d && existsSync(path.join(d, 'scripts/apply-rule.mjs')));
+const skip = RATER ? false : 'needs the attention-rater skill';
+const temps = [];
+after(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+const temp = () => { const d = mkdtempSync(path.join(os.tmpdir(), 'goes-ahead-')); temps.push(d); return d; };
+const PEOPLE = temp();
+mkdirSync(path.join(PEOPLE, 'tester'));
+writeFileSync(path.join(PEOPLE, 'tester/profile.md'), '# tester\n');
+Object.assign(process.env, { REVIEWERS_ROOT: PEOPLE, REVIEWER: 'tester' });
+
+const factor = (value) => ({ value, why: 'For the test' });
+const FACTORS = {
+  review: { decided: { ...factor('no'), origin: 'own' }, uncertainty: factor('high'), impact: factor('high'), leverage: factor('high') },
+  skip: { decided: { ...factor('no'), origin: 'own' }, uncertainty: factor('low'), impact: factor('low'), leverage: factor('low') },
+};
+const rating = (level, specialist = null) => ({ factors: FACTORS[level], specialist, level, route: specialist ? `specialist:${specialist}` : 'reviewer', step: 4 });
+const CHOICE = 'workflow.limits.cancelled';
+const PLAIN = 'workflow.steps.read-replies';
+
+// The workflow fixture, everything rated Skip and its review finished, but for what is given.
+function folder({ rated = {}, unrated = [], findings = [], mode = 'spec', findingLevel = 'skip', answers = null, questions = null, reviewer = 'tester', reviewed = true } = {}) {
+  const dir = path.join(temp(), 'release-rooms');
+  cpSync(path.join(HERE, 'fixtures/workflow'), dir, { recursive: true });
+  const put = (file, value) => writeFileSync(path.join(dir, 'review', file), value);
+  const keys = Object.keys(YAML.parse(readFileSync(path.join(dir, 'review/provenance.yaml'), 'utf8'))).filter((k) => !unrated.includes(k));
+  const of = (items, more = {}) => JSON.stringify({ version: 1, reviewer, skill: 'spec-component', scope: 'release-rooms', rated: '2026-12-15', ...more, items });
+  put('attention.json', of(Object.fromEntries(keys.map((k) => [k, rated[k] ?? rating('skip')]))));
+  if (reviewed) {
+    const text = YAML.stringify({ package: 'release-rooms', mode, reviewed: { commit: '4e1c9a7', dirty: false, date: '2026-12-15' }, findings });
+    put('findings.yaml', text);
+    put('findings-attention.json', of(Object.fromEntries(findings.map((f) => [`finding:${f.id}`, rating(findingLevel)])), { of: textSum(text) }));
+  }
+  if (answers) put('answers.yaml', YAML.stringify({ answers: stamp(adapter.targets(adapter.load(dir).model), [], answers) }));
+  if (questions) put('questions.yaml', YAML.stringify({ questions }));
+  return dir;
+}
+const FINDING = { id: 'too-many', kind: 'spec', severity: 'low', text: 'It is too many.', cite: ['spec/workflow.yaml:1'], breaks: CHOICE };
+
+test('goes ahead when everything is rated Skip and the review found nothing', { skip }, async () => {
+  assert.deepEqual(await whyItWaits(folder()), []);
+});
+
+test('goes ahead once the person decided what was rated Look', { skip }, async () => {
+  assert.deepEqual(await whyItWaits(folder({ rated: { [CHOICE]: rating('review') }, answers: [{ note: CHOICE, verdict: 'accept' }] })), []);
+});
+
+test('goes ahead once each finding is dealt with', { skip }, async () => {
+  assert.deepEqual(await whyItWaits(folder({ findings: [FINDING], answers: [{ finding: 'too-many', outcome: 'It is five now.', status: 'fixed' }] })), []);
+});
+
+const HELD = {
+  'its review is not finished': [{ reviewed: false }, /isn't finished/],
+  'the review was of the code': [{ mode: 'code' }, /isn't from a review of the contract/],
+  'a choice is rated Look': [{ rated: { [CHOICE]: rating('review') } }, /limits\.cancelled: rated Look/],
+  'an item that is no choice is rated Look': [{ rated: { [PLAIN]: rating('review') } }, /read-replies: rated Look/],
+  'an item is not rated': [{ unrated: [PLAIN] }, /read-replies: not rated/],
+  'an item waits for a specialist': [{ rated: { [CHOICE]: rating('review', 'security') } }, /waits for the security specialist/],
+  'a finding is still to be worked on': [{ findings: [FINDING] }, /finding too-many: still to be worked on/],
+  'a finding waits for the person': [{ findings: [FINDING], findingLevel: 'review' }, /finding too-many: rated Look/],
+  'a comment has not been dealt with': [{ answers: [{ note: CHOICE, comment: 'Why five?' }] }, /limits\.cancelled: what the person wrote/],
+  'a question has no answer': [{ questions: [{ id: 'q1', note: CHOICE, text: 'Why five?', status: 'open' }] }, /limits\.cancelled: the person's question/],
+  'it was rated for someone else': [{ reviewer: 'other' }, /made for other, and the reviewer is tester/],
+};
+for (const [what, [options, says]] of Object.entries(HELD)) {
+  test(`waits while ${what}`, { skip }, async () => {
+    assert.match((await whyItWaits(folder(options))).join('\n'), says);
+  });
+}
+
+test('the command says which, and exits by it', { skip }, () => {
+  const run = (...args) => spawnSync(process.execPath, [path.join(HERE, '../goes-ahead.mjs'), ...args], { encoding: 'utf8' });
+  const ahead = run(folder());
+  assert.deepEqual([ahead.status, ahead.stdout.trim()], [0, 'GOES AHEAD'], ahead.stderr);
+  const waits = run(folder({ reviewed: false }));
+  assert.equal(waits.status, 3);
+  assert.match(waits.stdout, /^WAITS\n  its review/);
+  assert.equal(run().status, 2);
+  assert.equal(run(path.join(temp(), 'nothing')).status, 1);
+});

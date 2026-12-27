@@ -1,0 +1,14 @@
+holds:
+  released-by-reply: >
+    When the holder of a booking replies that they don't need the
+    room, the booking is cancelled the next morning.
+  unclear-asked: >
+    When a reply could mean either, the front desk is asked, and the
+    booking stays until they answer.
+view:
+  day-plan: Staff can see a room's bookings for a day with their statuses.
+run:
+  noticed: >
+    The front desk is told when replies weren't looked at in time.
+  not-all-at-once: >
+    A mistake can't cancel more than a few bookings in one morning.

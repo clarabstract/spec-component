@@ -1,0 +1,273 @@
+# Workflow contracts
+
+**This version's link:** `https://github.com/clarabstract/spec-component/blob/v0.8/references/workflow.md`
+
+How [SKILL.md](../SKILL.md)'s flow applies to a component of kind `workflow`: work that starts by itself, with nobody there to see it fail. The contract is when it runs, what it may reach, what each step does and may change, what happens when it goes wrong, and what the person hears about. It's exact enough to run the workflow against fakes, normally, twice, killed halfway and with each failure, and say whether it does what it should.
+
+A workflow is an ordinary program that does its work and exits. The contract never names what runs it. It uses only what a scheduler on a computer and a cloud job runner both have: a schedule, a time limit, trying a whole run again, and settings. Making up missed starts and skipping a start that falls due during a run are the runner's work, and some runners can't do them, so the program has to stay correct without either.
+
+**Not in it, ever:** the runner's name or its configuration, a path or address on one computer, a credential, or how the program is built.
+
+## File
+
+`spec/workflow.yaml`. The draft is `workflow.draft.yaml`. What puts the workflow on its schedule reads this file by program, so every field below is exact, and nothing else is allowed.
+
+```yaml
+format: <link to this reference at its tag>
+name: release-rooms
+description: >
+  Each working morning, cancels the bookings whose holders replied
+  that they don't need the room.
+starts:
+  schedule: "30 6 * * 1-5"
+  time-zone: Europe/Paris
+  missed: once
+  made-up-within: 4h
+  serves: room-booking:requirements.holds.released-by-reply
+time-limit:
+  at-most: 15m
+  serves: room-booking:requirements.run.noticed
+finished-by:
+  within: 6h
+  serves: room-booking:requirements.run.noticed
+needs:
+  services:
+    room-booking-service:
+      role: STAFF
+      operations:
+        - contracts.room-booking-service.schema.Mutation.cancelBooking
+  outside:
+    mailbox:
+      what: The mailbox that replies to booking reminders arrive in.
+      access: read
+      sends: nothing
+      limits: 60 requests a minute.
+    model:
+      what: The API that runs Claude.
+      access: read
+      sends: The text of each reply, without its sender's address.
+      limits: 50 requests a minute.
+  secrets:
+    MAILBOX_KEY:
+      what: What it reads the mailbox with.
+      for: needs.outside.mailbox
+steps:
+  read-replies:
+    does: Reads each reply that arrived since yesterday's start.
+    uses: needs.outside.mailbox
+    fails:
+      otherwise:
+        does: Nothing is cancelled.
+        run: failures.no-replies
+    serves: room-booking:requirements.holds.released-by-reply
+  judge-reply:
+    does: Decides for each reply whether it gives up the room.
+    claude:
+      judges: Does this reply say the room isn't needed?
+      through: needs.outside.model
+      given:
+        - what: The text of one reply.
+          from: steps.read-replies
+      reads-outside-text: true
+      answers:
+        not-needed:
+          means: The reply says plainly that the room isn't needed.
+          then: The booking is cancelled.
+          effects: changes-records
+          calls: contracts.room-booking-service.schema.Mutation.cancelBooking
+          approves: Cancelling a booking its holder gave up.
+        needed:
+          means: The reply is about something else, or keeps the room.
+          then: The booking stays.
+          effects: none
+    repeat:
+      is: safe
+      because: A cancelled booking can't be cancelled again.
+    fails:
+      bad-answer:
+        does: The booking stays, and the reply is read again tomorrow.
+        run: carries-on
+      otherwise:
+        does: The replies not reached are left for the next try.
+        run: fails
+    serves: room-booking:requirements.holds.released-by-reply
+limits:
+  cancelled:
+    counts: The bookings one run cancels.
+    at-most: 5
+    of: steps.judge-reply
+    serves: room-booking:requirements.run.not-all-at-once
+failures:
+  no-replies:
+    when: The mailbox couldn't be read.
+    exit-code: 10
+```
+
+`scripts/test/fixtures/workflow/` in this skill is a whole one that passes the checks, with every section in it.
+
+**At the top:** `name` is what the runner, the failure messages and the history call it: lower case words joined by hyphens, and it holds nothing private. `description` says what it's for. `starts`, `time-limit`, `finished-by` and `steps` are always there. `retries`, `needs`, `limits`, `remembers`, `asks`, `tells` and `failures` are left out when there's nothing in them.
+
+A **time** is a whole number and a unit: `90s`, `20m`, `6h`, `2d`. A **reference** within the file is written `needs.outside.mailbox` or `steps.read-replies`. A field that takes a reference takes a list of them too.
+
+### When it runs
+
+| Field | Required | Holds |
+| --- | --- | --- |
+| `starts.schedule` | Yes | One schedule in quotes, or a list of them. Five fields: minute (0 to 59), hour (0 to 23), day of the month (1 to 31), month (1 to 12), day of the week (0 to 6, Sunday is 0). Each is `*`, a number, a range (`1-5`), a list (`1,15`) or a step (`*/10`, `8-18/2`). No names, no `@daily`, and never both a day of the month and a day of the week, which runners combine differently |
+| `starts.time-zone` | Yes | A place, such as `Europe/Paris`, or `UTC`. Never an offset or an abbreviation, which don't follow the clocks |
+| `starts.missed` | Yes | What becomes of starts missed while the computer was off or asleep: `once`, one run for all of them, or `none` |
+| `starts.made-up-within` | With `once` | How late a missed start is still worth making up. An older one is dropped |
+| `time-limit.at-most` | Yes | When one try is stopped, with everything it started. It then counts as failed |
+| `retries.times`, `retries.after` | With `retries` | How many more times a failed run is tried, whole, and how long after it ended. A run stopped by a limit on changes (`over-limit`) is never tried again |
+| `finished-by.within` | Yes | How long after a start a run has to have finished. If none has, the person is told, even when the computer or the runner is off. A run that failed and was reported counts as finished. It's at least as long as every try and wait together |
+
+A start that falls due while the workflow is still running is always skipped, so there's no field for it. `starts`, `time-limit`, `retries` and `finished-by` each have `serves`.
+
+### What it may reach
+
+`needs` is the whole of the workflow's access: whatever runs it gives it this and nothing else, and takes it back when the workflow is removed. Everything here is used by something in the file. An unused entry is an error, because it would be access for no reason.
+
+| Entry | Field | Required | Holds |
+| --- | --- | --- | --- |
+| `services.<callee>` | `role` | Yes | The role it signs in with, a value of the service's `Role`, allowed by every operation listed |
+| | `operations` | Yes | Every operation it calls, as `contracts.<callee>.schema.<Query\|Mutation>.<operation>`. The entry's name is the callee's folder in `spec/contracts/` |
+| `outside.<name>` | `what` | Yes | A system someone else runs, the one that runs Claude included |
+| | `access` | Yes | `read` or `read-write` |
+| | `sends` | Yes | What of the person's data goes to it, or `nothing` |
+| | `limits` | Yes | How much it may be used: rate, quota, cost. `none known` if so |
+| `files.<name>` | `what`, `access` | Yes | What's in it, and `read`, `write` or `read-write` |
+| | `at` | Yes | The setting that says where it is, as `needs.settings.<NAME>`. Never a path |
+| `settings.<NAME>` | `what` | Yes | A value that differs between computers, named like an environment variable |
+| | `default` | No | Its value when none is given. Without one it has to be given |
+| `secrets.<NAME>` | `what`, `for` | Yes | A credential by name, and the service or outside system it opens. Never its value, or where it's kept |
+
+A service, an outside system or a file also has `extra-access` when it won't let the workflow go without more than it uses, such as a key that opens a whole mailbox. It says what the workflow could do with that. The person agrees to it with the rest.
+
+**Credentials come from one place, which is a setting of the runner's.** The program asks for `MAILBOX_KEY` by name. Whether that comes from a store on a computer or in a cloud isn't in the contract, so that the same program runs in both.
+
+### Steps
+
+In the order they run.
+
+| Field | Required | Holds |
+| --- | --- | --- |
+| `does` | Yes | What it does, exactly enough to test |
+| `when` | No | When it runs, if not always |
+| `uses` | When it uses any | The outside systems, files, settings and secrets it uses, from `needs` |
+| `calls` | When it calls any | Service operations, each listed in `needs.services` |
+| `claude` | When Claude judges something | See [Claude steps](#claude-steps). Such a step has no `uses`, `calls` or `changes` of its own |
+| `changes` | When it changes anything outside the program | What it adds, changes, removes or sends |
+| `repeat` | When it changes anything | `is: safe` or `is: accepted`, and `because` |
+| `fails` | When it relies on anything that can fail | For each failure, and `otherwise`: what the step `does`, and what becomes of the `run`: `carries-on`, `fails`, or `failures.<name>` to fail as that. An error an operation declares is named by its type |
+
+**`repeat` answers for three cases at once:** the workflow running twice, twice at the same time, and again after a run died at any point in this step. `safe` means things end up as one full run would leave them, and `because` says what makes that so, such as a key the service refuses twice or a check made in the same operation as the change. "It only runs once" is never a reason. `accepted` means a repeat leaves a trace, and `because` says which, how often, and why that's all right. A requirement asks for it, or it's an `own` choice for the person.
+
+### Claude steps
+
+Claude judges, and code does the rest. A Claude step is given no tools and no credentials: only text, and a question with a closed list of answers. The code checks the answer against the list, and does what the contract says of it.
+
+| Field | Required | Holds |
+| --- | --- | --- |
+| `judges` | Yes | The question |
+| `through` | Yes | The outside system that runs Claude |
+| `given` | Yes | A list of everything it's shown: `what`, and `from` which need or earlier step. Never a secret |
+| `reads-outside-text` | Yes | `true` when any of it could have been written by someone other than the person: a web page, a message, a form anyone fills in, or a record holding text from one. If in doubt, `true` |
+| `answers` | Yes | Every answer it may give |
+
+Each answer:
+
+| Field | Required | Holds |
+| --- | --- | --- |
+| `means` | Yes | When it's the right one, as Claude is told |
+| `then` | Yes | Everything that comes of it, whichever step does it |
+| `effects` | Yes | `none`, or any of `changes-records`, `deletes-for-good`, `spends-money`, `gives-access`, `sends-to-others` |
+| `calls` | When it leads to any | The operations it leads to, each listed in `needs.services` |
+| `approves` | When it approves something | What Claude approves alone, with nobody asked |
+| `only-after` | See below | The question in `asks` that the person answers first |
+
+- **Nothing off the list can happen.** An answer that isn't on it, or doesn't fit its form, changes nothing. `fails.bad-answer` says what the run does then.
+- **What comes of an answer is said on the answer.** If a later step acts on it, the answer's `then`, `effects` and `calls` still say so. A step can't get round this by acting on Claude's answer without the answer saying it.
+- **Text from outside can talk Claude into a wrong answer on the list.** So where `reads-outside-text` is `true`, an answer with `deletes-for-good`, `spends-money`, `gives-access` or `sends-to-others` has `only-after`. The checker refuses one without. If the person's own rule in code should decide instead, it's a code step, and Claude isn't asked.
+- **What Claude may be given follows the rules for its data.** `sends` of the system that runs it names every kind of personal data in `given`. Leave out what the question doesn't need.
+
+### Limits
+
+Every step that changes something is covered by a limit, a Claude step whose answers do included. Each has `counts` (what's counted), `at-most` (a whole number, for one run) and `of` (the steps it covers).
+
+The run works out what it's about to change before the first change. If that's over a limit, it changes nothing, ends as `over-limit`, and the person is told. A step that can't know the whole beforehand stops before the change that would go over, and its `does` says so. Take the number from what a normal run does, with room for a busy day, not from what the system could stand.
+
+### What later runs need
+
+`remembers` lists what one run leaves for the next, such as how far it got: `what`, and where it's `kept-in`, a service or an outside system in `needs`. Never a file: losing the computer mustn't lose it. If nothing in `needs` can hold it, that's a [finding](../SKILL.md#findings) against the plan.
+
+### Asking and telling
+
+**`asks`** are questions for the person. Each has the `question`, `where` it's put and answered (a service or outside system in `needs`), what happens `meanwhile`, and when it's asked `again`. The run carries on with everything the answer doesn't affect, and never waits for one. `again` is never "every run".
+
+**`tells`** are what else the person hears: `what`, `when` and `where`. Failures aren't in it.
+
+**`failures`** are the kinds of failure worth telling apart, by name, each with `when` and the program's `exit-code`, from 10 to 99. Every workflow has these without listing them:
+
+| Failure | How it's known |
+| --- | --- |
+| `failed` | Exit code 1, or any other that isn't listed |
+| `over-limit` | Exit code 3 |
+| `timed-out` | The runner stopped it |
+| `interrupted` | It died with the computer or the runner |
+| `not-finished` | No run finished in time (`finished-by`) |
+
+Exit code 0 is a run that finished. A failure message holds the workflow's `name`, the time and the failure's name, and nothing else: no credential, no personal details, nothing the workflow read. So a failure's name says what kind of thing failed ("no-replies"), never which record or whose. Whatever is needed to look into it goes in the run's own log. The message goes out the first time a failure happens, not each time it repeats. Where it's sent, and how a repeat is held back, belong to what runs the workflow.
+
+### Everything has its own `serves`
+
+`serves` is a requirement reference, `partly: <reference>` for one served only in part, or a list of either. An answer without one serves what its step does. Needs and failures serve whatever uses them, so they need none. What the person asks for directly in a `modify`, which no requirement names, has `serves: []`. Lines stay within 70 columns.
+
+An item's key, in the provenance record, in findings and in the code's markers, is its reference: `workflow.starts`, `workflow.time-limit`, `workflow.needs.services.room-booking-service`, `workflow.needs.secrets.MAILBOX_KEY`, `workflow.steps.judge-reply`, `workflow.steps.judge-reply.claude.answers.not-needed`, `workflow.limits.cancelled`, `workflow.failures.no-replies`. Nothing can have the name of a section, `workflow` or `contracts`, which references start with.
+
+## Step 3: find what the contract needs
+
+Start from the component's `owns`, its statements and its outgoing connections: each `uses` entry is an operation, or something an outside system is used for. Then ask of each step what happens if the run dies right there, and what the next run finds.
+
+Read the callee's schema for each operation: its errors are what `fails` answers, and its roles say what the workflow signs in as. If no operation does what a step needs, or nothing can hold what a later run needs, that's a [finding](../SKILL.md#findings) against the plan.
+
+**What a missed or half-done run should lead to is the person's to say.** If the statements don't, ask, with the rest of your questions.
+
+Most numbers follow from no statement: the time limit, the tries, the latest finish and the limits on changes. They're `own` in the provenance record. Propose them, and say what each costs in the person's terms: a late warning, or a morning's work not done.
+
+A workflow that seems to need business rules of its own is a breakdown problem. Write a finding: the rules belong in a service or library. One that needs its progress saved step by step, or a queue that outlives a run, needs more than this kind has: that's a finding too.
+
+## Step 6: what the summary adds
+
+When it runs and when the person would hear that it didn't; what it may reach, with every `extra-access`; what it may change in one run; and for each Claude step the answers, what each leads to and anything Claude approves alone. Approving the contract doesn't put the workflow on its schedule. That's asked for apart, once it's built.
+
+## Breaking changes
+
+Nobody calls a workflow. What counts on its contract is whatever runs it, which gives it access and reads its exit codes, and the person, who agreed to what it may do with nobody there.
+
+Major: a new name; anything new or wider in `needs`, except a setting with a default; an answer Claude couldn't give before, or one that now leads to more, approves more or no longer waits for the person; Claude deciding what code decided; a limit raised or removed; a question or message to the person removed; a failure removed or given another exit code; what later runs need kept somewhere else; no more warning of silence. Minor: less access, new limits, new failures, a setting with a default. The rest needs a look: another time or step can matter to something the file doesn't name.
+
+## Checks
+
+Run `npm ci` once in `scripts/`, then `node <skill>/scripts/check-workflow.mjs <spec folder>` (add `--modify` for a change). Beyond the shared checks in SKILL.md, it checks that:
+
+- the file has only these fields, with values every runner reads the same, and the plan says it's a workflow;
+- a start made up says how late, and the latest finish leaves room for every try. A time limit longer than the time between two starts is a note, and so is a start at an hour when clocks change;
+- every operation called is on the access list and allows the role, everything on the list is used, and nothing has write access that no step needs;
+- nothing names a path or address on one computer;
+- a step that changes something has `changes`, `repeat` and a limit, and nothing a later run needs is kept in a file;
+- a Claude step has no access of its own and says what a bad answer does, `reads-outside-text` is `true` when it's given something from an outside system, an answer calling an operation that removes records says so, and none of the four grave effects rests on Claude's answer alone;
+- everything that can fail has an `otherwise`, and no two failures share an exit code;
+- the provenance record names every item, and only items.
+
+Check by hand, because the script can't:
+
+- Each `because` holds for all three cases: twice, twice at once, and after dying halfway.
+- `reads-outside-text: false` is true of records too: who can write the text in them?
+- Everything that comes of a Claude answer, in any step, is said on the answer, and its `effects` are honest. A mail to a customer is `sends-to-others` even if the step calls it a notification.
+- No failure's name, and nothing in `tells` beyond what its requirement asks, gives away personal details.
+- No question is asked again on every run.
+- Someone with only this file and fakes of what it needs could run it, twice, killed halfway and with each failure, and say whether it did right.
+
+## Fake
+
+Nothing calls a workflow, so nobody needs a fake of it. Its tests and its review run it against fakes of what it needs: services built from `spec/contracts/`, and the outside systems and Claude, whose answers the test picks, one that isn't on the list included. So everything it gets from outside is in `needs`.

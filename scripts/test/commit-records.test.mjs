@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse, stringify } from 'yaml';
 import { commitRecords, kindOf, IGNORE_LINES, RECORD_FILES } from '../commit-records.mjs';
 
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
@@ -229,7 +230,7 @@ test('a package commits its ticks too, and an older block of ignore lines gets t
     ['.gitignore', 'review/attention.json', 'review/provenance.yaml', 'review/ticks.yaml']);
   const ignore = fs.readFileSync(path.join(dir, '.gitignore'), 'utf8');
   assert.equal(ignore.match(/# Review working files/g).length, 1);
-  assert.match(ignore, /findings\/\n!review\/ticks\.yaml\n$/);
+  assert.match(ignore, /findings\/\n!review\/verdicts\.yaml\n!review\/ticks\.yaml\n$/);
   assert.equal(RECORD_FILES.package.every((record) => IGNORE_LINES.includes(`!${record}`)), true);
 });
 
@@ -241,4 +242,90 @@ test('the command line takes --kind', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^COMMITTED \w+ review\/provenance\.yaml review\/attention\.json review\/answers\.yaml\n$/);
   assert.equal(git(dir, 'log', '-1', '--format=%s'), 'Plan records');
+});
+
+// ---- The reviewer's verdicts on a contract -----------------------------------
+
+const FOUND = (...ids) => `mode: spec\nfindings:\n${ids.map((id) => `  - id: ${id}\n`).join('')}`;
+const verdicts = (dir) => parse(git(dir, 'show', 'HEAD:review/verdicts.yaml')).verdicts;
+
+test("the reviewer's verdicts are committed, and stay once they are applied and removed", () => {
+  const dir = folder();
+  write(dir, 'review/answers.yaml', stringify({ answers: [
+    { note: 'A', verdict: 'accept', 'verdict-of': 'abc', factors: { impact: 'low' } },
+    { note: 'B', comment: 'Make it ten.' },
+    { note: 'C', factors: { impact: 'low' } },
+  ] }));
+  assert.match(commitRecords(dir).detail, /review\/verdicts\.yaml/);
+  assert.deepEqual(verdicts(dir), [{ note: 'A', verdict: 'accept', 'verdict-of': 'abc' }, { note: 'B', comment: 'Make it ten.' }]);
+
+  write(dir, 'review/answers.yaml', 'answers: []\n');
+  assert.equal(commitRecords(dir).status, 'UNCHANGED');
+  write(dir, 'review/answers.yaml', stringify({ answers: [{ note: 'A', verdict: 'overrule', comment: 'No.' }] }));
+  commitRecords(dir);
+  assert.deepEqual(verdicts(dir), [{ note: 'A', verdict: 'overrule', comment: 'No.' }, { note: 'B', comment: 'Make it ten.' }], 'the last one on each item');
+  assert.doesNotMatch(git(dir, 'ls-files', 'review'), /answers/);
+});
+
+test('a verdict that may describe a weakness that is still open is held back until it is settled', () => {
+  const dir = folder();
+  write(dir, 'review/findings.yaml', FOUND('open', 'closed'));
+  write(dir, 'review/answers.yaml', stringify({ answers: [
+    { finding: 'open', verdict: 'overrule', comment: 'SECRET one' },
+    { finding: 'closed', verdict: 'accept' },
+    { at: 'findings', verdict: 'accept', comment: 'SECRET two' },
+    { note: 'A', verdict: 'accept', comment: 'SECRET three' },
+    { note: 'A.part', verdict: 'accept', comment: 'SECRET four' },
+    { note: 'B', verdict: 'accept', comment: 'as in open, SECRET five' },
+    { note: 'C', verdict: 'accept', comment: 'Fine.' },
+  ] }));
+  const items = new Set(['A', 'B', 'C']);
+  const { notes } = commitRecords(dir, { settled: new Set(['closed']), open: [{ id: 'open', breaks: 'A' }], items });
+  assert.equal(notes.filter((n) => n.startsWith('HELD ')).length, 5);
+  assert.deepEqual(verdicts(dir).map((v) => v.finding ?? v.note), ['closed', 'C']);
+  assert.doesNotMatch(git(dir, 'log', '-p') + notes.join('\n'), /SECRET/);
+
+  commitRecords(dir, { settled: new Set(['closed', 'open']), open: [], items });
+  assert.deepEqual(verdicts(dir).map((v) => v.finding ?? v.note), ['closed', 'C', 'open', 'A', 'A.part', 'B']);
+});
+
+test('while it is not known what an open finding is about, nothing the reviewer wrote is committed', () => {
+  const answers = stringify({ answers: [{ note: 'A', verdict: 'accept' }, { note: 'B', verdict: 'accept', comment: 'SECRET' }] });
+  for (const options of [{}, { open: [{ id: 'open', breaks: 'requirements.auth.x' }], items: new Set(['A', 'B']) }]) {
+    const dir = folder();
+    write(dir, 'review/findings.yaml', FOUND('open'));
+    write(dir, 'review/answers.yaml', answers);
+    assert.match(commitRecords(dir, options).notes.join('\n'), /HELD note: B/);
+    assert.deepEqual(verdicts(dir), [{ note: 'A', verdict: 'accept' }]);
+  }
+});
+
+test("the command works out for itself which findings are open, by the page's rules", () => {
+  const dir = folder();
+  fs.cpSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/workflow'), dir, { recursive: true });
+  fs.rmSync(path.join(dir, 'spec/api.d.ts'));
+  fs.rmSync(path.join(dir, 'review/attention.json'));
+  const finding = (id, breaks) => ({ id, kind: 'spec', severity: 'low', text: `${id}.`, cite: ['spec/workflow.yaml:1'], breaks });
+  write(dir, 'review/findings.yaml', stringify({ mode: 'spec', findings: [finding('still-open', 'workflow.limits.cancelled')] }));
+  write(dir, 'review/answers.yaml', stringify({ answers: [
+    { note: 'workflow.limits.cancelled', verdict: 'accept', comment: 'SECRET' },
+    { note: 'workflow.limits.asked', verdict: 'accept', comment: 'Fine.' },
+  ] }));
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../commit-records.mjs', import.meta.url)), dir], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^HELD note: workflow\.limits\.cancelled/m);
+  assert.deepEqual(verdicts(dir), [{ note: 'workflow.limits.asked', verdict: 'accept', comment: 'Fine.' }]);
+});
+
+test("a solution folder's answers are committed as they are, with no record of verdicts", () => {
+  const dir = folder();
+  write(dir, 'review/answers.yaml', stringify({ answers: [{ note: 'A', verdict: 'accept' }] }));
+  assert.doesNotMatch(commitRecords(dir, { kind: 'plan' }).detail, /verdicts/);
+  assert.ok(!fs.existsSync(path.join(dir, 'review/verdicts.yaml')));
+});
+
+test('an answers file that cannot be read commits nothing', () => {
+  const dir = folder();
+  write(dir, 'review/answers.yaml', 'answers: [\n');
+  assert.throws(() => commitRecords(dir), /answers\.yaml can't be read/);
 });

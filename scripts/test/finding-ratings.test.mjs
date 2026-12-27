@@ -103,7 +103,7 @@ test('ratings of an earlier run of findings aren\'t used', () => {
 });
 
 test('git keeps the contract\'s ratings and never the findings\' (the findings are left out too)', () => {
-  assert.deepEqual(RECORDS, ['review/provenance.yaml', 'review/attention.json', 'review/ticks.yaml']);
+  assert.deepEqual(RECORDS, ['review/provenance.yaml', 'review/attention.json', 'review/verdicts.yaml', 'review/ticks.yaml']);
   assert.equal(RECORDS.some((record) => /findings/.test(record)), false);
 });
 

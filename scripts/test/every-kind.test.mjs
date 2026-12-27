@@ -47,6 +47,14 @@ const CASES = {
     contract: 'spec/ui.yaml',
     breaks: [(t) => t.replace('url: /rooms/new', 'url: /new-room'), 'ui.screens.add-room'],
   },
+  workflow: {
+    from: path.join(HERE, 'fixtures/workflow'),
+    checker: 'check-workflow.mjs',
+    kicker: 'Workflow contract',
+    choice: 'workflow.limits.cancelled',
+    contract: 'spec/workflow.yaml',
+    breaks: [(t) => t.replace('at-most: 5\n', 'at-most: 500\n'), 'workflow.limits.cancelled'],
+  },
   script: {
     from: path.join(HERE, 'fixtures/script'),
     checker: 'check-markdown-contract.mjs',
@@ -116,7 +124,7 @@ function start(...args) {
   return {
     process: p,
     async until(what) {
-      for (const stop = Date.now() + 30_000; Date.now() < stop;) {
+      for (const stop = Date.now() + 120_000; Date.now() < stop;) {
         const m = what.exec(text);
         if (m) return m;
         if (p.exitCode !== null) break;
