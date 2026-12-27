@@ -1,0 +1,120 @@
+format: https://github.com/clarabstract/solution-planner/blob/v0.3/references/solution-spec-format.md
+solution: spec-pipeline
+
+components:
+  spec-component:
+    kind: skill
+    action: modify
+    purpose: Writes the contract of one component
+    owns:
+      - what a contract holds for each kind of component
+      - the merged answer to every solution using a component
+      - whether a change to a contract breaks its callers
+      - which review findings go ahead without the reviewer
+      - the one script that commits review records
+      - recording where each item of a contract came from
+      - what a workflow's Claude step may be given
+    does-not:
+      - open a solution folder
+      - write tests or code
+      - say how a user interface looks
+    requirements:
+      - requirements.contracts.callers-need-nothing-else
+      - requirements.contracts.serve-every-solution
+      - requirements.contracts.trace-to-requirements
+      - requirements.contracts.public-promises-kept
+      - requirements.contracts.shared-data-declared
+      - requirements.approve.before-next-stage
+      - requirements.approve.behaviour-through-contract
+      - requirements.test-cases.hidden-from-builders
+      - requirements.review.origin-shown
+      - requirements.review.security-goes-to-specialist
+      - requirements.review.choices-comparable
+      - requirements.review.waits-only-where-needed
+      - requirements.review.decisions-kept
+      - requirements.setup.any-computer
+      - requirements.integrations.problem-to-working-solution
+      - requirements.integrations.wrong-plan-gets-fixed
+      - requirements.review.questions-together
+      - requirements.review.ratings-learn
+      - requirements.workflows.starts-when-promised
+      - requirements.workflows.stops-on-time
+      - requirements.workflows.safe-to-repeat
+      - requirements.workflows.failure-noticed
+      - requirements.workflows.silence-noticed
+      - requirements.workflows.nothing-leaks
+      - requirements.workflows.runs-anywhere
+      - requirements.workflows.limited-reach
+      - requirements.workflows.claude-stays-in-bounds
+      - requirements.workflows.big-changes-stop
+      - requirements.workflows.questions-dont-block
+      - requirements.integrations.workflow-in-service
+    location: https://github.com/clarabstract/spec-component
+    changes:
+      - >
+        commits the reviewer's verdicts on a contract, except on a
+        weakness that is still open
+      - logs a mistake that got past a low rating
+      - lets a contract with nothing to look at go ahead
+      - writes and checks a workflow's contract
+      - >
+        asks who may write data that every tenant shares, and says
+        what that lets them do
+    affects: [project-orchestrator, solution-planner]
+    breaking: false
+
+connections:
+  orchestrator-runs-spec-component:
+    from: components.project-orchestrator
+    to: components.spec-component
+    uses:
+      - write or change a contract
+      - say which findings go ahead
+      - commit review records
+    contract-owner: components.spec-component
+  planner-commits-records:
+    from: components.solution-planner
+    to: components.spec-component
+    uses: [commit review records]
+    contract-owner: components.spec-component
+  contracts-use-agents:
+    from: components.spec-component
+    to: components.claude-code
+    uses: [run a separate agent]
+    contract-owner: components.claude-code
+  contracts-rated:
+    from: components.spec-component
+    to: components.attention-rater
+    uses:
+      - rate a contract's items
+      - rate findings
+      - log a mistake that got past a low rating
+    contract-owner: components.attention-rater
+  contracts-shown:
+    from: components.spec-component
+    to: components.review-viewer
+    uses:
+      - serve the review page
+      - collect answers
+      - work out which findings go ahead
+    contract-owner: components.review-viewer
+  contracts-linked:
+    from: components.spec-component
+    to: components.spec-links
+    uses: [look up references, find markers in a contract]
+    contract-owner: components.spec-links
+  contracts-read-findings:
+    from: components.spec-component
+    to: components.spec-reviewer
+    uses: [read a list of findings]
+    contract-owner: components.spec-reviewer
+  contracts-install:
+    from: components.spec-component
+    to: components.github
+    uses: [install our two packages]
+    contract-owner: components.github
+  scheduler-reads-contract:
+    from: components.schedule-workflow
+    to: components.spec-component
+    uses: [read a workflow's contract]
+    contract-owner: components.spec-component

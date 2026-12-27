@@ -1,0 +1,169 @@
+# Requirement statements of the spec-pipeline solution, as its
+# statement script prints them. Statements only, never cases.
+approve:
+  before-next-stage: >
+    No component is specified from a plan that isn't approved, or
+    built from a contract that still holds something the reviewer
+    has to decide. A contract with nothing for them to look at goes
+    ahead, and they are told, once its review is finished and
+    nothing in it waits for a specialist. One component's approval
+    never counts for another.
+  behaviour-through-contract: >
+    Behaviour a user or a caller could notice is never added to code
+    before the contract says it, whoever asks for it.
+contracts:
+  callers-need-nothing-else: >
+    A component's callers can be written and tested from its
+    contract alone, before the component exists.
+  public-promises-kept: >
+    People outside these solutions who are shown to use a component
+    don't lose what it promised them without warning. Being
+    published doesn't count as being used.
+  serve-every-solution: >
+    A component used by several solutions keeps meeting what each of
+    them asked of it. A change that would break one of them isn't
+    made until that solution's plan has dealt with it.
+  shared-data-declared: >
+    Data that every tenant of a service shares is marked as shared
+    in its contract, which says who may add, change and remove it;
+    the person is asked if the requirements don't say. Every tenant
+    can read all of it, so nothing private to one tenant belongs
+    there. Only those named can write it, but someone given such a
+    role in any one tenant can change it for all of them. Anything
+    not marked stays with one tenant.
+  trace-to-requirements: >
+    For any requirement, someone can find what in each responsible
+    component's contract promises it, and what in its code carries
+    it out, for code built or changed from now on. Anything promised
+    that nobody asked for is pointed out before the contract is
+    approved.
+integrations:
+  problem-to-working-solution: >
+    A problem someone describes ends as working components that pass
+    their test cases, with every service that should be online
+    reachable by the apps that use it.
+  workflow-in-service: >
+    A plan that needs work done with nobody there ends with a
+    workflow on its schedule. It counts as finished only after a run
+    that its schedule started has done its work. For a workflow that
+    runs rarely, one start can be brought forward for this.
+  wrong-plan-gets-fixed: >
+    A mistake in the plan found while a component is being specified
+    or built stops the work that found it, reaches the plan and is
+    settled there. Until then no new work starts on the components
+    it touches or those that rely on them, and the others carry on.
+    What was held back then starts from the corrected plan.
+review:
+  choices-comparable: >
+    Each choice put to the reviewer says what they get, what it
+    costs them, and the same for the closest alternative, in words
+    that need no knowledge of the plan.
+  decisions-kept: >
+    A decision the reviewer has made, on a plan or a contract, isn't
+    lost when the session or the work that asked for it ends. It is
+    kept in the same history as the plan or contract, so where that
+    is backed up it survives losing the folder too. A comment on a
+    weakness that is still open is kept out of anything public.
+  origin-shown: >
+    For every item, the reviewer can tell what they decided
+    themselves, what an agent added to it, and what an agent decided
+    alone.
+  questions-together: >
+    An agent that needs answers from the person asks everything it
+    can at once, each question with a suggested answer. It holds
+    back only a question that depends on another's answer.
+  ratings-learn: >
+    Later ratings for a reviewer take into account the ratings they
+    corrected, and the mistakes found in something rated as not
+    worth a look, whether it was in a plan, a contract or code.
+  security-goes-to-specialist: >
+    A reviewer can hand security decisions to a specialist, which
+    then makes them without waiting. The reviewer can see afterwards
+    what was decided, why and what was checked. The specialist never
+    overrules them, and hands back only a choice about what people
+    get or a conflict it can't settle.
+  waits-only-where-needed: >
+    Only work that depends on an unanswered decision waits for the
+    reviewer. A question where little is at stake and the agent is
+    fairly sure goes ahead on its own answer, which the reviewer can
+    see is a guess and can change. Everything else carries on.
+setup:
+  any-computer: >
+    The pipeline works on another computer and for another reviewer
+    by changing settings, not the skills.
+test-cases:
+  hidden-from-builders: >
+    An agent that specifies, builds or security-reviews a component
+    never learns what the test cases check, so nothing is shaped to
+    pass them. This is a rule agents are given, not a barrier: a
+    command a builder runs could still open a case.
+workflows:
+  big-changes-stop: >
+    A workflow about to change more than its contract allows in one
+    run stops before changing it and tells the person, so one bad
+    input can't wipe or flood what they keep.
+  claude-stays-in-bounds: >
+    Where a workflow has Claude judge something, its contract lists
+    the answers Claude may give and what each can lead to, including
+    anything Claude may approve alone. Nothing outside that list can
+    happen, whatever Claude answers, and an answer that doesn't fit
+    changes nothing. Text in a web page or message could still talk
+    Claude into a wrong answer that is on the list. So where Claude
+    has read text from outside, its answer alone never deletes for
+    good, spends money, gives access or sends anything to someone
+    else.
+  failure-noticed: >
+    The person is told when a workflow fails, without having to
+    look, and can see when each run started, how it ended and why. A
+    failure that repeats doesn't bury them in messages.
+  limited-reach: >
+    A workflow is given access only to the services, operations,
+    files and settings its contract lists, including any extra
+    access a service won't let it go without, and loses it when it
+    is removed. What runs workflows never has full rights over the
+    computer or use of the person's own sign-ins, and no workflow
+    goes on a schedule until that is so. So a workflow that is
+    misled by something it reads, or broken into, can't take over
+    the computer or use an account no workflow was given. Workflows
+    on the same computer aren't walled off from each other: one that
+    is broken into could use the access given to the others there.
+  nothing-leaks: >
+    A failure message says only which workflow failed, when, and
+    what kind of failure it was. It never holds a credential,
+    personal details or text the workflow read, since the messenger
+    keeps it and planted text could mislead the person. The page
+    that shows and controls runs opens only on that computer and
+    only after signing in, so another device or a web page can't
+    read the runs or start and change a workflow.
+  questions-dont-block: >
+    A workflow that needs the person's answer asks where its
+    contract says, and carries on with everything the answer doesn't
+    affect. It doesn't ask the same thing again on every run.
+  runs-anywhere: >
+    The same workflow program runs on the person's computer or on a
+    cloud job runner. Only settings differ, where it gets its
+    credentials included.
+  safe-to-repeat: >
+    Running a workflow twice, twice at once, or again after it
+    stopped partway, leaves things as one full run would, except
+    where its contract says a repeat is acceptable. Nothing a later
+    run needs is lost if the computer it ran on is.
+  silence-noticed: >
+    The person is told when a workflow hasn't finished a run by the
+    time its contract allows, even if the computer or what runs
+    workflows is off. A run that failed and was reported counts as
+    finished. About workflows, the outside service that notices
+    learns only their names, when they are due and when they ran. It
+    knows where to email the person but holds no key to their
+    messenger or other accounts, so a break-in there could send
+    false messages or hide a silence, but not read their messages or
+    change a workflow.
+  starts-when-promised: >
+    A workflow starts when its contract says, with nobody signed in
+    and after a restart of the computer. Starts missed while the
+    computer was off or asleep are made up only as its contract
+    says. One that falls due while the workflow is still running is
+    skipped.
+  stops-on-time: >
+    A run that passes its time limit is stopped, along with
+    everything it started, and counts as failed.
