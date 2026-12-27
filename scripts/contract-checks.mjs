@@ -34,6 +34,21 @@ export function openDecisionProblems(packageRoot) {
     return problem ? [{ message: problem, file: shown, line: text.slice(0, pair.key?.range?.[0] ?? 0).split('\n').length }] : [];
   });
 }
+/** The errors an operation declares, by its schema's definitions: the types the `errors` field of its payload lists. null when it can't be told. */
+export function errorsOf(definitions, type, operation) {
+  const named = (t) => (t.kind === 'NamedType' ? t.name.value : named(t.type));
+  const field = (of, name) => definitions.filter((d) => d.name?.value === of && d.fields).flatMap((d) => d.fields).find((f) => f.name.value === name);
+  const result = field(type, operation);
+  if (!result) return null;
+  const errors = field(named(result.type), 'errors');
+  if (!errors) return [];
+  const of = named(errors.type);
+  const union = definitions.find((d) => d.kind === 'UnionTypeDefinition' && d.name.value === of);
+  if (union) return union.types.map((t) => t.name.value);
+  const implementing = definitions.filter((d) => d.interfaces?.some((i) => i.name.value === of)).map((d) => d.name.value);
+  return implementing.length ? implementing : [of];
+}
+
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** 1-based line of an offset. */

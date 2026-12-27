@@ -20,6 +20,7 @@
 // classifyChanges(oldReader, newReader) is the same, for code: readers are
 // review-viewer's (readers.mjs). It covers every kind, as the page does.
 
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildASTSchema, findBreakingChanges, findDangerousChanges, parse as parseGraphql } from 'graphql';
@@ -384,7 +385,7 @@ const WORKFLOW_RULES = {
   secret: [LESS_ACCESS, NEW_ACCESS, ['check', 'the secret is for something else now']],
   step: [['check', 'the step was removed: major if something counted on what it did'], ['check', 'a new step: does it do anything the person hasn\u2019t agreed to?'], ['check', 'what the step does changed']],
   answer: [['check', 'Claude can no longer give this answer: what happens to those cases now?'], ['major', 'Claude can now give an answer it couldn\u2019t'], ['check', 'what the answer means or leads to changed']],
-  limit: [['major', 'the limit was removed: one run can change any number'], ['minor', 'a new limit'], ['check', 'what the limit counts changed']],
+  limit: [['major', 'the limit was removed: one run can change any number'], ['check', 'a new limit: a run that used to finish may stop'], ['check', 'what the limit counts changed']],
   remembered: [['check', 'it no longer keeps this for later runs'], ['minor', 'it now keeps this for later runs'], ['check', 'what it keeps for later runs changed: the next run has to understand what the last one kept']],
   ask: [['major', 'it no longer asks the person this'], ['check', 'it now asks the person something'], ['check', 'what it asks the person, or does meanwhile, changed']],
   tell: [['major', 'it no longer tells the person this'], ['minor', 'it now tells the person this'], ['check', 'what it tells the person changed']],
@@ -406,7 +407,14 @@ function workflowItemChange({ kind, fields: a }, { fields: b }) {
     const less = a.access === 'read-write';
     out.push([less ? 'minor' : 'major', `its access was ${a.access} and is ${b.access}`]);
   }
-  if (['service', 'outside', 'file'].includes(kind) && b['extra-access'] && plain(a['extra-access']) !== plain(b['extra-access'])) out.push(['major', 'the access it gets beyond what it uses changed']);
+  if (plain(a['extra-access']) !== plain(b['extra-access'])) {
+    if (!a['extra-access']) out.push(['major', `it now gets more access than it uses: ${plain(b['extra-access'])}`]);
+    else if (!b['extra-access']) out.push(['minor', 'it no longer gets more access than it uses']);
+    else out.push(['major', `the access it gets beyond what it uses changed: ${plain(b['extra-access'])}`]);
+  }
+  const sendsNothing = (f) => /^(nothing|none)\b/i.test(f.sends ?? '');
+  if (kind === 'outside' && sendsNothing(a) && !sendsNothing(b)) out.push(['major', `it was sent nothing, and now gets: ${plain(b.sends)}`]);
+  if (kind === 'secret' && gained('for').length) out.push(['major', `it now opens ${gained('for').join(', ')}`]);
   if (kind === 'setting' && a.default !== undefined && b.default === undefined) out.push(['major', 'it no longer has a default, so it has to be given']);
   else if (kind === 'setting' && a.default !== undefined && plain(a.default) !== plain(b.default)) out.push(['major', `its default was ${a.default} and is ${b.default}`]);
   else if (kind === 'setting' && a.default === undefined && b.default !== undefined) out.push(['minor', 'it now has a default']);
@@ -418,6 +426,10 @@ function workflowItemChange({ kind, fields: a }, { fields: b }) {
     if (b.approves && plain(a.approves) !== plain(b.approves)) out.push(['major', 'what Claude may approve alone changed']);
   }
   if (kind === 'step' && b.claude && !a.claude) out.push(['major', 'Claude now decides what code decided']);
+  if (kind === 'step' && b.claude && a.claude) {
+    const [was, is] = [a.claude['reads-outside-text'], b.claude['reads-outside-text']];
+    if (was !== is) out.push(is === false ? ['check', 'what Claude reads is now said to be the person\u2019s own: is it?'] : ['major', 'what Claude reads can now have been written by others']);
+  }
   if (kind === 'limit') {
     if (b['at-most'] > a['at-most']) out.push(['major', `one run could change ${a['at-most']} and can now change ${b['at-most']}`]);
     if (b['at-most'] < a['at-most']) out.push(['check', `one run could change ${a['at-most']} and can now change ${b['at-most']}: a run that used to finish may stop`]);
@@ -434,8 +446,16 @@ function workflowChanges(before, after) {
   const was = new Map(before.items.map((i) => [i.name, i]));
   const now = new Map(after.items.map((i) => [i.name, i]));
   // where a thing is written and which requirements it serves are nobody else's concern
-  const said = (v, key) => (key === 'serves' || key === 'line' ? undefined : typeof v === 'string' ? plain(v) : v);
-  const same = (a, b) => JSON.stringify(a.fields, (k, v) => said(v, k)) === JSON.stringify(b.fields, (k, v) => said(v, k));
+  // nor is the order fields, references, effects, schedules or failures are written in
+  const said = (v) => {
+    if (typeof v === 'string') return plain(v);
+    if (Array.isArray(v)) return v.map((x) => JSON.stringify(said(x))).sort();
+    if (!v || typeof v !== 'object') return v;
+    return Object.fromEntries(Object.keys(v).filter((k) => k !== 'serves' && k !== 'line').sort().map((k) => [k, said(v[k])]));
+  };
+  const same = (a, b) => JSON.stringify(said(a.fields)) === JSON.stringify(said(b.fields));
+  const order = (from, other) => [...from.values()].filter((i) => i.kind === 'step' && other.has(i.name)).map((i) => i.name).join();
+  if (order(was, now) !== order(now, was)) add('workflow.steps', ['check', 'the steps run in another order: does one still find what it needs from the others?']);
   for (const [ref, i] of was) if (!now.has(ref)) add(ref, WORKFLOW_RULES[i.kind][0]);
   for (const [ref, i] of now) {
     const old = was.get(ref);
@@ -489,6 +509,9 @@ export async function main(argv = process.argv.slice(2), { out = (l) => console.
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// The real path, so it also runs when started through a link to the
+// skill's folder.
+const startedAs = process.argv[1] && existsSync(process.argv[1]) ? realpathSync(process.argv[1]) : '';
+if (startedAs && import.meta.url === pathToFileURL(startedAs).href) {
   main().then((code) => { process.exitCode = code; });
 }

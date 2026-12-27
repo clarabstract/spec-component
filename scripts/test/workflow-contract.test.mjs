@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import adapter from '../review-adapter.mjs';
 import { folderReader } from 'review-viewer/readers.mjs';
 import { classifyChanges } from '../breaking-changes.mjs';
-import { isTimeZone, parseWorkflowContract, readSchedule, seconds, shortestGap } from '../workflow-contract.mjs';
+import { clockChanges, clockHits, isTimeZone, parseWorkflowContract, readSchedule, seconds, shortestGap } from '../workflow-contract.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(HERE, 'fixtures/workflow');
@@ -44,15 +44,25 @@ test('reads times, schedules and time zones the way every runner does', () => {
 
   assert.deepEqual(readSchedule('*/20 8-18/5 1,15 * *').minutes, [0, 20, 40]);
   assert.deepEqual(readSchedule('*/20 8-18/5 1,15 * *').hours, [8, 13, 18]);
-  for (const bad of ['@daily', '0 6 * *', '60 6 * * *', '0 24 * * *', '0 6 * * MON', '0 6 * * 7', '5/10 * * * *', '9-3 * * * *', '0 6 1 * 1', '0 6 31 2 *', '0 6 ? * *']) {
+  for (const bad of ['@daily', '0 6 * *', '60 6 * * *', '0 24 * * *', '0 6 * * MON', '0 6 * * 7', '5/10 * * * *', '9-3 * * * *', '0 6 1 * 1', '0 6 1-31 * 1', '0 6 15 * 0-6', '0 6 */1 * 1', '0 6 1 * */2', '0 6 31 2 *', '0 6 ? * *']) {
     assert.ok(readSchedule(bad).problem, bad);
   }
   assert.equal(shortestGap([readSchedule('30 6 * * 1-5')]), 86400);
   assert.equal(shortestGap([readSchedule('0 6 * * *'), readSchedule('30 6 * * 1')]), 1800);
   assert.equal(shortestGap([readSchedule('0 23 * * *'), readSchedule('0 0 * * *')]), 3600, 'across midnight');
 
-  for (const good of ['UTC', 'Europe/Paris', 'America/Argentina/Ushuaia']) assert.ok(isTimeZone(good), good);
-  for (const bad of ['CET', 'EST', '+02:00', 'Etc/GMT+2', 'Europe/Nowhere', '', null]) assert.ok(!isTimeZone(bad), String(bad));
+  for (const good of ['UTC', 'Europe/Paris', 'America/Argentina/Ushuaia', 'Asia/Kolkata', 'Africa/Dar_es_Salaam', 'America/Port-au-Prince']) assert.ok(isTimeZone(good), good);
+  for (const bad of ['CET', 'EST', '+02:00', 'Etc/GMT+2', 'Europe/Nowhere', 'Europe/paris', 'EUROPE/Paris', 'Asia/kolkata', '', null]) assert.ok(!isTimeZone(bad), String(bad));
+});
+
+test('finds the starts a change of clocks skips or repeats, in any zone', () => {
+  const hits = (zone, text) => clockHits(readSchedule(text), clockChanges(zone, new Date('2025-01-01T00:00Z'), 2)).map((h) => `${h.date} ${h.time} ${h.twice ? 'twice' : 'never'}`);
+  assert.deepEqual(hits('Europe/Paris', '30 2 * * *'), ['2025-03-30 02:30 never', '2025-10-26 02:30 twice', '2026-03-29 02:30 never', '2026-10-25 02:30 twice']);
+  assert.deepEqual(hits('Europe/Paris', '30 2 * * 1-5'), [], 'they change on a Sunday');
+  assert.deepEqual(hits('Europe/Paris', '30 3 * * *'), []);
+  assert.ok(hits('America/Santiago', '30 23 * * *').some((h) => h.endsWith('twice')), 'late in the evening');
+  assert.ok(hits('Atlantic/Azores', '30 0 * * *').some((h) => h.endsWith('never')), 'just after midnight');
+  assert.deepEqual(hits('UTC', '* * * * *'), []);
 });
 
 test('gives every part of the contract as an item with its reference', () => {
@@ -78,22 +88,22 @@ const CANCEL = '          calls: contracts.room-booking-service.schema.Mutation.
 const REFUSED = {
   'YAML that does not parse': [[['starts:\n', 'starts: [\n']], /Parses: /],
   'a field it does not have': [[['description: >', 'engine: some-runner\ndescription: >']], /Layout: the contract has no field engine/],
-  'no time limit': [[['time-limit:\n  at-most: 15m\n  serves: room-booking:requirements.run.noticed\n', '']], /Layout: the contract has no time-limit/],
+  'no time limit': [[['time-limit:\n  at-most: 15m\n', '']], /Layout: the contract has no time-limit/],
   'a schedule in words': [[['"30 6 * * 1-5"', '"@daily"']], /Layout: schedule of workflow\.starts: "@daily" isn't five fields/],
   'an abbreviated time zone': [[['Europe/Paris', 'CET']], /Layout: time-zone of workflow\.starts/],
   'a time without a unit': [[['at-most: 15m', 'at-most: "15"']], /Layout: at-most of workflow\.time-limit/],
   'an unknown rule for missed starts': [[['missed: once', 'missed: all']], /Layout: missed of workflow\.starts is once or none/],
   'missed starts made up however late': [[['  made-up-within: 4h\n', '']], /Times: missed starts are made up, so made-up-within says how late/],
   'how late, with none made up': [[['missed: once', 'missed: none']], /Times: missed starts aren't made up/],
-  'a warning while it can still run': [[['within: 6h', 'within: 1h']], /Times: a run can take 65 minutes with every try/],
+  'a warning while it can still run': [[['within: 6h', 'within: 1h']], /Times: .*305 minutes after it was due/],
   'an operation it was not given': [[['        - contracts.room-booking-service.schema.Mutation.cancelBooking\n', '']], /Reach: workflow\.steps\.judge-reply\.claude\.answers\.not-needed calls .*cancelBooking, which needs/],
   'an operation nothing calls': [[['schema.Query.bookings\n        -', 'schema.Query.bookings\n        - contracts.room-booking-service.schema.Mutation.holdRoom\n        -']], /Reach: .* lists .*holdRoom, which no step calls/],
   'a role the operation refuses': [[['role: STAFF', 'role: FACILITIES']], /Reach: .*cancelBooking allows STAFF, not FACILITIES/],
   'an operation that does not exist': [[[CANCEL, CANCEL.replace('cancelBooking', 'dropBooking')]], /References: .*dropBooking doesn't resolve/],
   'a need nothing uses': [[['uses: [needs.outside.mailbox, needs.files.room-list]', 'uses: needs.outside.mailbox']], /Reach: workflow\.needs\.files\.room-list is used by nothing/],
   'write access no step needs': [[['one a line.\n      access: read', 'one a line.\n      access: read-write']], /Reach: workflow\.needs\.files\.room-list may be written to/],
-  'a path on one computer': [[['what: Where the list of rooms is.', 'what: Where the list of rooms is, such as D:\\rooms.txt.']], /Portable: D:\\ is a place on one computer/],
-  'a home folder': [[['what: Where the list of rooms is.', 'what: Where it is, such as ~/rooms.txt.']], /Portable: ~\/ is a place/],
+  'a path on one computer': [[['what: Where the list of rooms is.', 'what: Where the list of rooms is, such as D:\\rooms.txt.']], /Portable: D:\\rooms\.txt\S* is a place on one computer/],
+  'a home folder': [[['what: Where the list of rooms is.', 'what: Where it is, such as ~/rooms.txt.']], /Portable: ~\/rooms\.txt\S* is a place/],
   "a file's own path": [[['at: needs.settings.ROOM_LIST', 'at: needs.secrets.BOOKING_KEY']], /References: at of .* names the setting that says where it is/],
   'a change with no word on a repeat': [[['    repeat:\n      is: accepted\n      because: >\n        A run that dies between sending and noting it asks once more.\n', '']], /Repeat: workflow\.steps\.ask-desk changes something, so repeat says why/],
   'a change without a limit': [[['of: steps.ask-desk', 'of: steps.judge-reply']], /Limits: workflow\.steps\.ask-desk changes something, and no limit/],
@@ -103,7 +113,7 @@ const REFUSED = {
   'a Claude step with access of its own': [[['    does: Decides for each reply whether it gives up the room.\n', '    does: Decides for each reply whether it gives up the room.\n    uses: needs.secrets.MAILBOX_KEY\n']], /Claude: workflow\.steps\.judge-reply asks Claude, which is given no tools and no access/],
   'Claude given a secret': [[['from: steps.read-replies', 'from: needs.secrets.MAILBOX_KEY']], /References: given of .* names where it comes from/],
   'Claude given what comes later': [[['from: steps.read-replies', 'from: [steps.read-replies, steps.ask-desk]']], /Claude: workflow\.steps\.judge-reply is given something from workflow\.steps\.ask-desk, which doesn't come before it/],
-  'outside text passed off as the person\'s': [[['reads-outside-text: true', 'reads-outside-text: false']], /Claude: .* is given something from workflow\.steps\.read-replies, so it reads text from outside/],
+  'outside text passed off as the person\'s': [[['reads-outside-text: true', 'reads-outside-text: false']], /Claude: .* is given something from workflow\.steps\.read-replies, which has it from workflow\.needs\.outside\.mailbox, so it reads text from outside/],
   'an effect that is not on the list': [[['effects: changes-records', 'effects: cancels']], /Layout: effects of .* lists what can come of it/],
   'a change passed off as none': [[['effects: changes-records', 'effects: none']], /Claude: .*not-needed calls something that makes a change, so its effects aren't none/],
   'a failure that is not listed': [[['run: failures.no-replies', 'run: failures.no-mail']], /References: failures\.no-mail doesn't resolve/],
@@ -111,9 +121,73 @@ const REFUSED = {
   'nothing said of other failures': [[['      otherwise:\n        does: Nothing is cancelled.\n        run: failures.no-replies\n', '']], /Fails: workflow\.steps\.read-replies relies on something that can fail/],
   'an exit code every workflow uses already': [[['exit-code: 10', 'exit-code: 3']], /Layout: .* an exit code of its own is from 10 to 99/],
   'a failure every workflow has already': [[['  no-replies:\n', '  timed-out:\n']], /Layout: .* every workflow has the failure timed-out already/],
+  'days of the month and of the week together': [[['"30 6 * * 1-5"', '"30 6 1-31 * 1"']], /Layout: .*names days of the month and of the week/],
+  'a start the clocks skip': [[['"30 6 * * 1-5"', '"30 2 * * *"']], /Times: "30 2 \* \* \*" never comes on 20\d\d-03-\d\d and comes twice on 20\d\d-10-\d\d in Europe\/Paris.*such as 1:30/],
+  'one in the evening, where they change then': [[['"30 6 * * 1-5"', '"30 23 * * *"'], ['Europe/Paris', 'America/Santiago']], /Times: "30 23 \* \* \*" comes twice on 20\d\d-04-\d\d in America\/Santiago/],
+  'a warning before a late start is given up': [[['made-up-within: 4h', 'made-up-within: 5h']], /Times: .*finished-by can't be 6h/],
+  'a number another reader takes for something else': [[['exit-code: 10', 'exit-code: 012']], /Layout: exit-code of .* whole number above 0, in plain digits/],
+  'a number in hexadecimal': [[['at-most: 5\n', 'at-most: 0x7fffffff\n']], /Layout: at-most of .* in plain digits/],
+  'a number with an exponent': [[['at-most: 5\n', 'at-most: 1e9\n']], /Layout: at-most of .* in plain digits/],
+  'a zone spelled another way': [[['Europe/Paris', 'Europe/paris']], /Layout: time-zone of workflow\.starts/],
+  'a file at two settings': [[['at: needs.settings.ROOM_LIST', 'at: [needs.settings.ROOM_LIST, needs.settings.ROOM_LIST]']], /Layout: at of .* is one reference, not a list/],
+  'Claude run by two systems': [[['through: needs.outside.model', 'through: [needs.outside.model, needs.outside.desk-chat]']], /Layout: through of .* is one reference, not a list/],
+  'a question answered in two places': [[['    where: needs.outside.desk-chat\n    meanwhile', '    where: [needs.outside.desk-chat, needs.outside.mailbox]\n    meanwhile']], /Layout: where of .* is one reference, not a list/],
+  'a default that is a number': [[['what: Where the list of rooms is.', 'what: How many days.\n      default: 3']], /Layout: default of .* is text: put it in quotes/],
+  'a reason that never is one': [[['        A run that dies between sending and noting it asks once more.', '        It only runs once.']], /Layout: because of .* "only runs once" is never a reason/],
+  'a question asked on every run': [[['again: Never. The booking stays if nobody answers.', 'again: Every run.']], /Layout: again of .* is never every run/],
+  'a change through access that only reads': [[["desk's channel in the office's chat.\n      access: read-write", "desk's channel in the office's chat.\n      access: read"]], /Reach: workflow\.steps\.ask-desk changes something, and nothing it uses may be written to/],
+  'a question put where it can only read': [[['    where: needs.outside.desk-chat\n    meanwhile', '    where: needs.outside.mailbox\n    meanwhile']], /Reach: workflow\.asks\.keep-booking is put in workflow\.needs\.outside\.mailbox, which it may only read/],
+  'progress kept where it can only read': [[['kept-in: needs.outside.desk-chat', 'kept-in: needs.outside.mailbox']], /Reach: workflow\.remembers\.asked-about is put in workflow\.needs\.outside\.mailbox/],
+  'a secret for a system nothing uses': [[['  secrets:\n', '    spare:\n      what: Another system.\n      access: read\n      sends: nothing\n      limits: none known\n  secrets:\n    SPARE_KEY:\n      what: Its key.\n      for: needs.outside.spare\n'], ['  files:\n    room-list:\n      what: The codes of the rooms to look at, one a line.\n      access: read\n      at: needs.settings.ROOM_LIST\n  settings:\n    ROOM_LIST:\n      what: Where the list of rooms is.\n', ''], ['uses: [needs.outside.mailbox, needs.files.room-list]', 'uses: needs.outside.mailbox']], /Reach: workflow\.needs\.secrets\.SPARE_KEY is used by nothing/],
+  'nothing sent to what runs Claude': [[["sends: The text of each reply, without its sender's address.", 'sends: nothing']], /Claude: workflow\.needs\.outside\.model runs Claude, so its sends/],
+  'a step after Claude that does not say what it acts on': [[['    acts-on: steps.judge-reply.claude.answers.unclear\n', '']], /Claude: workflow\.steps\.ask-desk changes something after Claude judged, so acts-on names the answers/],
+  'a step that acts on an answer that leads to nothing': [[['effects: tells-the-person', 'effects: none']], /Claude: workflow\.steps\.ask-desk changes something, and .*unclear, which it acts on, has effects none/],
+  'a step that calls what the answer does not say': [[['    acts-on: steps.judge-reply.claude.answers.unclear\n', '    acts-on: steps.judge-reply.claude.answers.unclear\n    calls: contracts.room-booking-service.schema.Mutation.cancelBooking\n']], /Claude: workflow\.steps\.ask-desk calls .*cancelBooking, which no answer it acts on says/],
+  'telling the person where nothing is asked or told': [[['    acts-on: steps.judge-reply.claude.answers.unclear\n    uses: needs.outside.desk-chat', '    acts-on: steps.judge-reply.claude.answers.unclear\n    uses: [needs.outside.desk-chat, needs.outside.mailbox]'], ['access: read\n      sends: nothing', 'access: read-write\n      sends: nothing']], /Claude: .*ask-desk may write to workflow\.needs\.outside\.mailbox, and .* only tells-the-person/],
+  'a step that acts on a later answer': [[['    uses: [needs.outside.mailbox, needs.files.room-list]\n', '    uses: [needs.outside.mailbox, needs.files.room-list]\n    acts-on: steps.judge-reply.claude.answers.unclear\n']], /Claude: .*read-replies acts on .*unclear, which doesn't come before it/],
+  'an effect nothing brings about': [[[CANCEL, '']], /Claude: .*not-needed has effects changes-records, and neither a call of its own nor a step that acts on it/],
+  'outside text passed on by a step between': [[['  judge-reply:\n    does: Decides', '  pick-text:\n    does: Keeps the text of each reply.\n    serves: room-booking:requirements.holds.released-by-reply\n  judge-reply:\n    does: Decides'], ['from: steps.read-replies', 'from: steps.pick-text'], ['reads-outside-text: true', 'reads-outside-text: false']], /Claude: .* is given something from workflow\.steps\.pick-text, which has it from workflow\.needs\.outside\.mailbox/],
+  'the go-ahead read from where the outside text comes from': [[['access: read\n      sends: nothing', 'access: read-write\n      sends: nothing'], ['    where: needs.outside.desk-chat\n    meanwhile', '    where: needs.outside.mailbox\n    meanwhile'], ['effects: changes-records', 'effects: deletes-for-good\n          only-after: asks.keep-booking']], /Claude: .*not-needed waits for workflow\.asks\.keep-booking, which is answered in workflow\.needs\.outside\.mailbox, where/],
+  'the go-ahead asked of what runs Claude': [[["runs Claude.\n      access: read", "runs Claude.\n      access: read-write"], ['    where: needs.outside.desk-chat\n    meanwhile', '    where: needs.outside.model\n    meanwhile'], ['effects: changes-records', 'effects: deletes-for-good\n          only-after: asks.keep-booking']], /Claude: .* is answered in workflow\.needs\.outside\.model, where/],
   'a requirement nothing serves': [[['    serves:\n      - partly: room-booking:requirements.view.day-plan\n', '    serves: room-booking:requirements.run.noticed\n']], /Coverage: .*view\.day-plan/],
   'a line that is too long': [[['    question: Is this room still needed, with its time and the reply?', '    question: Is this room still needed on that day, with its time and the reply?']], /Width: /],
 };
+const HERE_ONLY = ['/srv/rooms/list.txt', '/usr/local/share/rooms.txt', '/data/rooms.txt', '$HOME/rooms.txt', 'file:///home/x/rooms.txt', 'http://192.168.1.20:8080/rooms', 'http://rooms-pc:8787/rooms', 'rooms-pc:8787', 'nas.local', 'nas.tail1234.ts.net', '"[::1]:80"', '../rooms.txt', '10.0.0.5'];
+test('refuses a place on one computer, however it is written', () => {
+  const list = HERE_ONLY.map((at, i) => `    PLACE_${i}:\n      what: A place.\n      default: ${at}\n`).join('');
+  const { out } = check(['  settings:\n', `  settings:\n${list}`]);
+  for (const at of HERE_ONLY) {
+    const line = `  settings:\n${list}`.split('\n').findIndex((l) => l.endsWith(`default: ${at}`)) + edited().split('\n').indexOf('  settings:') + 1;
+    assert.match(out, new RegExp(`Portable: .*yaml:${line}\\)`), at);
+  }
+  const fine = ['https://rooms.example.com/list', 'and/or', '24/7', 'rooms.txt', 'v1.2.3'];
+  const ok = check(['  settings:\n', `  settings:\n${fine.map((at, i) => `    PLACE_${i}:\n      what: A place.\n      default: ${at}\n`).join('')}`]);
+  assert.doesNotMatch(ok.out, /Portable:/);
+});
+
+test('what every workflow has to have needs no requirement of its own', () => {
+  const { out } = check(['  made-up-within: 4h\n  serves: room-booking:requirements.holds.released-by-reply\n', '  made-up-within: 4h\n'], ['    of: steps.judge-reply\n    serves: room-booking:requirements.run.not-all-at-once\n', '    of: steps.judge-reply\n']);
+  assert.doesNotMatch(out, /Nothing extra/);
+  assert.match(check(['  after: 10m\n  serves: room-booking:requirements.holds.released-by-reply\n', '  after: 10m\n']).out, /Nothing extra: workflow\.retries/);
+});
+
+test('an operation that sends something to a model provider has that as an effect', () => {
+  const dir = copy();
+  const schema = path.join(dir, 'spec/contracts/room-booking-service/schema.graphql');
+  const text = readFileSync(schema, 'utf8');
+  const at = text.indexOf('  cancelBooking(');
+  writeFileSync(schema, text.slice(0, at) + text.slice(at).replace('@allow(', '@calls(provider: "room-booking:model-providers.models-eu", sends: ["entities.booking.properties.holder"])\n    @allow('));
+  const r = spawnSync(process.execPath, [path.join(HERE, '../check-workflow.mjs'), path.join(dir, 'spec')], { encoding: 'utf8' });
+  assert.match(r.stdout, /Claude: .*not-needed calls .*cancelBooking, which sends something to others, so its effects have sends-to-others/);
+});
+
+test('notes a failure no operation it calls declares', () => {
+  const { status, out } = check(['      NotOpen:\n', '      NotThere:\n']);
+  assert.equal(status, 0, out);
+  assert.match(out, /Fails: workflow\.steps\.judge-reply: nothing it calls declares the error NotThere/);
+  assert.doesNotMatch(check().out, /declares the error/);
+});
+
 for (const [what, [swaps, says]] of Object.entries(REFUSED)) {
   test(`refuses ${what}`, () => {
     const { status, out } = check(...swaps);
@@ -142,11 +216,11 @@ test('an answer that removes a record has to say it deletes for good', () => {
   assert.match(check(...remove, ['effects: changes-records', 'effects: deletes-for-good']).out, /has deletes-for-good on Claude's answer alone/);
 });
 
-test('notes a run that can outlast its schedule, and a start at an hour that can be skipped', () => {
-  const { status, out } = check(['"30 6 * * 1-5"', '["*/10 * * * *", "30 2 * * *"]']);
+test('notes a run that can outlast its schedule, and starts every few hours that the clocks can skip', () => {
+  const { status, out } = check(['"30 6 * * 1-5"', '["*/10 * * * *", "30 */2 * * *"]']);
   assert.equal(status, 0, out);
   assert.match(out, /Times: a run can take 15m, longer than the 10 minutes between its closest starts/);
-  assert.match(out, /Times: clocks in Europe\/Paris change at night/);
+  assert.match(out, /Times: "30 \*\/2 \* \* \*" .*Europe\/Paris/);
 });
 
 test('the page shows when it runs, each step with the answers Claude may give, and all it may reach', () => {
@@ -160,6 +234,13 @@ test('the page shows when it runs, each step with the answers Claude may give, a
   assert.equal(section('needs').count, 8);
   assert.match(section('runs').blocks[0].items[0].body, /30 6 \* \* 1-5.*Europe\/Paris/);
   assert.match(section('runs').blocks[0].items[0].fields[0].value, /made up with one run.*less than 4h late/);
+});
+
+test('the page says what a step acts on, and does not guess whether Claude reads text from others', () => {
+  const step = (dir, name) => adapter.doc(adapter.load(dir).model).sections.find((s) => s.key === `step-${name}`).blocks[0].items[0].fields;
+  assert.match(JSON.stringify(step(FIXTURE, 'ask-desk').find((f) => f.label === 'Acts on')), /unclear/);
+  assert.equal(step(copy(['      reads-outside-text: true\n', '']), 'judge-reply').find((f) => f.label === 'Text from outside').value, 'not said');
+  assert.equal(step(copy(['reads-outside-text: true', 'reads-outside-text: "no"']), 'judge-reply').find((f) => f.label === 'Text from outside').value, 'not said');
 });
 
 test('the page still opens on a contract the checker refuses', () => {
@@ -177,17 +258,36 @@ const CHANGED = [
   ['a new secret', [['  secrets:\n', '  secrets:\n    CHAT_KEY:\n      what: What it writes with.\n      for: needs.outside.desk-chat\n']], 'workflow.needs.secrets.CHAT_KEY', 'major'],
   ['a new setting with a default', [['  settings:\n', '  settings:\n    DAYS:\n      what: How far back it looks.\n      default: one\n']], 'workflow.needs.settings.DAYS', 'minor'],
   ['an answer that can do more', [['effects: changes-records', 'effects: [changes-records, sends-to-others]']], 'workflow.steps.judge-reply.claude.answers.not-needed', 'major'],
+  ['a new limit', [['limits:\n', 'limits:\n  spare:\n    counts: Something.\n    at-most: 3\n    of: steps.ask-desk\n']], 'workflow.limits.spare', 'check'],
+  ['another order of steps', [['  ask-desk:\n', '  ask-desk-later:\n'], ['  read-replies:\n', '  ask-desk:\n    does: Asks first.\n  read-replies:\n']], 'workflow.steps', 'check'],
+  ['a secret that opens something else', [['for: needs.outside.mailbox', 'for: needs.outside.desk-chat']], 'workflow.needs.secrets.MAILBOX_KEY', 'major'],
+  ['something sent where nothing was', [['sends: nothing', 'sends: The address of each holder.']], 'workflow.needs.outside.mailbox', 'major'],
+  ['Claude reading text from others', [], 'workflow.steps.judge-reply', 'major', [['reads-outside-text: true', 'reads-outside-text: false']]],
   ['a tighter limit', [['at-most: 5\n', 'at-most: 2\n']], 'workflow.limits.cancelled', 'check'],
   ['another start', [['"30 6 * * 1-5"', '"30 7 * * 1-5"']], 'workflow.starts', 'check'],
   ['another exit code', [['exit-code: 10', 'exit-code: 11']], 'workflow.failures.no-replies', 'major'],
   ['progress kept elsewhere', [['kept-in: needs.outside.desk-chat', 'kept-in: needs.outside.mailbox']], 'workflow.remembers.asked-about', 'major'],
 ];
-for (const [what, swaps, ref, verdict] of CHANGED) {
+for (const [what, swaps, ref, verdict, was = []] of CHANGED) {
   test(`${what} is ${verdict}`, () => {
-    const { changes } = classifyChanges(folderReader(FIXTURE), folderReader(copy(...swaps)), FIXTURE);
+    const { changes } = classifyChanges(folderReader(copy(...was)), folderReader(copy(...swaps)), FIXTURE);
     assert.ok(changes.some((c) => c.ref === ref && c.verdict === verdict), JSON.stringify(changes));
   });
 }
+
+test('says what became of access beyond what it uses, and that Claude reads other text', () => {
+  const why = (was, now, ref) => classifyChanges(folderReader(copy(...was)), folderReader(copy(...now)), FIXTURE).changes.filter((c) => c.ref === ref).map((c) => `${c.verdict}: ${c.why}`).join('\n');
+  const without = [['      extra-access: >\n        Its keys open the whole mailbox, not only the replies.\n', '']];
+  assert.match(why(without, [], 'workflow.needs.outside.mailbox'), /^major: it now gets more access than it uses/);
+  assert.match(why([], without, 'workflow.needs.outside.mailbox'), /^minor: it no longer gets more access than it uses/m);
+  assert.match(why([], [['Its keys open the whole mailbox, not', 'Its keys open every mailbox, not']], 'workflow.needs.outside.mailbox'), /^major: the access it gets beyond what it uses changed/);
+  assert.match(why([['reads-outside-text: true', 'reads-outside-text: false']], [], 'workflow.steps.judge-reply'), /can now have been written by others/);
+});
+
+test('fields in another order are no change', () => {
+  const moved = copy(['  times: 2\n  after: 10m\n', '  after: 10m\n  times: 2\n'], ['      is: safe\n      because: >\n        A cancelled booking can\'t be cancelled again: the service\n        answers NotOpen, which counts as done.\n', '      because: >\n        A cancelled booking can\'t be cancelled again: the service\n        answers NotOpen, which counts as done.\n      is: safe\n'], ['uses: [needs.outside.mailbox, needs.files.room-list]', 'uses: [needs.files.room-list, needs.outside.mailbox]']);
+  assert.deepEqual(classifyChanges(folderReader(FIXTURE), folderReader(moved), FIXTURE).changes, []);
+});
 
 test('rewrapping, moving a line or serving another requirement is no change', () => {
   const dir = copy(['description: >\n  Each working morning, cancels', '\ndescription: >\n  Each working\n  morning, cancels'], ['    of: steps.judge-reply\n    serves: room-booking:requirements.run.not-all-at-once', '    of: steps.judge-reply\n    serves: room-booking:requirements.run.noticed']);

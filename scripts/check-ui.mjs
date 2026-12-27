@@ -29,7 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseGraphql } from 'graphql';
 import { parse as parseYaml } from 'yaml';
-import { startChecks } from './contract-checks.mjs';
+import { errorsOf, startChecks } from './contract-checks.mjs';
 import { MOBILE_RULES, UI_REFERENCE, findUiContract, isMobileRule, parseUiContract } from './ui-contract.mjs';
 
 const checks = startChecks('check-ui');
@@ -72,17 +72,7 @@ function declaredErrors(callee, type, operation) {
   }
   const definitions = schemas.get(callee);
   if (!definitions) return null;
-  const named = (t) => (t.kind === 'NamedType' ? t.name.value : named(t.type));
-  const field = (of, name) => definitions.filter((d) => d.name?.value === of && d.fields).flatMap((d) => d.fields).find((f) => f.name.value === name);
-  const result = field(type, operation);
-  if (!result) return null;
-  const errors = field(named(result.type), 'errors');
-  if (!errors) return [];
-  const of = named(errors.type);
-  const union = definitions.find((d) => d.kind === 'UnionTypeDefinition' && d.name.value === of);
-  if (union) return union.types.map((t) => t.name.value);
-  const implementing = definitions.filter((d) => d.interfaces?.some((i) => i.name.value === of)).map((d) => d.name.value);
-  return implementing.length ? implementing : [of];
+  return errorsOf(definitions, type, operation);
 }
 
 const hasSchema = (reference) => fs.existsSync(path.join(specDir, 'contracts', reference.split('.')[1], 'schema.graphql'));

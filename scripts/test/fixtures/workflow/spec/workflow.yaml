@@ -11,7 +11,6 @@ starts:
   serves: room-booking:requirements.holds.released-by-reply
 time-limit:
   at-most: 15m
-  serves: room-booking:requirements.run.noticed
 retries:
   times: 2
   after: 10m
@@ -97,7 +96,7 @@ steps:
         unclear:
           means: The reply could mean either.
           then: The front desk is asked, and the booking stays.
-          effects: none
+          effects: tells-the-person
           serves: room-booking:requirements.holds.unclear-asked
     repeat:
       is: safe
@@ -117,6 +116,7 @@ steps:
     serves: room-booking:requirements.holds.released-by-reply
   ask-desk:
     does: Asks the front desk about each unclear reply.
+    acts-on: steps.judge-reply.claude.answers.unclear
     uses: needs.outside.desk-chat
     changes: One message for each unclear reply not asked about yet.
     repeat:

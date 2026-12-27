@@ -25,7 +25,7 @@ export const BUILT_IN_FAILURES = { failed: 1, 'over-limit': 3, 'timed-out': null
 const FIRST_EXIT_CODE = 10;
 const LAST_EXIT_CODE = 99;
 
-export const EFFECTS = ['none', 'changes-records', 'deletes-for-good', 'spends-money', 'gives-access', 'sends-to-others'];
+export const EFFECTS = ['none', 'tells-the-person', 'changes-records', 'deletes-for-good', 'spends-money', 'gives-access', 'sends-to-others'];
 /** What Claude's answer alone never leads to once it has read text from outside. */
 export const NEVER_ALONE = ['deletes-for-good', 'spends-money', 'gives-access', 'sends-to-others'];
 
@@ -45,26 +45,26 @@ const FIELDS = {
   'finished-by': { within: ['duration', true], serves: ['serves', false] },
   service: { role: ['text', true], operations: ['refs', true], 'extra-access': ['text', false], serves: ['serves', false] },
   outside: { what: ['text', true], access: ['choice', true, ['read', 'read-write']], sends: ['text', true], limits: ['text', true], 'extra-access': ['text', false], serves: ['serves', false] },
-  file: { what: ['text', true], access: ['choice', true, ['read', 'write', 'read-write']], at: ['refs', true], 'extra-access': ['text', false], serves: ['serves', false] },
+  file: { what: ['text', true], access: ['choice', true, ['read', 'write', 'read-write']], at: ['ref', true], 'extra-access': ['text', false], serves: ['serves', false] },
   setting: { what: ['text', true], default: ['text', false], serves: ['serves', false] },
   secret: { what: ['text', true], for: ['refs', true], serves: ['serves', false] },
-  step: { does: ['text', true], when: ['text', false], uses: ['refs', false], calls: ['refs', false], claude: ['claude', false], changes: ['text', false], repeat: ['repeat', false], fails: ['fails', false], serves: ['serves', false] },
-  claude: { judges: ['text', true], through: ['refs', true], given: ['given', true], 'reads-outside-text': ['flag', true], answers: ['items', true] },
+  step: { does: ['text', true], when: ['text', false], 'acts-on': ['answers', false], uses: ['refs', false], calls: ['refs', false], claude: ['claude', false], changes: ['text', false], repeat: ['repeat', false], fails: ['fails', false], serves: ['serves', false] },
+  claude: { judges: ['text', true], through: ['ref', true], given: ['given', true], 'reads-outside-text': ['flag', true], answers: ['items', true] },
   given: { what: ['text', true], from: ['refs', true] },
   answer: { means: ['text', true], then: ['text', true], effects: ['effects', true], calls: ['refs', false], approves: ['text', false], 'only-after': ['refs', false], serves: ['serves', false] },
-  repeat: { is: ['choice', true, ['safe', 'accepted']], because: ['text', true] },
+  repeat: { is: ['choice', true, ['safe', 'accepted']], because: ['reason', true] },
   failing: { does: ['text', true], run: ['text', true] },
   limit: { counts: ['text', true], 'at-most': ['count', true], of: ['refs', true], serves: ['serves', false] },
-  remembered: { what: ['text', true], 'kept-in': ['refs', true], serves: ['serves', false] },
-  ask: { question: ['text', true], where: ['refs', true], meanwhile: ['text', true], again: ['text', true], serves: ['serves', false] },
+  remembered: { what: ['text', true], 'kept-in': ['ref', true], serves: ['serves', false] },
+  ask: { question: ['text', true], where: ['ref', true], meanwhile: ['text', true], again: ['again', true], serves: ['serves', false] },
   tell: { what: ['text', true], when: ['text', true], where: ['refs', true], serves: ['serves', false] },
   failure: { when: ['text', true], 'exit-code': ['count', true], serves: ['serves', false] },
 };
 const NEEDS = { services: 'service', outside: 'outside', files: 'file', settings: 'setting', secrets: 'secret' };
 const LISTS = { limits: 'limit', remembers: 'remembered', asks: 'ask', tells: 'tell', failures: 'failure' };
 const SINGLE = ['starts', 'time-limit', 'retries', 'finished-by'];
-/** Items that serve whatever the steps that use them do, so they need no `serves`. */
-export const SUPPORTING = [...Object.values(NEEDS), 'failure', 'answer'];
+/** Items that need no `serves`: those that serve whatever the steps that use them do, and those every contract has to have, whose numbers follow from no statement. */
+export const SUPPORTING = [...Object.values(NEEDS), 'failure', 'answer', 'starts', 'time-limit', 'finished-by', 'limit'];
 
 const UNIT = { s: 1, m: 60, h: 3600, d: 86400 };
 /** `90s`, `20m`, `6h` or `2d` in seconds, or null. */
@@ -94,10 +94,11 @@ export function readSchedule(text) {
     fields.push([...values].sort((a, b) => a - b));
   }
   const [minutes, hours, days, months, weekdays] = fields;
-  if (days.length < 31 && weekdays.length < 7) return { problem: `"${text}" names days of the month and of the week, which runners combine differently: use one, or a list of schedules` };
+  // by how they're written: runners look for a literal *, not for a range that comes to the same
+  if (parts[2] !== '*' && parts[4] !== '*') return { problem: `"${text}" names days of the month and of the week, which runners combine differently: write one of them as *, or use a list of schedules` };
   const longest = Math.max(...months.map((m) => new Date(Date.UTC(2024, m, 0)).getUTCDate()));
   if (days[0] > longest) return { problem: `"${text}" never comes: none of its months has a day ${days[0]}` };
-  return { minutes, hours, days, months, weekdays };
+  return { text: parts.join(' '), minutes, hours, days, months, weekdays, everyFewHours: /[*/-]/.test(parts[1]) };
 }
 
 /** The shortest time between two starts of these schedules, in seconds, by the calendar: a change of clocks isn't counted. */
@@ -118,13 +119,62 @@ export function shortestGap(schedules) {
   return gap * 60;
 }
 
-/** A place's name, such as Europe/Paris, or UTC: an offset or an abbreviation doesn't follow its clock changes. */
+const MINUTE = 60000;
+const DAY_MS = 24 * 60 * MINUTE;
+/** When a zone's clocks change in the years from a date: [{ at, before, after }], the moment, and the offsets in minutes. */
+export function clockChanges(zone, from, years) {
+  const format = new Intl.DateTimeFormat('en', { timeZone: zone, timeZoneName: 'longOffset' });
+  const offset = (ms) => {
+    const [, sign, h, m] = /GMT(?:([+-])(\d+):(\d+))?/.exec(format.format(ms));
+    return sign ? (sign === '-' ? -1 : 1) * (Number(h) * 60 + Number(m)) : 0;
+  };
+  const found = [];
+  const first = Math.floor(from.getTime() / DAY_MS) * DAY_MS;
+  let before = offset(first);
+  for (let day = first + DAY_MS; day <= first + years * 365.25 * DAY_MS; day += DAY_MS) {
+    const after = offset(day);
+    if (after === before) continue;
+    let [low, high] = [day - DAY_MS, day];
+    while (high - low > MINUTE) {
+      const middle = Math.floor((low + high) / 2 / MINUTE) * MINUTE;
+      if (offset(middle) === before) low = middle;
+      else high = middle;
+    }
+    found.push({ at: high, before, after });
+    before = after;
+  }
+  return found;
+}
+
+/** The starts of a schedule that those changes skip or repeat: [{ date, time, hour, twice }], one for each change it meets. */
+export function clockHits(schedule, changes) {
+  return changes.flatMap(({ at, before, after }) => {
+    // the local times that never come, or come twice, written as if they were UTC
+    const end = at + Math.max(before, after) * MINUTE;
+    for (let ms = at + Math.min(before, after) * MINUTE; ms < end; ms += MINUTE) {
+      const d = new Date(ms);
+      if (schedule.minutes.includes(d.getUTCMinutes()) && schedule.hours.includes(d.getUTCHours()) && schedule.days.includes(d.getUTCDate())
+        && schedule.months.includes(d.getUTCMonth() + 1) && schedule.weekdays.includes(d.getUTCDay())) {
+        const [date, time] = d.toISOString().split('T');
+        return [{ date, time: time.slice(0, 5), hour: d.getUTCHours(), twice: after < before }];
+      }
+    }
+    return [];
+  });
+}
+
+/**
+ * A place's name, such as Europe/Paris, or UTC: an offset or an abbreviation
+ * doesn't follow its clock changes. Spelled as the time zone list has it,
+ * because some runners look it up as a file.
+ */
 export function isTimeZone(name) {
   if (name !== 'UTC' && !/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)+$/.test(name ?? '')) return false;
   if (/^Etc\//.test(name)) return false;
   try {
-    new Intl.DateTimeFormat('en', { timeZone: name });
-    return true;
+    const known = new Intl.DateTimeFormat('en', { timeZone: name }).resolvedOptions().timeZone;
+    // another name of a zone comes back as that zone, so only its capitals can be looked at
+    return known.toLowerCase() === name.toLowerCase() ? known === name : !/(^|[/_])(?!(es|of|au)_)[a-z]/.test(name);
   } catch {
     return false;
   }
@@ -147,7 +197,7 @@ const textOf = (node) => (isScalar(node) && typeof node.value === 'string' && no
  *             durations (see seconds), [text] for `schedule` and `effects`,
  *             { is, because } for `repeat`, [{ error, does, run, line }] for
  *             `fails`, and { judges, through, given, reads-outside-text }
- *             for `claude`
+ *             for `claude`; `acts-on` is empty when it is written as nothing
  *   problems  [{ check, message, line }], what doesn't fit the layout
  */
 export function parseWorkflowContract(source) {
@@ -166,12 +216,14 @@ export function parseWorkflowContract(source) {
 
   // How each form of field is read: (node, where, line, choices) => value, null once a problem is said.
   const FORMS = {
-    text: (node, where, line) => textOf(node) ?? problem(`${where} is text`, line) ?? null,
+    text: (node, where, line) => textOf(node) ?? problem(`${where} is text${isScalar(node) && ['number', 'boolean'].includes(typeof node.value) ? ': put it in quotes' : ', and not empty'}`, line) ?? null,
+    reason: (node, where, line) => (/\bonly runs once\b/i.test(textOf(node) ?? '') ? problem(`${where}: that it "only runs once" is never a reason, because a run can be repeated`, line) ?? null : FORMS.text(node, where, line)),
+    again: (node, where, line) => (/^(on |at |in |with )?every run\b/i.test(textOf(node) ?? '') ? problem(`${where} is never every run: say when it is asked once more`, line) ?? null : FORMS.text(node, where, line)),
     choice: (node, where, line, choices) => (choices.includes(textOf(node)) ? textOf(node) : problem(`${where} is ${choices.join(' or ')}`, line) ?? null),
     flag: (node, where, line) => (isScalar(node) && typeof node.value === 'boolean' ? node.value : problem(`${where} is true or false`, line) ?? null),
-    count: (node, where, line) => (isScalar(node) && Number.isInteger(node.value) && node.value > 0 ? node.value : problem(`${where} is a whole number above 0`, line) ?? null),
+    count: (node, where, line) => (isScalar(node) && Number.isInteger(node.value) && /^[1-9]\d*$/.test(node.source) ? node.value : problem(`${where} is a whole number above 0, in plain digits`, line) ?? null),
     duration: (node, where, line) => (seconds(textOf(node)) ? textOf(node) : problem(`${where} is a time such as 90s, 20m, 6h or 2d`, line) ?? null),
-    zone: (node, where, line) => (isTimeZone(textOf(node)) ? textOf(node) : problem(`${where} is a place's time zone, such as Europe/Paris, or UTC`, line) ?? null),
+    zone: (node, where, line) => (isTimeZone(textOf(node)) ? textOf(node) : problem(`${where} is a place's time zone, such as Europe/Paris, spelled as the time zone list has it, or UTC`, line) ?? null),
     schedules(node, where, line) {
       const all = texts(node);
       if (!all.length || all.includes(null)) problem(`${where} is a schedule in quotes, or a list of them`, line);
@@ -192,6 +244,11 @@ export function parseWorkflowContract(source) {
       if (!all.length || all.some((r) => !r.reference)) problem(`${where} is a reference, or a list of them`, line);
       return all.filter((r) => r.reference);
     },
+    ref(node, where, line) {
+      if (isSeq(node)) problem(`${where} is one reference, not a list`, line);
+      return FORMS.refs(node, where, line);
+    },
+    answers: (node, where, line) => (textOf(node) === 'nothing' ? [] : FORMS.refs(node, where, line)),
     serves: (node, where) => listOf(node).flatMap((n) => {
       const partly = isMap(n) && n.items.length === 1 ? textOf(n.get('partly', true)) : null;
       const reference = partly ?? textOf(n);

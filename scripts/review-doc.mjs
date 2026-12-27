@@ -763,6 +763,7 @@ const WORKFLOW_WORDS = {
 };
 const EFFECT_WORDS = {
   none: 'changes nothing',
+  'tells-the-person': 'asks or tells the person something',
   'changes-records': 'changes records',
   'deletes-for-good': 'deletes something for good',
   'spends-money': 'spends money',
@@ -793,7 +794,7 @@ function workflowDoc(model) {
     'time-limit': (f) => `A run is stopped after ${f['at-most']}, with everything it started, and counts as failed.`,
     retries: (f) => `A run that fails is tried again, up to ${plural(f.times, 'time')}, ${f.after} after it ended.`,
     'finished-by': (f) => `The person is told when no run has finished within ${f.within} of a start, even if the computer is off.`,
-    limit: (f) => `At most ${f['at-most']} in one run: ${asProse(f.counts ?? '')} A run about to go over stops before changing anything more, and the person is told.`,
+    limit: (f) => `At most ${f['at-most']} for one start, all its tries together: ${asProse(f.counts ?? '')} A run about to go over stops before changing anything more, and the person is told.`,
     failure: (f) => `${asProse(f.when ?? '')} The run ends with exit code ${f['exit-code']}.`,
   };
   const said = (i) => {
@@ -814,12 +815,13 @@ function workflowDoc(model) {
         prose('Default', f.default),
         field('Where', links(f.at ?? f.where)),
         field('For', links(f.for)),
+        f['acts-on'] && field('Acts on', f['acts-on'].length ? links(f['acts-on']) : 'nothing Claude answered'),
         field('Uses', links(f.uses)),
         field('Calls', links(f.calls)),
         c && prose('Claude judges', c.judges),
         c && field('Claude runs at', links(c.through)),
         c && field('Claude is given', (c.given ?? []).map((g) => `${asProse(g.what ?? '')} From ${links(g.from).join(' and ')}`)),
-        c && field('Text from outside', c['reads-outside-text'] ? 'yes: someone else can have written what Claude reads' : 'no'),
+        c && field('Text from outside', { true: 'yes: someone else can have written what Claude reads', false: 'no' }[c['reads-outside-text']] ?? 'not said'),
         prose('Then', f.then),
         field('Can lead to', f.effects?.map((e) => EFFECT_WORDS[e])),
         prose('Claude approves alone', f.approves),
