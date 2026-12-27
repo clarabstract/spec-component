@@ -28,9 +28,11 @@ contracts:
     in its contract, which says who may add, change and remove it;
     the person is asked if the requirements don't say. Every tenant
     can read all of it, so nothing private to one tenant belongs
-    there. Only those named can write it, but someone given such a
-    role in any one tenant can change it for all of them. Anything
-    not marked stays with one tenant.
+    there. Nobody but those named can write it, not even a tenant's
+    owner or admin, but someone given a named role in any one tenant
+    can change it for all of them. Anything not marked stays with
+    one tenant, and data already kept that way becomes shared only
+    with the person's yes.
   trace-to-requirements: >
     For any requirement, someone can find what in each responsible
     component's contract promises it, and what in its code carries
@@ -105,13 +107,14 @@ workflows:
   claude-stays-in-bounds: >
     Where a workflow has Claude judge something, its contract lists
     the answers Claude may give and what each can lead to, including
-    anything Claude may approve alone. Nothing outside that list can
-    happen, whatever Claude answers, and an answer that doesn't fit
-    changes nothing. Text in a web page or message could still talk
-    Claude into a wrong answer that is on the list. So where Claude
-    has read text from outside, its answer alone never deletes for
-    good, spends money, gives access or sends anything to someone
-    else.
+    anything Claude may approve alone. Claude can only answer, not
+    fetch, send or change anything itself; nothing outside that list
+    can happen, and an answer that doesn't fit changes nothing. Text
+    in a web page or message could still talk Claude into a wrong
+    answer that is on the list. So where Claude has read text
+    someone else wrote, or anything made from it, its answer alone
+    never deletes for good, spends money, gives access or sends
+    anything to someone else.
   failure-noticed: >
     The person is told when a workflow fails, without having to
     look, and can see when each run started, how it ended and why. A
@@ -125,8 +128,10 @@ workflows:
     goes on a schedule until that is so. So a workflow that is
     misled by something it reads, or broken into, can't take over
     the computer or use an account no workflow was given. Workflows
-    on the same computer aren't walled off from each other: one that
-    is broken into could use the access given to the others there.
+    on the same computer aren't walled off from each other or from
+    what runs them: one that is broken into could use the access
+    given to the others there and the key for messages to the
+    person, but can't rewrite itself, the others or what runs them.
   nothing-leaks: >
     A failure message says only which workflow failed, when, and
     what kind of failure it was. It never holds a credential,
