@@ -175,6 +175,11 @@ const REFUSED = {
   'a step that acts on an answer that leads to nothing': [[['effects: tells-the-person', 'effects: none']], /Claude: workflow\.steps\.ask-desk changes something, and .*unclear, which it acts on, has effects none/],
   'a step that calls what the answer does not say': [[['    acts-on: steps.judge-reply.claude.answers.unclear\n', '    acts-on: steps.judge-reply.claude.answers.unclear\n    calls: contracts.room-booking-service.schema.Mutation.cancelBooking\n']], /Claude: workflow\.steps\.ask-desk calls .*cancelBooking, which no answer it acts on says/],
   'telling the person where nothing is asked or told': [[['    acts-on: steps.judge-reply.claude.answers.unclear\n    uses: needs.outside.desk-chat', '    acts-on: steps.judge-reply.claude.answers.unclear\n    uses: [needs.outside.desk-chat, needs.outside.mailbox]'], ['access: read\n      sends: nothing', 'access: read-write\n      sends: nothing']], /Claude: .*ask-desk may write to workflow\.needs\.outside\.mailbox, and .* only tells-the-person/],
+  'a step after Claude that says it acts on nothing, and may build on the answer': [[['    acts-on: steps.judge-reply.claude.answers.unclear\n', '    acts-on: nothing\n']], /Claude: workflow\.steps\.ask-desk changes something and says it acts on nothing, and it builds on workflow\.steps\.judge-reply, where Claude judged/],
+  'the same, through a step between': [[['    acts-on: steps.judge-reply.claude.answers.unclear\n', '    acts-on: nothing\n    builds-on: steps.sort\n'], ['  ask-desk:\n    does: Asks', '  sort:\n    does: Sorts the answers.\n    builds-on: steps.judge-reply\n    serves: room-booking:requirements.holds.released-by-reply\n  ask-desk:\n    does: Asks']], /Claude: workflow\.steps\.ask-desk changes something and says it acts on nothing/],
+  'a step that writes to an outside system, on an answer that only changes records': [[['    acts-on: steps.judge-reply.claude.answers.unclear\n    uses: needs.outside.desk-chat', '    acts-on: [steps.judge-reply.claude.answers.unclear, steps.judge-reply.claude.answers.not-needed]\n    uses: [needs.outside.desk-chat, needs.outside.mailbox]'], ['access: read\n      sends: nothing', 'access: read-write\n      sends: nothing']], /Claude: .*ask-desk may write to workflow\.needs\.outside\.mailbox, which someone else runs, so the effects of .*unclear and .*not-needed, which it acts on, have sends-to-others/],
+  'a step that hands Claude something and says it has it from nowhere': [[['  judge-reply:\n    does: Decides', '  pick-text:\n    does: Keeps the text of each reply.\n    builds-on: nothing\n    serves: room-booking:requirements.holds.released-by-reply\n  judge-reply:\n    does: Decides'], ['from: steps.read-replies', 'from: steps.pick-text'], NOT_OUTSIDE], /Claude: workflow\.steps\.pick-text hands on something Claude is given, and says it has it from nowhere/],
+  'the same, one step further back': [[['  judge-reply:\n    does: Decides', '  pick-text:\n    does: Keeps the text of each reply.\n    builds-on: nothing\n    serves: room-booking:requirements.holds.released-by-reply\n  sort-text:\n    does: Sorts it.\n    builds-on: steps.pick-text\n    serves: room-booking:requirements.holds.released-by-reply\n  judge-reply:\n    does: Decides'], ['from: steps.read-replies', 'from: steps.sort-text'], NOT_OUTSIDE], /Claude: workflow\.steps\.pick-text hands on something Claude is given/],
   'a step that acts on a later answer': [[['    uses: [needs.outside.mailbox, needs.files.room-list]\n', '    uses: [needs.outside.mailbox, needs.files.room-list]\n    acts-on: steps.judge-reply.claude.answers.unclear\n']], /Claude: .*read-replies acts on .*unclear, which doesn't come before it/],
   'an effect nothing brings about': [[[CANCEL, '']], /Claude: .*not-needed has effects changes-records, and neither a call of its own nor a step that acts on it/],
   'outside text passed on by a step between': [[['  judge-reply:\n    does: Decides', '  pick-text:\n    does: Keeps the text of each reply.\n    serves: room-booking:requirements.holds.released-by-reply\n  judge-reply:\n    does: Decides'], ['from: steps.read-replies', 'from: steps.pick-text'], ['reads-outside-text: true', 'reads-outside-text: false']], /Claude: .* is given something from workflow\.steps\.pick-text, which has it from workflow\.needs\.outside\.mailbox/],
@@ -184,7 +189,7 @@ const REFUSED = {
   'a source others can write, passed on by a step between': [[...PASSED_ON, ['      others-can-write: false\n', '      others-can-write: true\n'], NOT_OUTSIDE], /Claude: .*judge-reply is given something from workflow\.steps\.count-rooms, which has it from workflow\.needs\.files\.room-list, so it reads text from outside/],
   'a service it does not say others can have written': [[ROOM_CODES, ['from: needs.files.room-list', 'from: needs.services.room-booking-service'], ['      others-can-write: true\n', ''], NOT_OUTSIDE], /Claude: .*is given something from workflow\.needs\.services\.room-booking-service, so it reads text from outside/],
   'a setting it does not say others can have written': [[ROOM_CODES, ['from: needs.files.room-list', 'from: needs.settings.ROOM_LIST'], NOT_OUTSIDE], /Claude: .*nothing says only the person can have written workflow\.needs\.settings\.ROOM_LIST/],
-  'what a step has from an earlier one, when it does not say it uses nothing of it': [[...PASSED_ON, ['    builds-on: nothing\n', ''], NOT_OUTSIDE], /Claude: .*from workflow\.steps\.count-rooms, which has it from workflow\.needs\.outside\.mailbox, so/],
+  'what a step has from an earlier one, when it does not say it uses nothing of it': [[...PASSED_ON, ['    builds-on: nothing\n', ''], NOT_OUTSIDE], /Claude: .*from workflow\.steps\.count-rooms, which has it from workflow\.needs\.outside\.mailbox, so it reads text from outside: if workflow\.steps\.count-rooms uses nothing of that, its builds-on says which steps it does use/],
   "a summary of others' text given to a second Claude step": [[...SECOND_JUDGE], /Claude: workflow\.steps\.judge-again is given something from workflow\.steps\.judge-reply, so it reads text from outside/],
   "others' text written where only the person is said to write": [[WRITES_FILE, ['uses: needs.outside.desk-chat', 'uses: [needs.outside.desk-chat, needs.files.room-list]']], /Claude: workflow\.steps\.ask-desk can put text others wrote, or something made from it, in workflow\.needs\.files\.room-list, so others-can-write is true there/],
   "others' text written to a service by what Claude answers": [[['      others-can-write: true\n', '      others-can-write: false\n']], /Claude: .*not-needed can put text others wrote, .* in workflow\.needs\.services\.room-booking-service/],
@@ -198,7 +203,7 @@ const REFUSED = {
   'a requirement nothing serves': [[['    serves:\n      - partly: room-booking:requirements.view.day-plan\n', '    serves: room-booking:requirements.run.noticed\n']], /Coverage: .*view\.day-plan/],
   'a line that is too long': [[['    question: Is this room still needed, with its time and the reply?', '    question: Is this room still needed on that day, with its time and the reply?']], /Width: /],
 };
-const HERE_ONLY = ['/srv/rooms/list.txt', '/usr/local/share/rooms.txt', '/data/rooms.txt', '$HOME/rooms.txt', 'file:///home/x/rooms.txt', 'http://192.168.1.20:8080/rooms', 'http://rooms-pc:8787/rooms', 'rooms-pc:8787', 'nas.local', 'nas.tail1234.ts.net', '"[::1]:80"', '../rooms.txt', '10.0.0.5'];
+const HERE_ONLY = ['/srv/rooms/list.txt', '/usr/local/share/rooms.txt', '/data/rooms.txt', '$HOME/rooms.txt', 'file:///home/x/rooms.txt', 'http://192.168.1.20:8080/rooms', 'http://rooms-pc:8787/rooms', 'rooms-pc:8787', 'rooms-pc:80/list', 'nas.local', 'nas.tail1234.ts.net', '"[::1]:80"', '../rooms.txt', '10.0.0.5'];
 test('refuses a place on one computer, however it is written', () => {
   const list = HERE_ONLY.map((at, i) => `    PLACE_${i}:\n      what: A place.\n      default: ${at}\n`).join('');
   const { out } = check(['  settings:\n', `  settings:\n${list}`]);
@@ -206,7 +211,7 @@ test('refuses a place on one computer, however it is written', () => {
     const line = `  settings:\n${list}`.split('\n').findIndex((l) => l.endsWith(`default: ${at}`)) + edited().split('\n').indexOf('  settings:') + 1;
     assert.match(out, new RegExp(`Portable: .*yaml:${line}\\)`), at);
   }
-  const fine = ['https://rooms.example.com/list', 'and/or', '24/7', 'rooms.txt', 'v1.2.3'];
+  const fine = ['https://rooms.example.com/list', 'and/or', '24/7', 'rooms.txt', 'v1.2.3', 'The /v1/messages/ and POST /rooms/list calls of the mail API.', 'Mail with priority:10 or higher.', '/api/rooms/list'];
   const ok = check(['  settings:\n', `  settings:\n${fine.map((at, i) => `    PLACE_${i}:\n      what: A place.\n      default: ${at}\n`).join('')}`]);
   assert.doesNotMatch(ok.out, /Portable:/);
 });
@@ -214,7 +219,7 @@ test('refuses a place on one computer, however it is written', () => {
 test('takes what only the person can have written, straight or through a step, and asks for a look at who can write it', () => {
   for (const swaps of [[ROOM_CODES], PASSED_ON]) {
     const { out } = check(...swaps, NOT_OUTSIDE, ['effects: changes-records', 'effects: deletes-for-good']);
-    assert.doesNotMatch(out, /Claude: workflow\.steps/);
+    assert.doesNotMatch(out, /reads text from outside|on Claude's answer alone/);
     assert.match(out, /Claude: workflow\.needs\.files\.room-list: check by hand that nobody but the person can have written what is in it, nor anything it was made from/);
   }
   assert.doesNotMatch(check(['      others-can-write: false\n', '']).out, /nobody but the person/);
@@ -237,6 +242,20 @@ test('asks for a look at each file it may write, and lets its own data be called
   assert.equal(status, 0, out);
   assert.match(out, /Reach: workflow\.needs\.files\.room-list: whoever schedules the workflow keeps programs and the runner's files out of the place it may write/);
   assert.doesNotMatch(check().out, /whoever schedules/);
+});
+
+test('asks for a look at what it takes on the word of whoever wrote the contract', () => {
+  const notes = (...swaps) => check(...swaps).out.split('\n').filter((l) => /check by hand/.test(l)).length;
+  const usual = notes();
+  assert.match(check(...PASSED_ON).out, /Claude: workflow\.steps\.count-rooms builds on nothing: check by hand that it uses nothing of an earlier step/);
+  assert.equal(notes(...PASSED_ON), usual + 1);
+  const housekeeping = check(['    acts-on: steps.judge-reply.claude.answers.unclear\n', '    acts-on: nothing\n    builds-on: steps.read-replies\n'], ['effects: tells-the-person', 'effects: none']);
+  assert.match(housekeeping.out, /Claude: workflow\.steps\.ask-desk acts on nothing: check by hand that no answer of Claude's decides whether or how it runs/);
+  assert.equal(housekeeping.status, 0, housekeeping.out);
+  const asked = check(['effects: changes-records', 'effects: [changes-records, deletes-for-good]\n          only-after: asks.keep-booking']);
+  assert.equal(asked.status, 0, asked.out);
+  assert.match(asked.out, /Claude: .*not-needed waits for workflow\.asks\.keep-booking: check by hand that only the person can answer there, that the question is about deletes-for-good, and that what happens meanwhile doesn't do it already/);
+  assert.doesNotMatch(check(['effects: tells-the-person', 'effects: tells-the-person\n          only-after: asks.keep-booking']).out, /waits for .*check by hand/);
 });
 
 test('what every workflow has to have needs no requirement of its own', () => {

@@ -261,7 +261,7 @@ written-by:
 
 `global` is different: fixed reference data, such as a list of countries, that is the same for every tenant and that the service only reads. Use `every-tenant` when an operation adds, changes or removes records, or when their history is kept.
 
-An entity that already exists becomes `every-tenant` only when the person has said yes to that change: what was private to a tenant can then be read by every tenant, and that can't be taken back. The yes is a `told` entry for the entity in the provenance record, made for this change, and `goes-ahead.mjs` waits without it.
+An entity that already exists becomes `every-tenant` or `global` only when the person has said yes to that change: what was private to a tenant can then be read by every tenant, and that can't be taken back. The yes is a `told` entry for the entity in the provenance record, made for this change, and `goes-ahead.mjs` waits without it.
 
 ### How lifecycles work
 

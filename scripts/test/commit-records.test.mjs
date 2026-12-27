@@ -6,7 +6,20 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, stringify } from 'yaml';
-import { commitRecords, kindOf, IGNORE_LINES, RECORD_FILES } from '../commit-records.mjs';
+import { updateTicks } from 'review-viewer/review-files.mjs';
+import { commitRecords as commitWith, kindOf, IGNORE_LINES, RECORD_FILES } from '../commit-records.mjs';
+
+// What the page would have: the items and findings these tests name.
+const TARGETS = {
+  notes: ['A', 'A.part', 'B', 'C', 'D', 'E', 'F'].map((note) => ({ note })),
+  items: [{ on: 'A' }],
+  walkthrough: [{ at: 'limits' }, { at: 'findings' }],
+  findings: ['open', 'closed', 'a'].map((finding) => ({ finding })),
+};
+const commitRecords = (dir, options) => commitWith(dir, { targets: TARGETS, ...options });
+const SUM = 'abcdefghijklmnop';
+const SHOWN = 'review/shown-words.yaml';
+const heldIn = (result) => result.notes.filter((n) => n.startsWith('HELD ')).join('\n');
 
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
 
@@ -55,7 +68,7 @@ test('a second run with nothing new changes nothing', () => {
   assert.equal(commitRecords(dir).status, 'UNCHANGED');
   assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
 
-  write(dir, 'review/provenance.yaml', 'A:\n  origin: told\n');
+  write(dir, 'review/provenance.yaml', 'A:\n  origin: built-on\n');
   const again = commitRecords(dir, { message: 'Record a decision' });
   assert.equal(again.status, 'COMMITTED');
   assert.equal(git(dir, 'log', '-1', '--format=%s'), 'Record a decision');
@@ -112,7 +125,7 @@ test('a tracked record under a directory ignore rule is still committed', () => 
   commitRecords(dir);
   write(dir, '.gitignore', 'review/\n');
   git(dir, 'commit', '-q', '-m', 'Ignore review', '--', '.gitignore');
-  write(dir, 'review/attention.json', '{"a":1}\n');
+  write(dir, 'review/attention.json', '{"version":1}\n');
   assert.equal(commitRecords(dir).status, 'COMMITTED');
   assert.equal(git(dir, 'status', '--porcelain'), '?? spec/');
 });
@@ -142,10 +155,17 @@ test('a decision on an open finding is in a file git never gets, and moves to th
   const at = (file) => path.join(dir, file);
   write(dir, 'review/provenance.yaml', record);
   write(dir, OPEN, `${entry('open', 'the token check is skipped')}# the hole is in auth.ts\n${entry('closed', 'refuse it')}`);
-  // never ignored before the first run; then a plain `git add -A` leaves it out
-  const first = commitRecords(dir, { settled: new Set(['closed']) });
-  assert.deepEqual([first.status, first.notes], ['COMMITTED', ["MOVED finding:closed to review/provenance.yaml (it's fixed or moot)"]]);
+  // through the same steps as any other words
+  const closed = { settled: new Set(['closed']), open: [] };
+  const first = commitRecords(dir, closed);
+  assert.match(first.notes.join('\n'), /^HELD review\/findings-provenance\.yaml: finding:closed \(nobody has read/m);
+  assert.doesNotMatch(first.notes.join('\n'), /MOVED/);
+  assert.match(fs.readFileSync(at(OPEN), 'utf8'), /finding:closed/);
+  assert.match(commitRecords(dir, { ...closed, show: true }).detail, /refuse it/);
+  const second = commitRecords(dir, { ...closed, withText: true });
+  assert.deepEqual([second.status, second.notes], ['COMMITTED', ["MOVED finding:closed to review/provenance.yaml (it's settled)"]]);
   assert.equal(git(dir, 'show', 'HEAD:review/provenance.yaml'), `${record}${entry('closed', 'refuse it')}`.trim());
+  // never ignored before the first run; then a plain `git add -A` leaves it out
   git(dir, 'add', '-A');
   assert.doesNotMatch(git(dir, 'diff', '--cached', '--name-only'), /review\//);
   assert.doesNotMatch(git(dir, 'log', '-p'), /token check|auth\.ts/);
@@ -154,11 +174,14 @@ test('a decision on an open finding is in a file git never gets, and moves to th
   assert.equal(commitRecords(dir, { settled: new Set(['closed']) }).status, 'UNCHANGED');
   // without being told which are settled, none are
   assert.deepEqual(commitRecords(dir).notes, []);
-  assert.deepEqual(commitRecords(dir, { settled: new Set(['closed', 'open']) }).notes.length, 1);
+  const both = { settled: new Set(['closed', 'open']), open: [] };
+  commitRecords(dir, { ...both, show: true });
+  assert.deepEqual(commitRecords(dir, { ...both, withText: true }).notes.length, 1);
   assert.equal(fs.existsSync(at(OPEN)), false);
   // found again and settled again: the later decision takes the earlier one's place
   write(dir, OPEN, entry('open', 'check the issuer too'));
-  commitRecords(dir, { settled: new Set(['open']) });
+  commitRecords(dir, { ...both, show: true });
+  commitRecords(dir, { ...both, withText: true });
   const kept = git(dir, 'show', 'HEAD:review/provenance.yaml');
   assert.match(kept, /check the issuer too/);
   assert.doesNotMatch(kept, /token check/);
@@ -222,7 +245,7 @@ test('a package commits its ticks too, and an older block of ignore lines gets t
   write(dir, '.gitignore', '# Review working files. The review records are committed.\nreview/*\n!review/provenance.yaml\n!review/attention.json\nfindings/\n');
   git(dir, 'add', '.gitignore');
   git(dir, 'commit', '-q', '-m', 'Old block');
-  write(dir, 'review/ticks.yaml', 'ticks: []\n');
+  updateTicks(path.join(dir, 'review'), () => [{ on: 'A', cases: 'reviewed', 'reviewed-hash': SUM }]);
   const result = commitRecords(dir);
   assert.equal(result.status, 'COMMITTED');
   assert.deepEqual(result.notes, []);
@@ -257,11 +280,11 @@ const inGit = (dir) => git(dir, 'log', '-p');
 
 test("the reviewer's verdicts are committed, and stay once they are applied and removed", () => {
   const dir = folder();
-  answer(dir, { note: 'A', verdict: 'accept', 'verdict-of': 'abc', factors: { impact: 'low' } }, { note: 'B', comment: 'Make it ten.', ...done }, { note: 'C', factors: { impact: 'low' } });
+  answer(dir, { note: 'A', verdict: 'accept', 'verdict-of': SUM, factors: { impact: 'low' } }, { note: 'B', comment: 'Make it ten.', ...done }, { note: 'C', factors: { impact: 'low' } });
   assert.equal(commitRecords(dir, { open: [], show: true }).status, 'SHOWN');
   assert.match(commitRecords(dir, READ).detail, /review\/verdicts\.yaml/);
   const b = { note: 'B', comment: 'Make it ten.', ...done };
-  assert.deepEqual(verdicts(dir), [{ note: 'A', verdict: 'accept', 'verdict-of': 'abc' }, b]);
+  assert.deepEqual(verdicts(dir), [{ note: 'A', verdict: 'accept', 'verdict-of': SUM }, b]);
 
   answer(dir);
   assert.equal(commitRecords(dir).status, 'UNCHANGED');
@@ -280,7 +303,9 @@ test('what the person wrote is committed only once it has been shown, as it was 
   const shown = commitRecords(dir, { open: [], show: true });
   assert.match(shown.detail, /First words\./);
   assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
-  assert.match(fs.readFileSync(path.join(dir, 'review/verdicts.yaml'), 'utf8'), /First words\./);
+  assert.match(fs.readFileSync(path.join(dir, SHOWN), 'utf8'), /First words\./);
+  assert.equal(git(dir, 'check-ignore', SHOWN), SHOWN);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'review/verdicts.yaml'), 'utf8'), /First words\./, 'git has this one');
   // a run without the flag in between doesn't take it along
   commitRecords(dir, { open: [] });
   assert.doesNotMatch(inGit(dir), /First words/);
@@ -331,6 +356,7 @@ test('a verdict that may describe a weakness that is still open is held back unt
   const settled = { settled: new Set(['closed', 'open']), ...READ };
   commitRecords(dir, { ...settled, show: true });
   commitRecords(dir, settled);
+  assert.equal(fs.existsSync(path.join(dir, SHOWN)), false, 'what is committed waits no longer');
   assert.deepEqual(verdicts(dir).map((v) => v.finding ?? v.note ?? v.at), ['closed', 'F', 'open', 'A', 'A.part', 'C', 'limits', 'D', 'E']);
 });
 
@@ -366,10 +392,10 @@ test("the command works out for itself which findings are open, by the page's ru
   };
   const review = (...findings) => write(dir, 'review/findings.yaml', stringify({ mode: 'spec', findings }));
   review({ id: 'still-open', kind: 'spec', severity: 'low', text: 'It is.', cite: ['spec/workflow.yaml:1'], breaks: 'workflow.limits.cancelled' });
-  answer(dir, { note: 'workflow.limits.cancelled', verdict: 'accept' }, { note: 'workflow.limits.asked', verdict: 'accept' }, { note: 'workflow.limits.sorted', verdict: 'accept', comment: 'Fine.', ...done });
+  answer(dir, { note: 'workflow.limits.cancelled', verdict: 'accept' }, { note: 'workflow.limits.asked', verdict: 'accept' }, { note: 'workflow.asks.keep-booking', verdict: 'accept', comment: 'Fine.', ...done });
   const out = run('--with-text');
   assert.match(out, /^HELD note: workflow\.limits\.cancelled/m);
-  assert.match(out, /^HELD note: workflow\.limits\.sorted/m);
+  assert.match(out, /^HELD note: workflow\.asks\.keep-booking/m);
   assert.deepEqual(verdicts(dir), [{ note: 'workflow.limits.asked', verdict: 'accept' }]);
   review();
   assert.match(run('--show-verdicts'), /comment: Fine\.[^]*\nSHOWN /);
@@ -389,4 +415,134 @@ test('an answers file that cannot be read commits nothing', () => {
   const dir = folder();
   write(dir, 'review/answers.yaml', 'answers: [\n');
   assert.throws(() => commitRecords(dir), /answers\.yaml can't be read/);
+});
+
+// ---- Words in the other records ------------------------------------------------
+
+const PROVENANCE = 'review/provenance.yaml';
+const inHead = (dir, file) => git(dir, 'show', `HEAD:${file}`);
+const item = (why, more = {}) => ({ factors: { impact: { value: 'low', why } }, level: 'skip', ...more });
+const ratings = (items) => `${JSON.stringify({ version: 1, reviewer: 'tester', skill: 'spec-component', scope: 'rooms', rated: '2026-12-15', items })}\n`;
+
+test('words in the other records are held like those in a verdict, and git keeps what it had', () => {
+  const dir = folder();
+  write(dir, PROVENANCE, '# where it came from\nA:\n  origin: own\n  added: Five at once.\nB:\n  origin: own\n');
+  write(dir, 'review/attention.json', ratings({ A: item('Old why.') }));
+  commitRecords(dir, { open: [], show: true });
+  assert.equal(commitRecords(dir, READ).status, 'COMMITTED');
+  const was = inHead(dir, PROVENANCE);
+  assert.match(was, /Five at once/);
+
+  write(dir, PROVENANCE, '# where it came from\nA:\n  origin: told\n  quote: SECRET one\nB:\n  origin: from-solution\n  requirements: []\nC:\n  origin: own\n  added: SECRET two # SECRET three\n');
+  write(dir, 'review/attention.json', ratings({ A: item('SECRET four'), B: item('SECRET five') }));
+  write(dir, 'review/ticks.yaml', stringify({ ticks: [{ on: 'A', cases: 'reviewed', 'reviewed-hash': SUM }, { note: 'B', cases: 'SECRET six' }] }));
+  for (const open of [[{ id: 'open', breaks: 'A' }], [{ id: 'open', breaks: null }], null, []]) {
+    for (const how of [{}, { show: true }, { withText: true }]) {
+      if (open && !open.length && how.show) continue;
+      const result = commitRecords(dir, { open, ...how });
+      const held = heldIn(result);
+      assert.match(held, /^HELD review\/provenance\.yaml: .*A/m);
+      assert.match(held, /^HELD review\/provenance\.yaml: .*C/m);
+      assert.match(held, /^HELD review\/provenance\.yaml: .*comments/m);
+      assert.match(held, /^HELD review\/attention\.json: .*A/m);
+      assert.match(held, /^HELD review\/ticks\.yaml: entry 2 /m);
+      assert.doesNotMatch(inGit(dir) + result.notes.join('\n') + (result.detail ?? ''), /SECRET/);
+    }
+  }
+  // B had no words, so it went in; A is as it was last committed, and so is the comment
+  assert.deepEqual(parse(inHead(dir, PROVENANCE)), { A: { origin: 'own', added: 'Five at once.' }, B: { origin: 'from-solution', requirements: [] } });
+  assert.match(inHead(dir, PROVENANCE), /^# where it came from/);
+  assert.deepEqual(JSON.parse(inHead(dir, 'review/attention.json')).items, { A: item('Old why.') });
+  assert.equal(parse(inHead(dir, 'review/ticks.yaml')).ticks.length, 1);
+  assert.match(fs.readFileSync(path.join(dir, PROVENANCE), 'utf8'), /SECRET one/, 'the file on disk is left as it is');
+
+  const shown = commitRecords(dir, { open: [], show: true });
+  assert.match(shown.detail, /SECRET one[^]*SECRET two[^]*SECRET three[^]*SECRET four[^]*SECRET five/);
+  assert.doesNotMatch(shown.detail, /SECRET six/, 'what no page wrote is never shown as ready to go');
+  write(dir, 'review/attention.json', ratings({ A: item('SECRET seven'), B: item('SECRET five') }));
+  assert.match(heldIn(commitRecords(dir, READ)), /^HELD review\/attention\.json: A \(nobody/m);
+  assert.doesNotMatch(inGit(dir), /SECRET (four|six|seven)/);
+  assert.equal(inHead(dir, PROVENANCE), fs.readFileSync(path.join(dir, PROVENANCE), 'utf8').trim(), 'nothing held: as it is on disk');
+});
+
+test('ratings that are all held are no record yet', () => {
+  const dir = folder();
+  write(dir, 'review/attention.json', ratings({ A: item('SECRET') }));
+  commitRecords(dir);
+  assert.equal(git(dir, 'ls-files', 'review'), PROVENANCE);
+});
+
+test('an entry that is gone is taken out of git, and one key said twice hides nothing', () => {
+  const dir = folder();
+  write(dir, PROVENANCE, 'A:\n  origin: own\nB:\n  origin: own\n');
+  commitRecords(dir);
+  write(dir, PROVENANCE, 'A:\n  origin: own\n  added: SECRET\n');
+  commitRecords(dir);
+  assert.equal(inHead(dir, PROVENANCE), 'A:\n  origin: own');
+  write(dir, 'review/attention.json', '{"version":1,"reviewer":"SECRET x","reviewer":"tester"}\n');
+  commitRecords(dir);
+  assert.deepEqual(JSON.parse(inHead(dir, 'review/attention.json')), { version: 1, reviewer: 'tester' });
+  write(dir, PROVENANCE, 'A: &SECRET\n  origin: own\n');
+  assert.match(heldIn(commitRecords(dir)), /comments/);
+  assert.doesNotMatch(inGit(dir), /SECRET/);
+  write(dir, PROVENANCE, 'A: [\n');
+  const head = git(dir, 'rev-parse', 'HEAD');
+  assert.throws(() => commitRecords(dir), /provenance\.yaml can't be read/);
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
+});
+
+test('a verdict takes only the values and addresses the page writes', () => {
+  const dir = folder();
+  answer(dir,
+    { note: 'A', verdict: 'SECRET' },
+    { note: 'B', verdict: 'accept', status: 'SECRET' },
+    { note: 'C', verdict: 'accept', 'verdict-of': { x: 'SECRET' } },
+    { note: 'D', verdict: 'accept', 'verdict-at': 'SECRET' },
+    { note: 'SECRET', verdict: 'accept' },
+    { at: 'SECRET', verdict: 'accept' },
+    { note: 'E', on: 'SECRET', verdict: 'accept' },
+    { note: 'F', verdict: 'accept', 'verdict-of': SUM, 'verdict-at': '2026-12-15T10:00:00.000Z' });
+  for (const how of [{}, { show: true }, { withText: true }]) {
+    const result = commitRecords(dir, { open: [], ...how });
+    assert.equal(result.notes.filter((n) => /^HELD (note: [A-D]|entry [567] of review\/answers\.yaml) /.test(n)).length, 7, result.notes.join('\n'));
+    assert.doesNotMatch(inGit(dir) + result.notes.join('\n') + result.detail, /SECRET/);
+  }
+  assert.deepEqual(verdicts(dir).map((v) => v.note), ['F']);
+  answer(dir, { note: 'E', verdict: 'accept' });
+  assert.match(heldIn(commitWith(dir, { open: [] })), /entry 1 of review\/answers\.yaml \(it can't be told whether/);
+  assert.equal(verdicts(dir).length, 1);
+});
+
+test('what is staged of a held entry is taken out again, and the rest of the index is left alone', () => {
+  const dir = folder();
+  commitRecords(dir);
+  write(dir, PROVENANCE, 'A:\n  origin: own\n  added: SECRET\n');
+  write(dir, 'src/one.ts', '1\n');
+  git(dir, 'add', PROVENANCE, 'src/one.ts');
+  assert.equal(commitRecords(dir).status, 'UNCHANGED');
+  assert.equal(git(dir, 'diff', '--cached', '--name-only'), 'src/one.ts');
+});
+
+test('the package can be a folder of its repository', () => {
+  const top = folder();
+  const dir = path.join(top, 'packages/one');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of ['spec', 'review']) fs.renameSync(path.join(top, f), path.join(dir, f));
+  answer(dir, { note: 'B', comment: 'Fine.', ...done });
+  commitRecords(dir, { open: [], show: true });
+  assert.doesNotMatch(git(top, 'status', '--porcelain', '-uall'), /shown-words/);
+  assert.equal(commitRecords(dir, READ).status, 'COMMITTED');
+  assert.deepEqual(git(top, 'show', '--name-only', '--format=', 'HEAD').split('\n').filter((f) => !f.startsWith('packages/one/')), []);
+  assert.match(git(top, 'show', 'HEAD:packages/one/review/verdicts.yaml'), /Fine\./);
+});
+
+test('an agent calling a finding moot does not let go of what was written about it', () => {
+  const dir = folder();
+  write(dir, 'review/findings-provenance.yaml', 'finding:open:\n  origin: own\n  added: SECRET\n');
+  const why = 'an agent called it moot, and it was rated Look';
+  for (const how of [{}, { show: true }, { withText: true }]) {
+    const result = commitRecords(dir, { unsettled: new Map([['open', why]]), open: [{ id: 'open', breaks: null }], ...how });
+    assert.ok(result.notes.includes(`HELD review/findings-provenance.yaml: finding:open (${why})`), result.notes.join('\n'));
+    assert.doesNotMatch(inGit(dir), /SECRET/);
+  }
 });

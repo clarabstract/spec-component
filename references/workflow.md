@@ -162,8 +162,8 @@ In the order they run.
 | --- | --- | --- |
 | `does` | Yes | What it does, exactly enough to test |
 | `when` | No | When it runs, if not always |
-| `acts-on` | When it changes anything after a Claude step | Which of Claude's answers it acts on, such as `steps.judge-reply.claude.answers.unclear`, or `nothing` |
-| `builds-on` | No | The earlier steps whose results it uses, or `nothing`. Not said is all of them. A Claude step has `given` instead |
+| `acts-on` | When it changes anything after a Claude step | Which of Claude's answers it acts on, such as `steps.judge-reply.claude.answers.unclear`, or `nothing`. It can't be `nothing` when the step builds on a Claude step: name the answers, or say in `builds-on` which other steps it uses |
+| `builds-on` | No | The earlier steps whose results it uses, or `nothing`. Not said is all of them. A step that hands Claude something can't say `nothing` unless its `uses` or `calls` says where that comes from. A Claude step has `given` instead |
 | `uses` | When it uses any | The outside systems, files, settings and secrets it uses, from `needs` |
 | `calls` | When it calls any | Service operations, each listed in `needs.services` |
 | `claude` | When Claude judges something | See [Claude steps](#claude-steps). Such a step has no `acts-on`, `uses`, `calls` or `changes` of its own |
@@ -197,10 +197,10 @@ Each answer:
 | `only-after` | See below | The question in `asks` that the person answers first |
 
 - **Nothing off the list can happen.** An answer that isn't on it, or doesn't fit its form, changes nothing. `fails.bad-answer` says what the run does then.
-- **What comes of an answer is said on the answer.** If a later step acts on it, the answer's `then`, `effects` and `calls` still say so, and the step names the answer in `acts-on`. The checker refuses a step that changes something its answers don't say, and an effect that nothing brings about.
+- **What comes of an answer is said on the answer.** If a later step acts on it, the answer's `then`, `effects` and `calls` still say so, and the step names the answer in `acts-on`. The checker refuses a step that changes something its answers don't say, an effect that nothing brings about, and a step that may write to an outside system on an answer without `sends-to-others`, except where `asks` and `tells` go: someone else runs that system, whatever the step calls it.
 - **Asking or telling the person is an effect,** `tells-the-person`, because Claude's answer decides whether they hear something. It's for what goes where `asks` and `tells` go, and nowhere else. A message to anyone else is `sends-to-others`, and so is calling an operation that passes data to a model provider (`@calls` in the service's schema).
-- **Others' text is followed through every step.** What a step hands on holds text others wrote when anything it `uses` or `calls` does, any answer it acts on came from such text, or any step it builds on does. So does the answer of a Claude step that read some: a second Claude step judging the first one's answer has read it too. Say `builds-on` when a step uses nothing of an earlier one, or it's taken to use everything before it.
-- **Text from outside can talk Claude into a wrong answer on the list.** So where `reads-outside-text` is `true`, an answer with `deletes-for-good`, `spends-money`, `gives-access` or `sends-to-others` has `only-after`. The checker refuses one without. The question can't be put in a system such a step reads from, or in the one that runs Claude: whoever wrote the text could give the go-ahead too. If the person's own rule in code should decide instead, it's a code step, and Claude isn't asked.
+- **Others' text is followed through every step.** What a step hands on holds text others wrote when anything it `uses` or `calls` does, any answer it acts on came from such text, or any step it builds on does. So does the answer of a Claude step that read some: a second Claude step judging the first one's answer has read it too. Say in `builds-on` which steps a step uses, or it's taken to use everything before it.
+- **Text from outside can talk Claude into a wrong answer on the list.** So where `reads-outside-text` is `true`, an answer with `deletes-for-good`, `spends-money`, `gives-access` or `sends-to-others` has `only-after`. The checker refuses one without. The question can't be put in a system such a step reads from, or in the one that runs Claude: whoever wrote the text could give the go-ahead too. The question is about this very effect, only the person can answer where it's put, and its `meanwhile` doesn't do it already. If the person's own rule in code should decide instead, it's a code step, and Claude isn't asked.
 - **What Claude may be given follows the rules for its data.** `sends` of the system that runs it names every kind of personal data in `given`. Leave out what the question doesn't need.
 
 ### Limits
@@ -270,9 +270,9 @@ Run `npm ci` once in `scripts/`, then `node <skill>/scripts/check-workflow.mjs <
 - the file has only these fields, with values every runner reads the same, and the plan says it's a workflow;
 - a start made up says how late, the latest finish leaves room for a late start and every try, and no fixed start falls when the clocks change. A time limit longer than the time between two starts is a note;
 - every operation called is on the access list and allows the role, everything on the list is used, nothing has write access that no step needs, and nothing is written where the access only reads;
-- nothing names a path, a computer or an address on one computer or its own network;
+- nothing names a path, a computer or an address on one computer or its own network. The path of an API call starts with `/v1/`, `/api/` or its method (`POST /messages/send`);
 - a step that changes something has `changes`, `repeat` and a limit, and nothing a later run needs is kept in a file;
-- a Claude step has no access of its own and says what a bad answer does, `reads-outside-text` is `true` unless every source it's given, through any number of steps, says `others-can-write: false`, and nothing says it that this workflow writes others' text to, or whose own contract marks text `untrusted` or lets everyone add. A later step that changes something names the answers it acts on and does no more than they say, the person's go-ahead isn't read from where others can write, an answer calling an operation that removes records says so, and none of the four grave effects rests on Claude's answer alone;
+- a Claude step has no access of its own and says what a bad answer does, `reads-outside-text` is `true` unless every source it's given, through any number of steps, says `others-can-write: false`, and nothing says it that this workflow writes others' text to, or whose own contract marks text `untrusted` or lets everyone add. A step that hands Claude something says where it has it from. A later step that changes something names the answers it acts on and does no more than they say, the person's go-ahead isn't read from where others can write, an answer calling an operation that removes records says so, and none of the four grave effects rests on Claude's answer alone;
 - nothing it may write, no `extra-access` and no `changes` names a workflow's program or schedule, a folder of programs or something of the runner's. Each file it may write is a note for whoever schedules it;
 - everything that can fail has an `otherwise`, and no two failures share an exit code. An error named like a type that no operation it calls declares is a note;
 - the provenance record names every item, and only items.
@@ -281,9 +281,10 @@ Check by hand, because the script can't:
 
 - Each `because` holds for all three cases: twice, twice at once, and after dying halfway.
 - Each `others-can-write: false` is true, of what the thing was made from too: which programs and people write there, and where did they get it? Each is a note.
-- Each `builds-on` leaves out only steps whose results it really doesn't use.
+- Each `builds-on` leaves out only steps whose results it really doesn't use. Each `nothing` is a note.
+- Each `only-after` on one of the four grave effects waits for an answer only the person can give, to a question about that effect, and `meanwhile` doesn't do it anyway. Each is a note.
 - Nothing it may write to is where programs, workflows' contracts or the runner's files are kept or fetched from, a code host included, whatever it's called.
-- `acts-on: nothing` is true, and everything that comes of a Claude answer, in any step, is said on the answer, and its `effects` are honest. A mail to a customer is `sends-to-others` even if the step calls it a notification.
+- `acts-on: nothing` is true, which is a note each time, and everything that comes of a Claude answer, in any step, is said on the answer, and its `effects` are honest. A mail to a customer is `sends-to-others` even if the step calls it a notification.
 - No failure's name, and nothing in `tells` beyond what its requirement asks, gives away personal details.
 - No question is asked again on every run, however `again` words it, and a bad answer changes nothing.
 - Someone with only this file and fakes of what it needs could run it, twice, killed halfway and with each failure, and say whether it did right.

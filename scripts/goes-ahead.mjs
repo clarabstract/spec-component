@@ -7,11 +7,13 @@
 //
 // It goes ahead when its checker finds no error, its review is finished
 // (review/findings.yaml is from a review of the contract, and every finding is
-// dealt with, none rated above Skip by an agent calling it moot), nothing is in
+// dealt with, none rated above Skip only because an agent called it fixed or
+// moot), nothing is in
 // findings/, nothing waits for a specialist, every item of the contract is
 // recorded and rated as it is now, each one rated Look or Maybe has been
 // decided by the person, and no entity that belonged to a tenant becomes shared
-// by all of them without the person's yes, recorded as told since the last
+// by all of them (every-tenant), or data that all of them have (global), without
+// the person's yes, recorded as told since the last
 // commit. Anything it can't tell counts as waiting. --modify is
 // the checker's.
 //
@@ -37,9 +39,9 @@ import { readerAtRef } from 'review-viewer/diff-sources.mjs';
 import { markOutdated } from 'review-viewer/finding-records.mjs';
 import { folderReader } from 'review-viewer/readers.mjs';
 import { readAnswers, readQuestions } from 'review-viewer/review-files.mjs';
-import { findingsNow } from 'review-viewer/review-server.mjs';
 import { resolveReviewer } from 'review-viewer/reviewer.mjs';
 import { selectReview } from 'review-viewer/select-review.mjs';
+import { findingStanding } from './finding-standing.mjs';
 import adapter from './review-adapter.mjs';
 import { keptFiles } from './review-model.mjs';
 
@@ -106,7 +108,7 @@ const heldBy = (entity) => entity['belongs-to'] ?? 'tenant';
 const isTenants = (entity) => Boolean(entity) && !['every-tenant', 'global'].includes(heldBy(entity));
 // What a tenant kept can be read by all of them once it is shared, for good: a rating doesn't settle that.
 async function sharedWithoutYes(dir, reader, model, modify) {
-  const shared = (model.entities ?? []).filter((e) => e.data && heldBy(e.data) === 'every-tenant');
+  const shared = (model.entities ?? []).filter((e) => e.data && ['every-tenant', 'global'].includes(heldBy(e.data)));
   if (!shared.length) return [];
   const committed = await readerAtRef(dir, 'HEAD', adapter.files).then((at) => at.reader, () => null);
   const before = [reader, committed].filter(Boolean); // the final a draft replaces, and what was committed
@@ -114,16 +116,17 @@ async function sharedWithoutYes(dir, reader, model, modify) {
   const record = yamlOf(reader, RECORD) ?? {};
   const keys = new Set(model.entities.map((e) => e.key));
   const gone = (committed?.list('spec/entities') ?? []).map((f) => f.name).filter((f) => f.endsWith('.yaml') && !f.endsWith('.draft.yaml') && !keys.has(f.slice(0, -5)) && isTenants(yamlOf(committed, `spec/entities/${f}`)));
-  return shared.flatMap(({ key }) => {
+  return shared.flatMap(({ key, data }) => {
+    const [shares, wouldShare] = heldBy(data) === 'global' ? ['every tenant has it', 'every tenant would have it'] : ['every tenant shares it', 'every tenant would share it'];
     const item = `entities.${key}`;
     const rel = `spec/entities/${key}.yaml`;
     const yes = record[item]?.origin === 'told' && record[item].quote && JSON.stringify(record[item]) !== JSON.stringify(wasYes?.[item]);
     if (yes) return [];
     const ask = 'ask them that on its own, and record the answer as told';
-    if (before.some((at) => isTenants(yamlOf(at, rel)))) return [`${item}: it belonged to a tenant and every tenant would share it, and nothing records that the person said yes to that: ${ask}`];
+    if (before.some((at) => isTenants(yamlOf(at, rel)))) return [`${item}: it belonged to a tenant and ${wouldShare}, and nothing records that the person said yes to that: ${ask}`];
     if (committed?.exists(rel)) return [];
-    if (gone.length) return [`${item}: every tenant shares it, and entities.${gone[0].slice(0, -5)}, which belonged to a tenant, is gone: if it is the same data, ${ask}`];
-    return !committed && modify ? [`${item}: every tenant shares it, and it can't be told whether it belonged to a tenant before: ${ask}`] : [];
+    if (gone.length) return [`${item}: ${shares}, and entities.${gone[0].slice(0, -5)}, which belonged to a tenant, is gone: if it is the same data, ${ask}`];
+    return !committed && modify ? [`${item}: ${shares}, and it can't be told whether it belonged to a tenant before: ${ask}`] : [];
   });
 }
 
@@ -141,9 +144,11 @@ export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null
   if (!model.findings) why.push('its review isn\'t finished: there is no review/findings.yaml');
   else {
     if (model.findings.mode !== 'spec') why.push('review/findings.yaml isn\'t from a review of the contract');
-    const now = await findingsNow(dir, { adapter, reviewersRoot, reviewer, env });
+    const now = await findingStanding(dir, { reviewersRoot, reviewer, env });
     why.push(...now.broken, ...now.problems);
     for (const f of now.findings) if (!['done', 'dismissed'].includes(f.does) || f.unanswered) why.push(`finding ${f.id}: ${f.does === 'go' ? 'still to be worked on' : f.why}`);
+    // the agent that would fix a finding doesn't get to say alone that it is dealt with
+    for (const f of now.findings) if (f.unsettled) why.push(`finding ${f.id}: ${f.unsettled}`);
   }
 
   const att = attentionConfig(adapter);
@@ -171,13 +176,6 @@ export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null
     if (!rating) why.push(`${key}: not rated`);
     else if (waiting) why.push(`${key}: waits for the ${rating.specialist} specialist's decision, or for it to be approved`);
     else if (rating.page !== 'low' && !settled(key)) why.push(`${key}: rated ${rating.page === 'high' ? 'Look' : 'Maybe'}, and the person hasn't decided it`);
-  }
-  // the agent that would fix a finding doesn't get to say alone that there is nothing to fix
-  for (const a of stored) {
-    if (a.finding == null || a.status !== 'moot' || a.verdict === 'overrule' || !model.findings?.findings.some((f) => f.id === a.finding)) continue;
-    const rating = view[`finding:${a.finding}`];
-    if (rating?.page === 'low' || rating?.specialistState?.state === 'decided') continue;
-    why.push(`finding ${a.finding}: an agent called it moot, and it was ${rating ? `rated ${rating.page === 'high' ? 'Look' : 'Maybe'}` : 'not rated'}: the person dismisses it, or another review no longer finds it`);
   }
   // a finding's own answers are what findingsNow went by
   for (const a of stored) {

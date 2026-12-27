@@ -200,20 +200,34 @@ const found = new Map();
 function fromOthers(item) {
   if (item.kind !== 'step') return new Set(othersCanWrite(item) ? [item] : []);
   if (found.has(item)) return found.get(item);
-  const { claude } = item.fields;
-  const before = steps.slice(0, steps.indexOf(item));
-  const find = (refs) => refs.map((r) => byName.get(within(r.reference))).filter((i) => i && (i.kind !== 'step' || before.includes(i)));
-  const from = claude ? find((claude.given ?? []).flatMap((g) => g.from ?? [])).filter((i) => i.kind !== 'secret') : [
-    ...find(list(item, 'uses')).filter((i) => i.kind !== 'secret' && i.fields.access !== 'write'),
-    ...list(item, 'calls').map((r) => byName.get(`workflow.needs.services.${calleeOf(r.reference)}`)).filter(Boolean),
-    ...list(item, 'acts-on').map((r) => before.find((s) => within(r.reference).startsWith(`${s.name}.claude.`))).filter(Boolean),
-    ...(item.fields['builds-on'] ? find(item.fields['builds-on']) : before),
-  ];
-  const all = new Set(from.flatMap((i) => [...fromOthers(i)]));
-  if (claude && claude['reads-outside-text'] !== false) all.add(item);
+  const all = new Set([...reads(item), ...(item.fields.claude ? [] : buildsOn(item))].flatMap((i) => [...fromOthers(i)]));
+  if (item.fields.claude && item.fields.claude['reads-outside-text'] !== false) all.add(item);
   found.set(item, all);
   return all;
 }
+// What a step gets from anywhere but the steps it builds on.
+function reads(item) {
+  const { claude } = item.fields;
+  const before = steps.slice(0, steps.indexOf(item));
+  const find = (refs) => refs.map((r) => byName.get(within(r.reference))).filter((i) => i && (i.kind !== 'step' || before.includes(i)));
+  return claude ? find((claude.given ?? []).flatMap((g) => g.from ?? [])).filter((i) => i.kind !== 'secret') : [
+    ...find(list(item, 'uses')).filter((i) => i.kind !== 'secret' && i.fields.access !== 'write'),
+    ...list(item, 'calls').map((r) => byName.get(`workflow.needs.services.${calleeOf(r.reference)}`)).filter(Boolean),
+    ...list(item, 'acts-on').map((r) => before.find((s) => within(r.reference).startsWith(`${s.name}.claude.`))).filter(Boolean),
+  ];
+}
+// The earlier steps a step builds on: every one, unless it says.
+function buildsOn(item) {
+  const before = steps.slice(0, steps.indexOf(item));
+  return item.fields['builds-on'] ? before.filter((s) => item.fields['builds-on'].some((r) => within(r.reference) === s.name)) : before;
+}
+// The Claude step a step has something from, through whatever it builds on, or null.
+const judged = new Map();
+function judgedBefore(item) {
+  if (!judged.has(item)) judged.set(item, buildsOn(item).map((s) => (s.fields.claude ? s : judgedBefore(s))).find(Boolean) ?? null);
+  return judged.get(item);
+}
+const saysNothing = (item, field) => item.fields[field]?.length === 0;
 // Where someone else's words come in, or Claude runs: the person's go-ahead can't be read from there.
 const notForGoAhead = new Set(steps.filter((s) => s.fields.claude).flatMap((s) => [
   ...list({ fields: s.fields.claude }, 'through').map((r) => within(r.reference)),
@@ -221,6 +235,20 @@ const notForGoAhead = new Set(steps.filter((s) => s.fields.claude).flatMap((s) =
 ]));
 const actedOn = new Map(); // answer -> the steps that act on it
 for (const s of steps) for (const r of list(s, 'acts-on')) actedOn.set(within(r.reference), [...(actedOn.get(within(r.reference)) ?? []), s]);
+
+// A step that hands Claude something and has it from nowhere says too little: outside text could pass through unseen.
+const nowhere = new Set();
+function handsOn(item) {
+  if (item.kind !== 'step' || item.fields.claude) return;
+  if (saysNothing(item, 'builds-on')) {
+    if (!reads(item).length) nowhere.add(item);
+  } else if (item.fields['builds-on']) buildsOn(item).forEach(handsOn); // said by default, it takes in whatever a step before it hides
+}
+for (const s of steps.filter((i) => i.fields.claude)) reads(s).forEach(handsOn);
+for (const s of steps) {
+  if (nowhere.has(s)) error('Claude', `${s.name} hands on something Claude is given, and says it has it from nowhere: uses, calls or builds-on says where, or builds-on is left out`, file, s.line);
+  else if (!s.fields.claude && saysNothing(s, 'builds-on')) note('Claude', `${s.name} builds on nothing: check by hand that it uses nothing of an earlier step`, file, s.line);
+}
 
 // The service's own contract may say that others write in it.
 for (const service of of('service').filter((s) => !othersCanWrite(s))) {
@@ -301,7 +329,8 @@ for (const step of of('step')) {
       const all = [...fromOthers(source)];
       const first = all.includes(source) ? source : all[0];
       const unsaid = ['service', 'file', 'setting'].includes(first.kind) && first.fields['others-can-write'] !== true;
-      error('Claude', `${step.name} is given something from ${source.name}${first === source ? '' : `, which has it from ${first.name}`}, so it reads text from outside${unsaid ? `: nothing says only the person can have written ${first.name}` : ''}`, file, step.line);
+      const byDefault = source.kind === 'step' && !source.fields.claude && !source.fields['builds-on'] && !reads(source).some((i) => fromOthers(i).size);
+      error('Claude', `${step.name} is given something from ${source.name}${first === source ? '' : `, which has it from ${first.name}`}, so it reads text from outside${unsaid ? `: nothing says only the person can have written ${first.name}` : ''}${byDefault ? `: if ${source.name} uses nothing of that, its builds-on says which steps it does use` : ''}`, file, step.line);
     }
 
     for (const answer of answers) {
@@ -326,12 +355,14 @@ for (const step of of('step')) {
       const grave = effects.filter((e) => NEVER_ALONE.includes(e));
       if (outside !== false && grave.length && !asked.length) error('Claude', `${answer.name} has ${grave.join(', ')} on Claude's answer alone, after it read text from outside: only-after names the question the person answers first`, file, answer.line);
       for (const ask of asked) {
+        if (grave.length) note('Claude', `${answer.name} waits for ${ask.name}: check by hand that only the person can answer there, that the question is about ${grave.join(', ')}, and that what happens meanwhile doesn't do it already`, file, answer.line);
         for (const r of list(ask, 'where')) if (notForGoAhead.has(within(r.reference))) error('Claude', `${answer.name} waits for ${ask.name}, which is answered in ${within(r.reference)}, where a Claude step's text comes from or Claude runs: someone else could give the go-ahead`, file, answer.line);
       }
     }
     if (!fails.some((f) => f.error === 'bad-answer')) error('Fails', `${step.name} asks Claude, so fails says what the run does on a bad-answer, one that isn't on the list`, file, step.line);
   }
 
+  if (!claude && saysNothing(step, 'acts-on') && !(does && judgedBefore(step))) note('Claude', `${step.name} acts on nothing: check by hand that no answer of Claude's decides whether or how it runs`, file, step.line);
   for (const answer of actsOn) {
     if (steps.findIndex((s) => s.plain === answer.step) >= steps.indexOf(step)) error('Claude', `${step.name} acts on ${answer.name}, which doesn't come before it`, file, step.line);
   }
@@ -340,6 +371,7 @@ for (const step of of('step')) {
     writtenTo([...written, ...servicesOf(operations)], step, step);
     if (!written.length && !operations.some(acts)) error('Reach', `${step.name} changes something, and nothing it uses may be written to, nor does it call an operation that makes a change`, file, step.line);
     if (!step.fields['acts-on'] && steps.slice(0, steps.indexOf(step)).some((s) => s.fields.claude)) error('Claude', `${step.name} changes something after Claude judged, so acts-on names the answers it acts on, or is nothing`, file, step.line);
+    if (saysNothing(step, 'acts-on') && judgedBefore(step)) error('Claude', `${step.name} changes something and says it acts on nothing, and it builds on ${judgedBefore(step).name}, where Claude judged: acts-on names the answers, or builds-on the steps it uses instead`, file, step.line);
     const effectsOf = (answer) => answer.fields.effects ?? [];
     for (const answer of actsOn) if (effectsOf(answer).includes('none')) error('Claude', `${step.name} changes something, and ${answer.name}, which it acts on, has effects none`, file, step.line);
     if (actsOn.length) {
@@ -347,6 +379,9 @@ for (const step of of('step')) {
       for (const op of operations) if (acts(op) && !says.has(op)) error('Claude', `${step.name} calls ${op}, which no answer it acts on says`, file, step.line);
       if (actsOn.every((answer) => effectsOf(answer).length && effectsOf(answer).every((e) => e === 'tells-the-person'))) {
         for (const i of written) if (!personAt.has(i.name)) error('Claude', `${step.name} may write to ${i.name}, and what it acts on only tells-the-person: nothing in asks or tells goes there`, file, step.line);
+      } else {
+        const quiet = actsOn.filter((answer) => !effectsOf(answer).includes('sends-to-others')).map((answer) => answer.name);
+        for (const i of written.filter((w) => w.kind === 'outside' && !personAt.has(w.name))) if (quiet.length) error('Claude', `${step.name} may write to ${i.name}, which someone else runs, so the effects of ${quiet.join(' and ')}, which it acts on, have sends-to-others`, file, step.line);
       }
     }
   }
@@ -414,16 +449,18 @@ for (const f of of('failure')) {
 
 // A place on one computer or its own network: a path, a home folder, an
 // address nobody outside can reach, a computer's bare name.
-const START = String.raw`(?:^|(?<=[\s"'\`(\[=,]))`;
+// The path of a call to an API is none, such as "/v1/messages/" or
+// "POST /rooms/list", nor is a small number after a word ("priority:10").
+const START = String.raw`(?:^|(?<=[\s"'\`(\[=,]))(?<!\b(?:GET|POST|PUT|PATCH|DELETE) )`;
 const PLACES = [
-  START + String.raw`(?:[A-Za-z]:[\\/]|~[\\/]|\\\\\w|\.\.?[\\/]|/[\w.-]+/|/[\w-]+\.\w+)[^\s"'\`)\],]*`,
+  START + String.raw`(?:[A-Za-z]:[\\/]|~[\\/]|\\\\\w|\.\.?[\\/]|/(?!(?:v\d+|api)/)[\w.-]+/|/[\w-]+\.\w+)[^\s"'\`)\],]*`,
   String.raw`%[A-Z_]+%|\$\{?[A-Z][A-Z_]+\b`,
   String.raw`\bfile:/\S*`,
   String.raw`\blocalhost\b|(?<![\w.])(?:127|10|0)(?:\.\d{1,3}){3}(?![\w.])|(?<![\w.])(?:192\.168|169\.254|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))(?:\.\d{1,3}){2}(?![\w.])`,
   String.raw`\[[0-9a-fA-F]*:[0-9a-fA-F:]*:[0-9a-fA-F:.]*\]`,
   String.raw`(?<![\w.:/-])(?!(?:workflow|needs|steps|limits|asks|tells|failures|remembers|contracts|requirements)\.)(?:[\w-]+\.)+(?:local|localdomain|lan|internal|home\.arpa|ts\.net)\b`,
   String.raw`\bhttps?://(?:[^\s/]+\.(?:local|localdomain|lan|internal|home\.arpa|ts\.net)|[\w-]+)(?=[:/\s"']|$)`,
-  START + String.raw`[A-Za-z][\w-]*:\d{2,5}(?=[/\s"']|$)`,
+  START + String.raw`[A-Za-z][\w-]*:(?:\d{4,5}(?=[/\s"']|$)|\d{2,3}/)`,
 ].map((source) => new RegExp(source));
 text.split(/\r?\n/).forEach((line, i) => {
   const m = PLACES.map((place) => place.exec(line)).find(Boolean);

@@ -167,18 +167,18 @@ test('a record of decisions that can\'t be read is said, and stops everything', 
 
 // ---- a second run, with what the first one left ----
 
-const commit = (dir) => {
+const commit = (dir, ...flags) => {
   const git = (...a) => spawnSync('git', ['-C', dir, '-c', 'user.name=T', '-c', 'user.email=t@example.com', ...a], { encoding: 'utf8' }).stdout.trim();
   if (!existsSync(path.join(dir, '.git'))) { git('init', '-q'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@example.com'); git('config', 'commit.gpgsign', 'false'); }
-  const r = spawnSync(process.execPath, [path.join(HERE, '../commit-records.mjs'), dir], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [path.join(HERE, '../commit-records.mjs'), dir, ...flags], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return { out: r.stdout, kept: git('show', 'HEAD:review/provenance.yaml') };
 };
 const said = (out, id) => out.split('\n').find((l) => new RegExp(`^[A-Z]+ ${id} `).test(l));
 
-test('a decision and an outcome of the first run say nothing of the second, and git gets the decision only once its finding is done', () => {
+test('a decision and an outcome of the first run say nothing of the second, and git gets the decision only once its finding is settled and its words are read', () => {
   const found = [f('token-check', 'code', 'high'), f('other', 'code', 'low')];
-  const dir = folder({ found, rated: { 'token-check': 'look', other: 'look' }, routed: { 'token-check': 'security' } });
+  const dir = folder({ found, rated: { 'token-check': 'look', other: 'look' }, routed: { 'token-check': 'security' }, answers: [{ finding: 'other', verdict: 'accept' }] });
   const of = /\[of (\S+)\]/.exec(said(run('findings', dir).stdout, 'token-check'))[1];
   const record = path.join(dir, 'review/findings-provenance.yaml');
   writeFileSync(record, `finding:token-check:\n  origin: specialist\n  specialist: security\n  decision: refuse an expired token\n  why: w\n  checked: [x]\n  date: 2026-12-15\n  of: ${of}\n`);
@@ -188,7 +188,12 @@ test('a decision and an outcome of the first run say nothing of the second, and 
   assert.doesNotMatch(held.kept, /token-check|expired/);
   run('outcome', dir, '--finding', 'token-check', '--status', 'fixed', '--text', 'An expired token is refused.');
   assert.match(said(run('findings', dir).stdout, 'token-check'), /^DONE/);
-  const settled = commit(dir);
+  assert.match(commit(dir).out, /^HELD review\/findings-provenance\.yaml: finding:token-check \(a finding is open/m, 'the other one is');
+  run('outcome', dir, '--finding', 'other', '--status', 'fixed', '--text', 'Done.');
+  const read = commit(dir, '--show-verdicts');
+  assert.match(read.out, /refuse an expired token/);
+  assert.doesNotMatch(read.kept, /expired/);
+  const settled = commit(dir, '--with-text');
   assert.match(settled.out, /^MOVED finding:token-check/m);
   assert.match(settled.kept, /refuse an expired token/);
   assert.equal(existsSync(record), false);

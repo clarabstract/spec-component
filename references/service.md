@@ -55,7 +55,7 @@ Every entity belongs to a tenant by default, including in a single-user service.
 - **Letting everyone add puts one tenant's text in front of all the others,** and nothing records who added it, or from where.
 - **Everyone reads all of it,** so nothing that is private to one tenant can be in it.
 
-Offer the narrow answer too: `nobody`, with the records put in and changed straight in the database. **Marking an entity that already exists as shared always needs the person's yes,** even when a requirement or a slice's `changes` asks for it: records that were private to a tenant can be read by all of them from then on, and that can't be taken back. Ask that on its own, and record the answer as `told` on the entity. Without it, `goes-ahead.mjs` waits. If the answer is no, the entity stays each tenant's.
+Offer the narrow answer too: `nobody`, with the records put in and changed straight in the database. **Marking an entity that already exists as shared, or as `global`, always needs the person's yes,** even when a requirement or a slice's `changes` asks for it: records that were private to a tenant can be read by all of them from then on, and that can't be taken back. Ask that on its own, and record the answer as `told` on the entity. Without it, `goes-ahead.mjs` waits. If the answer is no, the entity stays each tenant's.
 
 `global` is only for reference data copied to every tenant. For a service built for one list or one user, declare nothing special, and report the one-tenant inference in step 8.
 

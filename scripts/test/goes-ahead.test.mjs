@@ -69,6 +69,9 @@ test('goes ahead once the person decided what was rated Look', { skip }, async (
 
 test('goes ahead once each finding is dealt with', { skip }, async () => {
   assert.deepEqual(await whyItWaits(folder({ findings: [FINDING], answers: [{ finding: 'too-many', outcome: 'It is five now.', status: 'fixed' }] })), []);
+  const fixed = { outcome: 'It is five now.', status: 'fixed' };
+  assert.deepEqual(await whyItWaits(folder({ findings: [FINDING], findingLevel: 'review', answers: [{ finding: 'too-many', verdict: 'accept', ...fixed }] })), [], 'they agreed with it');
+  assert.deepEqual(await whyItWaits(folder({ findings: [FINDING], findingLevel: 'review', answers: [{ at: 'findings', verdict: 'accept' }, { finding: 'too-many', ...fixed }] })), [], 'they agreed with the list');
 });
 
 const HELD = {
@@ -91,6 +94,7 @@ const HELD = {
   'the change was noted, and not rated': [{ after: (dir) => { contract((text) => text.replace('at-most: 5\n', 'at-most: 50\n'))(dir); beforeRating(dir); } }, /noted for a rating that hasn't been made/],
   'an agent called a finding moot that was rated Look': [{ findings: [FINDING], findingLevel: 'review', answers: [{ finding: 'too-many', outcome: 'It no longer applies.', status: 'moot' }] }, /finding too-many: an agent called it moot, and it was rated Look/],
   'an agent called it moot after the person agreed with it': [{ findings: [FINDING], findingLevel: 'review', answers: [{ finding: 'too-many', verdict: 'accept', outcome: 'It no longer applies.', status: 'moot' }] }, /finding too-many: an agent called it moot/],
+  'an agent fixed a finding rated Look that nobody agreed with': [{ findings: [FINDING], findingLevel: 'review', answers: [{ finding: 'too-many', outcome: 'It is five now.', status: 'fixed' }] }, /finding too-many: an agent called it fixed, and it was rated Look: the person agrees/],
   'it was rated for someone else': [{ reviewer: 'other' }, /made for other, and the reviewer is tester/],
 };
 for (const [what, [options, says]] of Object.entries(HELD)) {
@@ -136,7 +140,9 @@ test("waits while what a tenant kept becomes shared without the person's yes", {
   assert.match(await why({ provenance: 'entities.room:\n  origin: from-solution\n  requirements: [room-booking:requirements.rooms.manage]\n' }), WANTS_YES, 'a requirement is no yes');
   assert.match(await why({ git: false, modify: true }), /entities\.room: every tenant shares it, and it can't be told whether it belonged to a tenant before/);
   assert.match(await why({ renamed: 'space' }), /entities\.space: every tenant shares it, and entities\.room, which belonged to a tenant, is gone/);
-  for (const fine of [{ provenance: YES }, { git: false }, { room: (t) => t }, { was: (t) => t.replace('properties:\n', 'belongs-to: every-tenant\nproperties:\n'), room: (t) => t }]) assert.doesNotMatch(await why(fine), /belonged to a tenant|tenant shares it/, JSON.stringify(fine));
+  const global = (t) => t.replace('properties:\n', 'belongs-to: global\nproperties:\n');
+  assert.match(await why({ room: global }), /entities\.room: it belonged to a tenant and every tenant would have it, and nothing records/);
+  for (const fine of [{ room: global, provenance: YES }, { was: global, room: (t) => t }, { was: global, room: (t) => t.replace('global', 'every-tenant') }, { provenance: YES }, { git: false }, { room: (t) => t }, { was: (t) => t.replace('properties:\n', 'belongs-to: every-tenant\nproperties:\n'), room: (t) => t }]) assert.doesNotMatch(await why(fine), /belonged to a tenant|tenant (shares|has) it/, JSON.stringify(fine));
 });
 
 test('the command says which, and exits by it', { skip }, () => {
