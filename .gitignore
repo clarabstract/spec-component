@@ -1,1 +1,9 @@
 scripts/node_modules/
+
+# Review working files. The review records are committed.
+review/*
+!review/provenance.yaml
+!review/attention.json
+!review/verdicts.yaml
+!review/ticks.yaml
+findings/
