@@ -49,7 +49,7 @@ An entity spec holds only rules the service makes true for every record, whoever
 
 ## Tenancy
 
-Every entity belongs to a tenant by default, including in a single-user service. `global` is only for reference data copied to every tenant. For a service built for one list or one user, declare nothing special, and report the one-tenant inference in step 8.
+Every entity belongs to a tenant by default, including in a single-user service. `every-tenant` is for records every tenant reads and that belong to none, and only when a requirement says so: its `written-by` names the roles that may add, change and remove one, each from a requirement. If the slices don't say who may, ask the person, since those writes reach every tenant. `global` is only for reference data copied to every tenant. For a service built for one list or one user, declare nothing special, and report the one-tenant inference in step 8.
 
 ## What stakes changes
 

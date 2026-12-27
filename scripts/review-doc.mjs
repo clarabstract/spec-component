@@ -272,7 +272,8 @@ function serviceDoc(model) {
       fields: [
         identity['same-when'] && { label: 'Same when', value: oneLine(identity['same-when']) },
         data.label && { label: 'Label', value: `\`${oneLine(data.label)}\`` },
-        data['belongs-to'] && { label: 'Belongs to', value: ref(data['belongs-to']) },
+        data['belongs-to'] && { label: 'Belongs to', value: BELONGS_TO[data['belongs-to']] ?? ref(data['belongs-to']) },
+        data['written-by'] && { label: 'Written by', value: ['add', 'change', 'remove'].map((write) => `${write}: ${writers(data['written-by'][write])}`) },
         props.length && { label: 'Properties', value: props },
       ].filter(Boolean),
       target: { on: base },
@@ -412,6 +413,16 @@ function serviceDoc(model) {
     return m ? `${ref(m[1])}: \`${m[2]}\`` : ref(p);
   }
 }
+
+// What a record belongs to when it isn't another entity.
+const BELONGS_TO = {
+  tenant: 'a tenant',
+  global: 'every tenant, each with its own copy',
+  'every-tenant': 'no tenant: every tenant reads the same records',
+};
+
+// Who may do one kind of write to a shared entity's records.
+const writers = (who) => (Array.isArray(who) ? who.map((role) => `\`${role}\``).join(', ') : String(who ?? '?'));
 
 function propertyText(v) {
   if (!v || typeof v !== 'object') return '';

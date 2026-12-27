@@ -2,7 +2,7 @@
 
 An entity spec is a YAML file describing one business concept a service owns: what makes one record distinct from another, the label people recognise one by, what a record holds, the states it moves through and the rules that hold over it, all in business terms. Each entity has a file of its own at `spec/entities/<entity>.yaml` in the service's repo. A scalar, a named kind of value with rules of its own, has one at `spec/scalars/<scalar>.yaml`, and a value type, a compound value such as money or an address, has one at `spec/value-types/<value-type>.yaml`, both in the same format. The service's operations aren't here: they're in `spec/schema.graphql` beside these files, which follows the [operation spec format](operation-spec-format.md) and points into them by reference. The GraphQL types and the Postgres tables are generated from these files, so a field here is a decision, not documentation. If you've found one in a repo, it records what was approved about that entity before the service was built. While a file is still being reviewed it's named with `.draft` before its extension, `booking.draft.yaml`; the checker checks a draft in place of a final file of the same name, and the files are renamed once approved.
 
-**This version's link:** `https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md`
+**This version's link:** `https://github.com/clarabstract/spec-component/blob/v0.7/references/entity-spec-format.md`
 
 Every entity, scalar and value type file links to this version in its `format` field and stays pinned to it. A change to the format gets a new tag.
 
@@ -41,7 +41,7 @@ Entity keys, scalar keys, value type keys and the keys inside every entity's sec
 
 ### What the framework adds
 
-Every entity gets these without declaring them: an id (a UUID or ULID, carrying its source), created and updated timestamps, and the tenant it belongs to. Don't declare them, and don't write rules about them. Framework-wide conventions, such as page sizes, list order, ID encoding, timestamp formats, error envelopes and idempotency keys, aren't spec either.
+Every entity gets these without declaring them: an id (a UUID or ULID, carrying its source), created and updated timestamps, and the tenant it belongs to, unless [every tenant shares it](#shared-by-every-tenant). Don't declare them, and don't write rules about them. Framework-wide conventions, such as page sizes, list order, ID encoding, timestamp formats, error envelopes and idempotency keys, aren't spec either.
 
 ### Defaults
 
@@ -57,7 +57,7 @@ These apply when a file says nothing, so a file never states them:
 
 ## Entity file
 
-Sections come in this order: identity and vocabulary, `label`, `belongs-to`, `properties`, `boundary`, `lifecycles`, `rules`, `definitions`, `history`. Required: `format`, `entity`, `description`, `identity` (with `same-when` and `referred-to-as`), `label` and `properties`. Everything else appears only when it applies. There is no decisions log and no open-questions section; see [No paper trail](#no-paper-trail).
+Sections come in this order: identity and vocabulary, `label`, `belongs-to`, `written-by`, `properties`, `boundary`, `lifecycles`, `rules`, `definitions`, `history`. Required: `format`, `entity`, `description`, `identity` (with `same-when` and `referred-to-as`), `label` and `properties`. Everything else appears only when it applies. There is no decisions log and no open-questions section; see [No paper trail](#no-paper-trail).
 
 ### Identity and vocabulary
 
@@ -94,7 +94,17 @@ A room's is `label: "{properties.code} {properties.name}"`, which reads "3.14 Ha
 
 | Field | Required | Default | Holds | Leave out when |
 | --- | --- | --- | --- | --- |
-| `belongs-to` | No | `tenant` | What the record belongs to: `tenant`; `global`, only for reference data copied to every tenant; or a reference to the entity this one is a part of (`entities.room`), which lists this entity in its `boundary.owns`. Every entity belongs to a tenant by default, even in a single-user service | It's the tenant |
+| `belongs-to` | No | `tenant` | What the record belongs to: `tenant`; `every-tenant`, for records that belong to no tenant and that every tenant reads, see [Shared by every tenant](#shared-by-every-tenant); `global`, only for reference data copied to every tenant; or a reference to the entity this one is a part of (`entities.room`), which lists this entity in its `boundary.owns`. Every entity belongs to a tenant by default, even in a single-user service | It's the tenant |
+
+### `written-by`
+
+Only for an entity with `belongs-to: every-tenant`, and then always, with all three fields. A role is a value of the schema's `Role` enum, written as it is there (`[STAFF, FACILITIES]`).
+
+| Field | Required | Default | Holds | Leave out when |
+| --- | --- | --- | --- | --- |
+| `add` | Yes | - | Who may add a record: a list of roles, `everyone` or `nobody` | Never |
+| `change` | Yes | - | Who may change one: a list of roles, or `nobody` | Never |
+| `remove` | Yes | - | Who may remove one: a list of roles, or `nobody` | Never |
 
 ### `properties`
 
@@ -225,6 +235,32 @@ Out of scope for the framework, each with its own compliance regime: card data (
 
 ## Rules that span sections
 
+### Shared by every tenant
+
+Most records are walled off in one tenant. An entity with `belongs-to: every-tenant` is the exception: there is one set of its records, they belong to no tenant, and a caller of any tenant can read all of them. `written-by` says who may write them:
+
+```yaml
+belongs-to: every-tenant
+written-by:
+  add: everyone
+  change: [FACILITIES]
+  remove: nobody
+```
+
+- **It holds whatever the service's code does.** The database enforces `written-by`, so a role it leaves out can't write a record even through a faulty operation. `everyone` is any caller of any tenant, whatever their roles. Changing and removing have no `everyone`: one tenant's callers would be rewriting what all the others read.
+- **`@allow` agrees with it.** A mutation allows only roles that `written-by` lets do what it does: `add` for an entity in its `creates`, `change` for one whose property is in its `changes` or whose transition is in its `performs`, or of which it takes the record's ID and a new value for a property, `remove` for one in its `removes`. `nobody` means no operation does it at all; such records are put in, changed or taken out straight in the database.
+- **A role is held in a tenant, but its writes reach all of them.** Name a role here only when everyone who holds it, in any tenant, should have that power.
+- **Nothing says who added a record,** or from which tenant. If readers should see that, declare a property for it, and every tenant sees it. With `history.changes`, what a record held is kept in a history every tenant reads.
+- **Every tenant reads every property the schema returns,** so the checker notes each `personal`, `sensitive` or `confidential` one. Text that anyone may add comes from outside for whoever reads it, so mark it `untrusted`.
+- **Its rules, definitions and calculated values are about shared records only.** A caller sees one tenant's records, so "no booking of it" would mean something else in each tenant. A rule about a tenant's records belongs to the tenant's entity.
+- **Its identity is across all tenants.** Two tenants adding the same thing clash, where an entity that belongs to a tenant is only compared within that tenant.
+- **Links go one way.** A tenant's record can link to a shared one. A shared record links only to shared ones, never to a tenant's or to `global` data.
+- **It's never a part and has no parts,** so it has no `boundary` and no entity's `belongs-to` names it.
+- **Removing one never changes a tenant's records.** Any link to it blocks the delete, from every tenant. A merge moves only the links of shared records, so the record that goes can't be removed while a tenant's still links to it. It takes `remove` on this entity, and `change` on each shared entity whose links it moves.
+- **Only a caller changes one.** Its lifecycles have no transition with `after`, since nobody's role would allow it.
+
+`global` is different: fixed reference data, such as a list of countries, that is the same for every tenant and that the service only reads. Use `every-tenant` when an operation adds, changes or removes records, or when their history is kept.
+
 ### How lifecycles work
 
 A lifecycle is a property's set of states and the moves between them. It's declared once under `lifecycles` and held by one property whose `type` is `lifecycles.<key>`; its states become a GraphQL enum. `states` is a mapping so that each state carries its meaning; a bare list tells a reader nothing to check. A transition is named as the business event (`confirm`), not as the operation that runs it (`confirm-booking`). The schema has exactly one mutation per transition, naming it in `performs`; the transition's `from` is that mutation's precondition, and the schema reports a record in the wrong state with one error type pointing at the transition. A transition with `after` happens on its own; a mock built from the schema can't exercise it, so the run's summary says when there are any. A state in `final` is never left: no transition has it in `from`, and the mutation that moves a record into it is `DESTRUCTIVE`. The lifecycle's own `serves` is for requirements its shape meets: `book.confirm` says a confirmed booking can't be confirmed again, and the lifecycle meets that by having no such transition.
@@ -240,7 +276,7 @@ A property says nothing about what happens when the record it links to is delete
 - **A part goes with its whole.** An entity whose `belongs-to` names another is deleted with it, so neither file says so.
 - **Any other link blocks the delete.** A record can't be deleted while another entity's record links to it.
 - **A reaction is a transition.** When a record should change because one it links to was closed, such as bookings cancelled when their room is withdrawn, that's a transition in the linking entity's lifecycle, served by the requirement that asks for it.
-- **A merge moves the links.** When two records of an entity whose identity has `judgement` turn out to be one, every link to the record that goes moves to the record that stays.
+- **A merge moves the links,** except a tenant's links to a [shared](#shared-by-every-tenant) record. When two records of an entity whose identity has `judgement` turn out to be one, every link to the record that goes moves to the record that stays.
 
 ### `serves`
 
@@ -259,7 +295,7 @@ A property with `set-by: ai` is filled by a model the service calls itself, so i
 `spec/entities/booking.yaml` from the example service, which keeps bookings of an office's meeting rooms. The rest of that service is in [example/room-booking-service](example/room-booking-service); its `room.yaml` shows `boundary`, a `definitions` section, a scalar-typed property and a scalar of another package. Beside it are the solution it serves, [example/room-booking](example/room-booking), the package it takes a scalar from, [example/contact-formats](example/contact-formats), and the `spec-locations.yaml` that says where both are.
 
 ```yaml
-format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+format: https://github.com/clarabstract/spec-component/blob/v0.7/references/entity-spec-format.md
 entity: booking
 description: >
   A room held for one span of time by a member of staff. A booking
@@ -351,7 +387,7 @@ A scalar is a named kind of value with rules of its own, which every property of
 `spec/scalars/room-code.yaml` from the same service.
 
 ```yaml
-format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+format: https://github.com/clarabstract/spec-component/blob/v0.7/references/entity-spec-format.md
 scalar: room-code
 base: short-text
 description: >
@@ -380,7 +416,7 @@ A value type is a compound value with parts, such as money or an address, define
 An illustration of the shape, not from the example service, which needs no value type:
 
 ```yaml
-format: https://github.com/clarabstract/spec-component/blob/v0.5/references/entity-spec-format.md
+format: https://github.com/clarabstract/spec-component/blob/v0.7/references/entity-spec-format.md
 value-type: money
 description: >
   An amount in one currency, as it appears on a price or a bill.
@@ -417,6 +453,7 @@ The checker, `node <skill>/scripts/check-spec.mjs <spec folder> [--component <re
 - **Labels:** every entity has a `label`; it holds at least one reference and no stray brace; every reference in it is `{properties.<key>}` for a property of the same entity, never a `secret` one; labels that hold links don't lead back to themselves; and, against the schema, one object type that exposes the entity, has an `id` and is returned by an operation has a field for every property in it. A note gives each label's sensitivity level and whether it's untrusted.
 - **References:** every `{...}` reference in text resolves; every `type` resolves to a lifecycle of this entity, an entity, scalar or value type of this service, or a scalar or value type of another package; every `serves` item resolves to a requirement. One that resolves to the wrong kind of thing is reported with what it is, and a bare name that is a file of this service gets the folder to write.
 - **Names:** one namespace across entities, scalars, value types and section keys, including the reserved GraphQL names and suffixes; `belongs-to` and every `boundary.owns` item resolve to entities of this service, and each `belongs-to` matches the parent's `boundary.owns`, and vice versa.
+- **Shared**, for an entity with `belongs-to: every-tenant`: it has a `written-by`, which no other entity has; each field is a list of roles with none twice, `nobody`, or for `add` `everyone`; each role is a value of `Role`; every mutation's `@allow` holds only roles that `written-by` lets do what its `creates`, `changes`, `performs` and `removes` say; its links, rules, definitions and calculated values name only shared entities; it has no `boundary` and no entity is a part of it; none of its transitions has `after`. A note gives each `personal`, `sensitive` or `confidential` property, and each one a user sets that anyone may add, whose type is text or a scalar of this service based on text, and that isn't `untrusted`.
 - **Operations**, against the schema: every transition without `after` is performed by exactly one mutation, and a mutation that removes a record or moves one into a final state is `DESTRUCTIVE`.
 - **Model calls:** every `provider` resolves to a file in a `spec/model-providers/` folder whose `model-provider` field matches the file name; every input's sensitivity level is `none` or in the provider's `approved-for` list; `secret` never passes; the provider's `approval.review-by` date isn't in the past.
 - **Nothing extra:** every transition, rule, definition, scalar rule and value type rule has a non-empty `serves` (an empty one is an error in a `build`, a note with `--modify`); with `--component`, every `serves` item is on the component's `requirements` (the same).
@@ -429,6 +466,7 @@ The schema-side checks in the [operation spec format](operation-spec-format.md) 
 
 - Archiving as an alternative to deleting: removing a record deletes it.
 - Keeping a record and clearing its link when the linked record is deleted: see [Deletes and merges](#deletes-and-merges).
+- Merging two shared records while a tenant's record links to the one that goes. Parts of a shared entity, transitions of one that happen on their own, and records shared by some tenants but not all.
 - The tenant as an entity: it's what records belong to, never a record of its own.
 - Another service's entity as a type: a link to `<service>:entities.<entity>` is an error in this version.
 - Shared packages: a scalar or value type of another package can be referenced, but how such a package is written, versioned and checked isn't set. The example's `contact-formats` shows only the shape, and its rule has no `serves`.

@@ -88,7 +88,17 @@ const BUILT_IN_TYPES = [
 ];
 
 // belongs-to takes one of these words or a reference to an entity.
-const BELONGS_TO_WORDS = ['tenant', 'global'];
+const SHARED = 'every-tenant';
+const BELONGS_TO_WORDS = ['tenant', 'global', SHARED];
+
+// Who may do each kind of write to a shared entity's records: a list
+// of roles, or one of these words. Anyone may add, but changing and
+// removing always name their roles.
+const WRITTEN_BY_WORDS = {
+  add: ['everyone', 'nobody'],
+  change: ['nobody'],
+  remove: ['nobody'],
+};
 
 // The folder a service keeps its spec in. spec-links finds a package
 // by it, so the folder checked has to carry this name.
@@ -112,8 +122,10 @@ const ENTITY_FILE = {
   identity: { required: true, shape: 'map' },
   // text with {references} to this entity's own properties
   label: { required: true, shape: 'scalar' },
-  // tenant | global | a reference to an entity
+  // tenant | global | every-tenant | a reference to an entity
   'belongs-to': { shape: 'scalar', default: 'tenant' },
+  // only with belongs-to: every-tenant, and then always
+  'written-by': { shape: 'map' },
   properties: { required: true, shape: 'map' },
   boundary: { shape: 'map' },
   lifecycles: { shape: 'map' },
@@ -127,6 +139,12 @@ const IDENTITY = {
   judgement: { shape: 'scalar' },
   'referred-to-as': { required: true, shape: 'scalar' },
   serves: { shape: 'list' },
+};
+
+const WRITTEN_BY = {
+  add: { required: true, shape: 'scalar-or-list' },
+  change: { required: true, shape: 'scalar-or-list' },
+  remove: { required: true, shape: 'scalar-or-list' },
 };
 
 const PROPERTY = {
@@ -275,7 +293,7 @@ const PART = {
 
 // The sections a path can enter: <entity>.<section>.<key>.
 const ENTITY_SECTIONS = [
-  'description', 'synonyms', 'identity', 'label', 'belongs-to', 'properties',
+  'description', 'synonyms', 'identity', 'label', 'belongs-to', 'written-by', 'properties',
   'boundary', 'lifecycles', 'rules', 'definitions', 'history',
 ];
 const VALUE_TYPE_SECTIONS = ['description', 'properties', 'rules'];
@@ -660,7 +678,7 @@ function checkFormatLink(file, url, kind, line) {
   } else if (!TAG_SHAPE.test(match[1])) {
     error(
       'Format links',
-      `format points at ${match[1]}, which isn't a tag such as v0.5`,
+      `format points at ${match[1]}, which isn't a tag such as v0.7`,
       file,
       line,
     );
@@ -718,6 +736,54 @@ const entities = new Map();
 const scalars = new Map();
 const valueTypes = new Map();
 
+// written-by goes with belongs-to: every-tenant and only with it.
+function indexWrittenBy(entity) {
+  const { yf, root } = entity;
+  const entry = entriesOf(root).find(({ key }) => key === 'written-by');
+  if (entity.belongsTo !== SHARED) {
+    if (entry) {
+      error('Fields', `written-by goes only with belongs-to: ${SHARED}`, yf.file, lineOf(yf, entry.keyNode));
+    }
+    return;
+  }
+  if (!entry) {
+    error('Fields', `belongs-to: ${SHARED} needs written-by`, yf.file, lineOf(yf, entity.belongsToNode));
+    return;
+  }
+  if (!checkFields(yf, entry.value, WRITTEN_BY, 'written-by', entry.keyNode)) return;
+  for (const [write, words] of Object.entries(WRITTEN_BY_WORDS)) {
+    const node = get(entry.value, write);
+    if (node === undefined || !shapeOk(node, WRITTEN_BY[write])) continue;
+    if (isScalar(node)) {
+      if (words.includes(node.value)) entity.writtenBy[write] = node.value;
+      else {
+        error(
+          'Fields',
+          `written-by.${write} is ${node.value}; it takes a list of roles or ${words.join(' or ')}`,
+          yf.file,
+          lineOf(yf, node),
+        );
+      }
+      continue;
+    }
+    if (node.items.some((item) => typeof item.value !== 'string' || item.value === '')) {
+      error('Fields', `written-by.${write} has an item that isn't the name of a role`, yf.file, lineOf(yf, node));
+      continue;
+    }
+    const roles = itemsOf(node);
+    if (roles.length === 0) {
+      error('Fields', `written-by.${write} is an empty list; write nobody`, yf.file, lineOf(yf, node));
+      continue;
+    }
+    roles.forEach((role, i) => {
+      if (roles.findIndex(({ value }) => value === role.value) < i) {
+        error('Fields', `written-by.${write} lists ${role.value} twice`, yf.file, lineOf(yf, role.node));
+      }
+    });
+    entity.writtenBy[write] = roles;
+  }
+}
+
 function indexEntity(yf, expectedName) {
   const root = yf.doc.contents;
   const entity = {
@@ -730,6 +796,9 @@ function indexEntity(yf, expectedName) {
     labelProperties: new Map(),
     belongsTo: ENTITY_FILE['belongs-to'].default,
     belongsToNode: undefined,
+    // for a shared entity: { add, change, remove }, each a word or
+    // [{ value, node }], the roles; one that is malformed is left out
+    writtenBy: {},
     owns: [],
     properties: new Map(),
     lifecycles: new Map(),
@@ -758,6 +827,7 @@ function indexEntity(yf, expectedName) {
     entity.belongsTo = textOf(belongsTo);
     entity.belongsToNode = belongsTo;
   }
+  indexWrittenBy(entity);
 
   for (const property of entriesOf(get(root, 'properties'))) {
     const label = `property ${property.key}`;
@@ -1622,6 +1692,109 @@ function checkBoundaries() {
   }
 }
 
+// The built-in a property's type comes down to, or undefined when it
+// isn't a built-in or a scalar of this service.
+function baseTypeOf(yf, property) {
+  if (BUILT_IN_TYPES.includes(property.type)) return property.type;
+  const resolved = property.type === undefined ? null : resolveType(yf, property);
+  if (resolved?.kind !== 'scalar') return undefined;
+  return textOf(get(resolved.scalar.root, 'base'));
+}
+
+// What a shared entity's rules, definitions and calculated values are
+// about is shared too: a caller in one tenant can't see the others'
+// records, so "no booking of it" would mean something else to each.
+function checkSharedText(entity) {
+  const { yf, root } = entity;
+  const parts = [get(root, 'rules'), get(root, 'definitions')];
+  for (const property of entity.properties.values()) {
+    if (isMap(property.node)) parts.push(get(property.node, 'calculated'));
+  }
+  const seen = new Set();
+  for (const part of parts.filter(Boolean)) {
+    visitYaml(part, {
+      Scalar(key, node) {
+        if (typeof node.value !== 'string' || !node.range) return;
+        const raw = yf.text.slice(node.range[0], node.range[1]);
+        for (const match of raw.matchAll(/\{([^{}]+)\}/g)) {
+          const offset = node.range[0] + match.index + 1;
+          const about = resolveReference(match[1], { file: yf.absolute, offset }).entity;
+          if (!about || about.belongsTo === SHARED) continue;
+          const line = yf.lineCounter.linePos(offset).line;
+          if (seen.has(`${about.name}:${line}`)) continue;
+          seen.add(`${about.name}:${line}`);
+          error(
+            'Shared',
+            `${entity.name} is shared but its text here is about ${about.name}, which isn't; no caller sees every tenant's`,
+            yf.file,
+            line,
+          );
+        }
+      },
+    });
+  }
+}
+
+// A shared entity's records are in no tenant: they hold nothing of a
+// tenant's, are neither whole nor part, and only a caller writes them.
+function checkShared() {
+  for (const entity of entities.values()) {
+    if (entity.parent?.belongsTo === SHARED) {
+      error(
+        'Shared',
+        `${entity.name} belongs to ${entity.parent.name}, which every tenant shares; a shared entity has no parts`,
+        entity.file,
+        lineOf(entity.yf, entity.belongsToNode),
+      );
+    }
+    if (entity.belongsTo !== SHARED) continue;
+    const boundary = entriesOf(entity.root).find(({ key }) => key === 'boundary');
+    if (boundary) {
+      error('Shared', `${entity.name} has a boundary; a shared entity has no parts`, entity.file, lineOf(entity.yf, boundary.keyNode));
+    }
+    checkSharedText(entity);
+    for (const [key, property] of entity.properties) {
+      const where = `entities.${entity.name}.properties.${key}`;
+      const line = lineOf(entity.yf, property.keyNode);
+      if (property.typeKind === 'entity') {
+        const target = resolveType(entity.yf, property).entity;
+        if (target.belongsTo !== SHARED) {
+          error(
+            'Shared',
+            `${where} links to ${target.name}, which isn't shared; a shared record links only to shared ones`,
+            entity.file,
+            line,
+          );
+        }
+      }
+      // A secret is never returned, so nobody reads it.
+      if (!['none', 'secret'].includes(property.sensitivity)) {
+        note('Shared', `${where} is ${property.sensitivity} and every tenant reads it`, entity.file, line);
+      }
+      // Whoever gave the text may be in another tenant than its reader.
+      if (
+        entity.writtenBy.add === 'everyone' &&
+        ['short-text', 'long-text'].includes(baseTypeOf(entity.yf, property)) &&
+        property.setBy === 'user' &&
+        get(property.node, 'untrusted')?.value !== true
+      ) {
+        note('Shared', `${where} is text anyone may add and isn't marked untrusted`, entity.file, line);
+      }
+    }
+    for (const [lifecycleKey, lifecycle] of entity.lifecycles) {
+      for (const [key, transition] of lifecycle.transitions) {
+        if (get(transition.value, 'after') === undefined) continue;
+        error(
+          'Shared',
+          `transition ${lifecycleKey}.${key} of ${entity.name} happens on its own, but a shared record changes only for a caller with a role`,
+          entity.file,
+          lineOf(entity.yf, transition.keyNode),
+        );
+      }
+    }
+  }
+}
+
 // Every serves item names a requirement. The ones that do are kept
 // for the coverage check.
 function checkServes() {
@@ -2163,6 +2336,7 @@ function checkGraphql(specDir, referenceBytes, { pageNames, inputNames }) {
         }
       }
 
+      if (spec && isMutation && allow) checkSharedWrites(node, field, spec, allow.roles, what);
       if (spec) checkInputs(field, spec, what);
       if (spec && isMutation) checkInputsOfRecord(field, spec, what);
     }
@@ -2188,6 +2362,74 @@ function checkGraphql(specDir, referenceBytes, { pageNames, inputNames }) {
         }
       }
     }
+  }
+
+  // The roles a shared entity's written-by names are the schema's own.
+  const roleType = schema.getType('Role');
+  const roleNames = new Set(isEnumType(roleType) ? roleType.getValues().map(({ name }) => name) : []);
+  for (const entity of entities.values()) {
+    for (const [write, who] of Object.entries(entity.writtenBy)) {
+      if (!Array.isArray(who)) continue;
+      for (const { value, node } of who) {
+        if (roleNames.has(value)) continue;
+        error(
+          'Shared',
+          `written-by.${write} of ${entity.name} names ${value}, which isn't a value of Role`,
+          entity.file,
+          lineOf(entity.yf, node),
+        );
+      }
+    }
+  }
+
+  // The database refuses a write to a shared entity by a role its
+  // written-by leaves out, so no mutation that does it allows one.
+  function checkSharedWrites(node, field, spec, roles, what) {
+    const entitiesOf = (targets) =>
+      new Set((targets ?? []).map((target) => resolveQuietly(target, node)?.entity));
+    const created = entitiesOf(spec.creates);
+    const changed = entitiesOf([...(spec.performs ?? []), ...(spec.changes ?? [])]);
+    for (const entity of editedBy(field)) if (!created.has(entity)) changed.add(entity);
+    const writes = [['add', created], ['change', changed], ['remove', entitiesOf(spec.removes)]];
+    for (const [write, written] of writes) {
+      for (const entity of written) {
+        const who = entity?.writtenBy[write];
+        if (who === undefined || who === 'everyone') continue;
+        const may = who === 'nobody' ? [] : who.map(({ value }) => value);
+        const refused = roles.filter((role) => !may.includes(role));
+        if (refused.length === 0) continue;
+        error(
+          'Shared',
+          `${what} allows ${refused.join(', ')}, but written-by.${write} of ${entity.name} is ${may.join(', ') || 'nobody'}`,
+          ...locOf(directiveNode(node, 'allow')),
+        );
+      }
+    }
+  }
+
+  // The entities a mutation takes a new value for, whatever its @spec
+  // says it changes: it takes a record's ID, and an input that names one
+  // of that entity's properties in its own @spec(path:).
+  function editedBy(field) {
+    const properties = new Set();
+    const named = new Set();
+    let plainId = false;
+    const visited = new Set();
+    const collect = (name, node, type) => {
+      const path = directiveValues('spec', node)?.path;
+      const resolved = path === undefined ? null : resolveQuietly(path, node);
+      const base = getNamedType(type);
+      if (resolved?.kind === 'property') properties.add(resolved.entity);
+      if (base.name === 'ID') {
+        if (resolved?.kind === 'entity') named.add(resolved.entity);
+        else if (path === undefined && ['id', 'ids'].includes(name)) plainId = true;
+      }
+      if (path !== undefined || !isInputObjectType(base) || visited.has(base)) return;
+      visited.add(base);
+      for (const inner of Object.values(base.getFields())) collect(inner.name, inner.astNode, inner.type);
+    };
+    for (const argument of field.args) collect(argument.name, argument.astNode, argument.type);
+    return [...properties].filter((entity) => named.has(entity) || (plainId && named.size === 0));
   }
 
   // An argument or input field maps to a property through its own
@@ -3012,6 +3254,7 @@ function main() {
   for (const yf of yamlFiles) checkBraces(yf);
   checkLabels();
   checkBoundaries();
+  checkShared();
   checkServes();
   const generatedNames = checkNames();
 

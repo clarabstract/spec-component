@@ -239,6 +239,9 @@ function entityChanges(ref, a, b) {
     if (o === undefined) out.push({ ref: `${ref}.definitions.${dk}`, verdict: 'minor', why: 'a new definition' });
   }
   for (const dk of Object.keys(isObject(a.definitions) ? a.definitions : {})) if (!isObject(b.definitions) || !(dk in b.definitions)) out.push({ ref: `${ref}.definitions.${dk}`, verdict: 'major', why: 'the definition was removed' });
+  const [heldBefore, heldNow] = [a, b].map((e) => e['belongs-to'] ?? 'tenant');
+  if (heldBefore !== heldNow) out.push({ ref, verdict: 'major', why: `it belonged to ${heldBefore} and belongs to ${heldNow}: who sees its records changes` });
+  else if (!same(a['written-by'], b['written-by'])) out.push({ ref, verdict: 'check', why: 'who may add, change or remove one changed: allowing fewer is major' });
   if (!same(a.identity, b.identity)) out.push({ ref, verdict: 'check', why: 'what makes two of them the same changed' });
   if (a.label == null && b.label != null) out.push({ ref, verdict: 'minor', why: 'it now has a label' });
   else if (a.label != null && b.label == null) out.push({ ref, verdict: 'major', why: 'its label was removed' });
