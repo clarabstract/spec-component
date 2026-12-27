@@ -1,28 +1,24 @@
 #!/usr/bin/env node
-// Commits the review records of a package or of a solution folder, and
-// keeps a package's review working files out of git. This is the one copy:
-// solution-planner, the orchestrator's threads and anyone else who commits
-// review records run this script.
+// Commits a package's review records, and keeps its review working files out
+// of git. Whoever applies a review's answers in a package runs this script.
 //
-//   node commit-records.mjs <folder> [--kind package|plan] [-m "<message>"]
+//   node commit-records.mjs <package> [-m "<message>"]
 //                           [--show-verdicts | --with-text]
 //
-// --kind defaults to `plan` for a solution folder (one with
-// spec/solution-spec.yaml or its .draft) and to `package` otherwise.
-//
 // The records are what a later run or a later reader needs and nothing can
-// rebuild. Which files they are is set in one place, RECORD_FILES below:
+// rebuild. Which files they are is set in one place, RECORDS below:
 // review/provenance.yaml (where each item came from), review/attention.json
-// (the ratings a re-rating starts from), the reviewer's ticks file, in
-// a solution folder review/answers.yaml (the reviewer's verdicts on what is
-// still on the page, which later stages wait for), and in a package
-// review/verdicts.yaml (the same verdicts, which are taken out of its
-// answers file once they're applied). Everything else in
-// review/, and findings/, is working state: in a package, answers and
+// (the ratings a re-rating starts from), the reviewer's ticks file, and
+// review/verdicts.yaml (their verdicts, which are taken out of
+// review/answers.yaml once they're applied). Everything else in
+// review/, and findings/, is working state: answers and
 // questions that are applied and removed, the server's own files, a
-// reviewer's findings list that each review run replaces. A package's
-// .gitignore gets the lines that keep it out; a solution folder's comes
-// from solution-planner's assets.
+// reviewer's findings list that each review run replaces. The package's
+// .gitignore gets the lines that keep it out.
+//
+// A solution folder (one with spec/solution-spec.yaml or its draft, or asked
+// for with --kind plan) is refused: solution-planner commits a plan's records
+// with a script of its own, which knows what in them has to be held.
 //
 // Words in a record can describe a weakness that is still open, on whatever
 // item they stand, and this can't tell: a comment and its outcome, a decision,
@@ -52,10 +48,8 @@
 // review/verdicts.yaml: the last one on each item, kept after it is applied
 // and removed.
 //
-// A solution folder's records are committed as they are.
-//
 // It commits only the records (and the .gitignore lines it adds), whatever
-// else is staged or changed, so it is safe to run while a contract or plan
+// else is staged or changed, so it is safe to run while a contract
 // is under review. It prints one line:
 //
 //   COMMITTED <sha> <paths>   the records are in a new commit
@@ -66,7 +60,7 @@
 // and, before it, a MOVED line for each decision moved, HELD lines for
 // what is held back, and an IGNORED
 // line for each record the repository's ignore rules keep out. A
-// repository that ignores spec/ keeps the contract or plan out on purpose,
+// repository that ignores spec/ keeps the contract out on purpose,
 // and the records stay out with it.
 
 import { execFileSync } from 'node:child_process';
@@ -76,42 +70,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// The record files, by kind of folder. To add a record file, add it here
-// and nowhere else: the package's .gitignore lines are made from this list.
+// To add a record file, add it here and nowhere else: the package's
+// .gitignore lines are made from this list.
 // TICKS is the reviewer's "cases reviewed" ticks, which review-viewer
 // (v0.21.0 on) keeps in a file of their own, written only by its server.
 export const TICKS = 'review/ticks.yaml';
 export const VERDICTS = 'review/verdicts.yaml';
-export const RECORD_FILES = {
-  package: ['review/provenance.yaml', 'review/attention.json', VERDICTS, TICKS],
-  plan: ['review/provenance.yaml', 'review/attention.json', 'review/answers.yaml', TICKS],
-};
-export const RECORDS = RECORD_FILES.package;
+export const RECORDS = ['review/provenance.yaml', 'review/attention.json', VERDICTS, TICKS];
 
 // `review/*` and not `review/`, or the records could not be re-included.
-const ignoreLinesFor = (records) => ['review/*', ...records.map((record) => `!${record}`), 'findings/'];
-export const IGNORE_LINES = ignoreLinesFor(RECORDS);
+export const IGNORE_LINES = ['review/*', ...RECORDS.map((record) => `!${record}`), 'findings/'];
 
-export const KINDS = {
-  package: {
-    records: RECORD_FILES.package,
-    ignoreLines: IGNORE_LINES,
-    message: "Record where the contract came from, its review ratings and the reviewer's verdicts",
-    what: 'contract',
-  },
-  // A solution folder's .gitignore comes from solution-planner's assets, so
-  // no lines of its own are added.
-  plan: {
-    records: RECORD_FILES.plan,
-    ignoreLines: null,
-    message: "Record where the plan came from, its review ratings and the reviewer's answers",
-    what: 'plan',
-  },
-};
-
-// A solution folder has the plan's spec, approved or drafted.
-export const kindOf = (folder) => (['spec/solution-spec.yaml', 'spec/solution-spec.draft.yaml']
-  .some((file) => fs.existsSync(path.join(path.resolve(folder), file))) ? 'plan' : 'package');
+const isPlan = (folder) => ['spec/solution-spec.yaml', 'spec/solution-spec.draft.yaml'].some((file) => fs.existsSync(path.join(path.resolve(folder), file)));
+const NOT_A_PLAN = "A solution folder's records are committed with solution-planner's own script: node <solution-planner>/scripts/commit-records.mjs <solution folder>. This one is for packages. Nothing was committed.";
 const IGNORE_COMMENT = '# Review working files. The review records are committed.';
 
 function git(dir, args, { input, env } = {}) {
@@ -528,19 +499,18 @@ function readRecords(dir, options) {
   };
 }
 
-// For a package: `targets`, what the review page can hold a record of, and
+// `targets`, what the review page can hold a record of, and
 // `requirements`, the keys of those the contract serves; `settled`: the ids of
 // the findings that are settled; `unsettled`: a map of those that are fixed or
 // moot and aren't, with why; `open`: every finding that isn't settled, as
 // [{ id, breaks }]. Left out, it is not known. `show` and `withText`: the two
 // steps for words.
 export function commitRecords(folder, options = {}) {
-  const kind = options.kind ?? kindOf(folder);
-  if (!KINDS[kind]) throw new Error(`Unknown kind ${kind}: use ${Object.keys(KINDS).join(' or ')}.`);
+  if (isPlan(folder)) throw new Error(NOT_A_PLAN);
   const {
-    message = KINDS[kind].message,
-    records = KINDS[kind].records,
-    ignoreLines = KINDS[kind].ignoreLines,
+    message = "Record where the contract came from, its review ratings and the reviewer's verdicts",
+    records = RECORDS,
+    ignoreLines = IGNORE_LINES,
     targets = null,
     requirements = null,
     settled = new Set(),
@@ -549,7 +519,6 @@ export function commitRecords(folder, options = {}) {
     show = false,
     withText = false,
   } = options;
-  const { what } = KINDS[kind];
   const dir = path.resolve(folder);
   const notes = [];
   if (!fs.existsSync(dir)) throw new Error(`No such folder: ${dir}`);
@@ -559,15 +528,11 @@ export function commitRecords(folder, options = {}) {
   // A path inside spec/, so `spec/`, `spec/*` and `spec/**` all count,
   // whether or not the folder exists yet.
   if (ignored(dir, 'spec/contents')) {
-    return { status: 'NO-HISTORY', detail: `this repository ignores spec/, so the ${what} and its review records are kept out of it`, notes };
+    return { status: 'NO-HISTORY', detail: `this repository ignores spec/, so the contract and its review records are kept out of it`, notes };
   }
   const stopped = inProgress(dir);
   if (stopped) throw new Error(`A merge, rebase or cherry-pick is in progress in this repository (${stopped}). Finish or abort it, then run this again. Nothing was changed.`);
-  const asTheyAre = () => {
-    const there = records.filter((record) => fs.existsSync(path.join(dir, record)) || tracked(dir, record));
-    return { lines: [], moved: [], finish: () => {}, texts: Object.fromEntries(there.map((record) => [record, fs.existsSync(path.join(dir, record)) ? fs.readFileSync(path.join(dir, record), 'utf8') : null])) };
-  };
-  const read = kind === 'package' ? readRecords(dir, { targets, requirements, settled, unsettled, open, show, withText }) : asTheyAre();
+  const read = readRecords(dir, { targets, requirements, settled, unsettled, open, show, withText });
   notes.push(...read.lines);
   if (show) {
     read.keepWords();
@@ -592,7 +557,7 @@ export function commitRecords(folder, options = {}) {
   }
   if (present.length && !kept.length) {
     read.finish();
-    return { status: 'NO-HISTORY', detail: `this repository's ignore rules keep the review records out (review/ is ignored), though not the ${what}`, notes };
+    return { status: 'NO-HISTORY', detail: `this repository's ignore rules keep the review records out (review/ is ignored), though not the contract`, notes };
   }
 
   const paths = [...kept];
@@ -650,14 +615,16 @@ export async function runCli(argv, options) {
     else if (args[i] === '--with-text') withText = true;
     else rest.push(args[i]);
   }
-  if (rest.length !== 1 || rest[0].startsWith('--') || (show && withText) || (message !== undefined && !message) || (kind !== undefined && !KINDS[kind])) {
-    console.error('Usage: node commit-records.mjs <folder> [--kind package|plan] [-m "<message>"] [--show-verdicts | --with-text]');
+  if (rest.length !== 1 || rest[0].startsWith('--') || (show && withText) || (message !== undefined && !message) || !['package', 'plan', undefined].includes(kind)) {
+    console.error('Usage: node commit-records.mjs <package> [-m "<message>"] [--show-verdicts | --with-text]');
+    return 2;
+  }
+  if (kind === 'plan' || isPlan(rest[0])) {
+    console.error(NOT_A_PLAN);
     return 2;
   }
   try {
-    kind ??= kindOf(rest[0]);
-    if (kind !== 'package' && (show || withText)) throw new Error("Only a package's words are shown first; a solution folder's records are committed as they are.");
-    const result = commitRecords(rest[0], { kind, show, withText, ...(kind === 'package' ? await packageNow(rest[0]) : {}), ...options, ...(message ? { message } : {}) });
+    const result = commitRecords(rest[0], { show, withText, ...await packageNow(rest[0]), ...options, ...(message ? { message } : {}) });
     for (const note of result.notes) console.log(note);
     if (result.status === 'SHOWN') {
       if (result.detail) console.log(result.detail.trimEnd());

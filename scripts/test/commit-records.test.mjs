@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, stringify } from 'yaml';
 import { updateTicks } from 'review-viewer/review-files.mjs';
-import { commitRecords as commitWith, kindOf, IGNORE_LINES, RECORD_FILES } from '../commit-records.mjs';
+import { commitRecords as commitWith, IGNORE_LINES, RECORDS } from '../commit-records.mjs';
 
 // What the page would have: the items and findings these tests name.
 const TARGETS = {
@@ -196,47 +196,29 @@ test('a file of decisions that can\'t be read is left as it is, and one git woul
   assert.match(commitRecords(dir, { ignoreLines: null }).notes.join(), /^NOTE git doesn't ignore review\/findings-provenance\.yaml/);
 });
 
-// A solution folder: the planner's records, with its own .gitignore (a copy
-// of solution-planner's assets/solution-folder/.gitignore).
-const PLAN_IGNORE = 'findings/\nreview/index.html\nreview/questions.yaml\nreview/seen.yaml\nreview/server.json\nreview/server-token\n';
-
-function planFolder() {
+// A plan's records say more than this script can hold back, so solution-planner
+// commits them with its own.
+test("a solution folder's records are refused, however it is asked, and nothing changes", () => {
+  const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('../commit-records.mjs', import.meta.url)), ...args], { encoding: 'utf8' });
+  for (const spec of ['spec/solution-spec.yaml', 'spec/solution-spec.draft.yaml']) {
+    const dir = folder();
+    write(dir, spec, 'solution: x\n');
+    write(dir, 'review/answers.yaml', stringify({ answers: [{ note: 'A', comment: 'SECRET' }] }));
+    const was = [git(dir, 'rev-list', '--all'), git(dir, 'status', '--porcelain', '-uall')];
+    for (const args of [[dir], ['--kind', 'plan', dir], ['--kind=plan', dir], ['--kind', 'package', dir], [dir, '--show-verdicts'], [dir, '--with-text']]) {
+      const r = run(...args);
+      assert.equal(r.status, 2, args.join(' '));
+      assert.equal(r.stdout, '');
+      assert.match(r.stderr, /solution-planner.*scripts\/commit-records\.mjs <solution folder>/);
+      assert.doesNotMatch(r.stderr, /SECRET/);
+    }
+    assert.throws(() => commitRecords(dir), /solution-planner/);
+    assert.deepEqual([git(dir, 'rev-list', '--all'), git(dir, 'status', '--porcelain', '-uall')], was);
+  }
   const dir = folder();
-  fs.rmSync(path.join(dir, 'spec'), { recursive: true });
-  write(dir, 'spec/solution-spec.yaml', 'solution: x\n');
-  write(dir, 'review/presentation.yaml', 'notes: {}\n');
-  write(dir, '.gitignore', PLAN_IGNORE);
-  git(dir, 'add', '.gitignore', 'spec', 'review/presentation.yaml');
-  git(dir, 'commit', '-q', '-m', 'Plan');
-  return dir;
-}
-
-test('a solution folder is a plan: its answers and ticks are records, and its .gitignore is left alone', () => {
-  const dir = planFolder();
-  write(dir, 'review/ticks.yaml', 'cases-reviewed: [R1]\n');
-  write(dir, 'review/questions.yaml', 'questions: []\n');
-  write(dir, 'spec/solution-spec.yaml', 'solution: y\n');
-  const result = commitRecords(dir);
-  assert.equal(result.status, 'COMMITTED');
-  assert.deepEqual(result.notes, []);
-  assert.deepEqual(git(dir, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort(),
-    ['review/answers.yaml', 'review/attention.json', 'review/provenance.yaml', 'review/ticks.yaml']);
-  assert.match(git(dir, 'log', '-1', '--format=%s'), /plan came from/);
-  assert.equal(git(dir, 'status', '--porcelain'), 'M spec/solution-spec.yaml');
-  assert.equal(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), PLAN_IGNORE);
-});
-
-test('a draft plan counts as a solution folder, and --kind overrides the guess', () => {
-  const dir = planFolder();
-  git(dir, 'mv', 'spec/solution-spec.yaml', 'spec/solution-spec.draft.yaml');
-  git(dir, 'commit', '-q', '-m', 'Draft');
-  assert.equal(kindOf(dir), 'plan');
-  assert.equal(kindOf(folder()), 'package');
-  const asPackage = commitRecords(dir, { kind: 'package', ignoreLines: null });
-  assert.deepEqual(git(dir, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort(),
-    ['review/attention.json', 'review/provenance.yaml']);
-  assert.equal(asPackage.status, 'COMMITTED');
-  assert.throws(() => commitRecords(dir, { kind: 'nope' }), /Unknown kind/);
+  assert.equal(run('--kind', 'plan', dir).status, 2, 'asked for by name, whatever the folder holds');
+  assert.equal(run('--kind', 'sideways', dir).status, 2);
+  assert.equal(run('--kind', 'package', dir).status, 0);
 });
 
 test('a package commits its ticks too, and an older block of ignore lines gets the new line', () => {
@@ -254,17 +236,7 @@ test('a package commits its ticks too, and an older block of ignore lines gets t
   const ignore = fs.readFileSync(path.join(dir, '.gitignore'), 'utf8');
   assert.equal(ignore.match(/# Review working files/g).length, 1);
   assert.match(ignore, /findings\/\n!review\/verdicts\.yaml\n!review\/ticks\.yaml\n$/);
-  assert.equal(RECORD_FILES.package.every((record) => IGNORE_LINES.includes(`!${record}`)), true);
-});
-
-test('the command line takes --kind', () => {
-  const dir = planFolder();
-  const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('../commit-records.mjs', import.meta.url)), ...args], { encoding: 'utf8' });
-  assert.equal(run(dir, '--kind', 'sideways').status, 2);
-  const r = run('--kind', 'plan', dir, '-m', 'Plan records');
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^COMMITTED \w+ review\/provenance\.yaml review\/attention\.json review\/answers\.yaml\n$/);
-  assert.equal(git(dir, 'log', '-1', '--format=%s'), 'Plan records');
+  assert.equal(RECORDS.every((record) => IGNORE_LINES.includes(`!${record}`)), true);
 });
 
 // ---- The reviewer's verdicts on a contract -----------------------------------
@@ -402,13 +374,6 @@ test("the command works out for itself which findings are open, by the page's ru
   assert.equal(verdicts(dir).length, 1);
   assert.match(run('--with-text'), /^COMMITTED/m);
   assert.equal(verdicts(dir).length, 3);
-});
-
-test("a solution folder's answers are committed as they are, with no record of verdicts", () => {
-  const dir = folder();
-  write(dir, 'review/answers.yaml', stringify({ answers: [{ note: 'A', verdict: 'accept' }] }));
-  assert.doesNotMatch(commitRecords(dir, { kind: 'plan' }).detail, /verdicts/);
-  assert.ok(!fs.existsSync(path.join(dir, 'review/verdicts.yaml')));
 });
 
 test('an answers file that cannot be read commits nothing', () => {
