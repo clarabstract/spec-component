@@ -259,7 +259,7 @@ Status codes aren't spec. How declared errors map to Connect codes is the framew
 
 The checker, `node <skill>/scripts/check-spec.mjs <spec folder> [--component <reference>] [--modify]`, runs these on the schema with the framework file merged in. `--component` is a reference to the service's component, `<solution>:solution-spec.components.<key>`. It's resolved before anything else, and one that names no component ends the run with exit code 2 and a message of its own. When `schema.draft.graphql` is present it's checked in place of `schema.graphql`, findings cite the draft's name, and a closing `Drafts` note lists the draft files present. An approved schema passes all of them:
 
-- **Findings**, with `--component`: the solution folder's `findings/` is empty or absent, which is the planner's rule for a usable plan.
+- **Findings**, with `--slices` or `--component`: the package's own `findings/` is empty or absent. With `--component`, a file in the solution folder's `findings/` is a note: it holds this component back only if it touches it, or one it relies on.
 - **Valid GraphQL:** parses and validates with the framework declarations merged in; every union is non-empty; every error union member implements `Error`; one `@spec` per location; `@effect`'s kind is a declared `Effect` value; `@allow`'s roles are declared `Role` values and the list is non-empty.
 - **Framework copy:** `framework.graphql` is identical to this version's `framework-declarations.graphql` apart from line endings and a byte-order mark.
 - **Format links:** line 1 points at a fixed version of this reference, such as a tag, never a branch.

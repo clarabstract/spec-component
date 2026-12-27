@@ -2959,9 +2959,11 @@ function loadSolutions(options) {
   };
 }
 
-// The planner's rule: a plan with an open finding isn't usable, so
-// findings/ is absent or empty. The package's own findings/ counts the
-// same way. Only the names are read.
+// A finding in the package's own findings/ came from work on this
+// component, which stops until it's settled: an error. One in the
+// solution's holds back only the components it touches and those that
+// rely on them. Only the names are read, so whether that is this one is a
+// note, for the agent to work out.
 function checkFindings(solutions) {
   const roots = [ownRoot];
   for (const component of solutions?.components ?? []) {
@@ -2976,12 +2978,8 @@ function checkFindings(solutions) {
       const absolute = path.join(dir, name);
       if (!fs.statSync(absolute).isFile()) continue;
       const file = labelOf(absolute);
-      error(
-        'Findings',
-        `${file} is an open finding, so the plan isn't usable until it's resolved`,
-        file,
-        1,
-      );
+      if (root === ownRoot) error('Findings', `${file} is open, so the component isn't ready to spec`, file, 1);
+      else note('Findings', `${file} is an open finding on the plan: if it touches this component, or one it relies on, stop until it's settled`, file, 1);
     }
   }
 }
