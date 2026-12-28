@@ -252,7 +252,7 @@ Each answer:
 | `effects` | Yes | `none`, or any of `tells-the-person`, `changes-records`, `deletes-for-good`, `spends-money`, `gives-access`, `sends-to-others` |
 | `calls` | When it leads to any | The operations it leads to, each listed in `needs.services` |
 | `approves` | When it approves something | What Claude approves alone, with nobody asked |
-| `only-after` | See below | The question in `asks` that the person answers first |
+| `only-after` | See below | The question in `asks` that the person answers first. Not beside `effects: none` |
 
 - **Nothing off the list can happen.** An answer that isn't on it, or doesn't fit its form, changes nothing. `fails.bad-answer` says what the run does then.
 - **What comes of an answer is said on the answer.** If a later step acts on it, the answer's `then`, `effects` and `calls` still say so, and the step names the answer in `acts-on`. The checker refuses a step that changes something its answers don't say, an effect that nothing brings about, and a step that may write to an outside system on an answer without `sends-to-others`, except where `asks` and `tells` go: someone else runs that system, whatever the step calls it.

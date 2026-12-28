@@ -338,6 +338,7 @@ for (const step of of('step')) {
       writtenTo(servicesOf(ops), step, answer);
       const asked = named(answer.fields['only-after'], `only-after of ${answer.name}`, ['ask'], 'a question in asks');
       const brings = effects.filter((e) => e !== 'none');
+      if (asked.length && effects.length && !brings.length) error('Claude', `${answer.name} has effects none, so there is nothing for ${asked.map((i) => i.name).join(', ')} to be asked first: leave out only-after, or say what the answer changes`, file, answer.line);
       // asking or telling the person is the later step's to limit and repeat
       if (brings.some((e) => e !== 'tells-the-person')) does = true;
       if (effects.includes('none') && ops.some(isMutation)) error('Claude', `${answer.name} calls something that makes a change, so its effects aren't none`, file, answer.line);
