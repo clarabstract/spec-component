@@ -51,9 +51,9 @@
 // Every run in a git repository, one that commits nothing included, leaves git
 // ignoring the rest of review/ and findings/ (in .git/info/exclude where the
 // .gitignore doesn't say so yet) and a pre-commit hook in the clone, for all
-// its worktrees, that refuses any other commit of a package's records. A
-// repository with hooks of its own keeps them as they are. What it couldn't do
-// it says in a NOTE.
+// its worktrees, that refuses any other commit of this package's records
+// (record-hook.mjs). A repository with hooks of its own keeps them as they
+// are. What it couldn't do it says in a NOTE.
 //
 // It commits only the records (and the .gitignore lines it adds), whatever
 // else is staged or changed, so it is safe to run while a contract
@@ -76,6 +76,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { OURS, putHook } from './record-hook.mjs';
 
 // To add a record file, add it here and nowhere else: the package's
 // .gitignore lines are made from this list.
@@ -83,7 +84,10 @@ import { pathToFileURL } from 'node:url';
 // (v0.21.0 on) keeps in a file of their own, written only by its server.
 export const TICKS = 'review/ticks.yaml';
 export const VERDICTS = 'review/verdicts.yaml';
-export const RECORDS = ['review/provenance.yaml', 'review/attention.json', VERDICTS, TICKS];
+// NOTED is what goes-ahead.mjs keeps of the items there were, without which a
+// clone couldn't tell that one was taken out.
+export const NOTED = 'review/rated-contract.json';
+export const RECORDS = ['review/provenance.yaml', 'review/attention.json', VERDICTS, TICKS, NOTED];
 
 // `review/*` and not `review/`, or the records could not be re-included.
 export const IGNORE_LINES = ['review/*', ...RECORDS.map((record) => `!${record}`), 'findings/'];
@@ -154,55 +158,6 @@ function keepOut(dir, file) {
   if (!ignored(dir, file) || tracked(dir, file)) throw new Error(`git doesn't ignore ${file}, and the words shown would be written there. Nothing was written or committed.`);
 }
 
-const HOOK_MARK = '# spec-component: a package\'s review records are committed by commit-records.mjs';
-/** Tells the hook that this script makes the commit. */
-const OURS = { SPEC_COMPONENT_COMMIT_RECORDS: '1' };
-// It lets through what is in git already (a file only moved, or as the
-// branch being merged or picked has it), a plan's records, and a deletion.
-const HOOK = `#!/bin/sh
-${HOOK_MARK}
-[ "$SPEC_COMPONENT_COMMIT_RECORDS" = 1 ] && exit 0
-git -c core.quotePath=false diff --cached --no-relative --name-only --diff-filter=ACMT -M100% -- ${RECORDS.map((r) => `':(top,glob)**/${r}'`).join(' ')} 2>/dev/null | {
-  held=
-  while IFS= read -r file; do
-    at=\${file%review/*}
-    [ -e "\${at}spec/solution-spec.yaml" ] && continue
-    [ -e "\${at}spec/solution-spec.draft.yaml" ] && continue
-    for other in MERGE_HEAD CHERRY_PICK_HEAD REBASE_HEAD; do
-      git rev-parse -q --verify "$other" >/dev/null 2>&1 && git diff --cached --quiet "$other" -- ":(top,literal)$file" 2>/dev/null && continue 2
-    done
-    held="$held  $file
-"
-  done
-  [ -z "$held" ] && exit 0
-  printf '%s' "Not committed. These review records can describe a weakness that is still open:
-$held
-Commit your other files by naming them: git commit -m <message> -- <files>
-Commit the records with spec-component's script, which holds back what mustn't go in:
-  node <spec-component>/scripts/commit-records.mjs <package>
-" >&2
-  exit 1
-}
-`;
-
-// Puts the hook in this clone, all its worktrees included. A repository with
-// hooks of its own keeps them as they are. Returns why it has no hook, or null.
-function putHook(dir) {
-  const own = git(dir, ['config', 'core.hooksPath']);
-  if (own.code === 0 && own.out.trim() !== '') return 'core.hooksPath is set';
-  const file = path.join(path.resolve(dir, must(dir, ['rev-parse', '--git-path', 'hooks']).trim()), 'pre-commit');
-  try {
-    const had = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
-    if (had !== null && !had.includes(HOOK_MARK)) return 'there is a pre-commit hook already';
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    if (had !== HOOK) fs.writeFileSync(file, HOOK);
-    fs.chmodSync(file, 0o755);
-    return null;
-  } catch (error) {
-    return `it couldn't be written (${error.code ?? error.message})`;
-  }
-}
-
 // What every run leaves in place in a repository: git ignores all of review/
 // but the records (them too where the contract is kept out), and the hook
 // refuses any other commit of those. Returns a NOTE for what couldn't be done.
@@ -213,7 +168,9 @@ function protect(dir, { lines, records }) {
   if (lines && git(dir, ['check-ignore', '--', ...guarded]).out.trim().split('\n').length < guarded.length) exclude(dir, lines);
   const taken = takes();
   if (taken.length) notes.push(`NOTE git doesn't ignore ${taken.length > 6 ? `${taken.length} files in review/ or findings/` : taken.join(', ')}, which may describe open weaknesses: take them out of git and have it ignore them`);
-  const without = putHook(dir);
+  const ownPath = git(dir, ['config', 'core.hooksPath']).out.trim() !== '';
+  const file = path.join(path.resolve(dir, must(dir, ['rev-parse', '--git-path', 'hooks']).trim()), 'pre-commit');
+  const without = putHook({ file, ownPath, prefix: must(dir, ['rev-parse', '--show-prefix']).trim(), records: RECORDS });
   if (without) notes.push(`NOTE nothing stops an ordinary commit of the review records in this clone, because ${without}: commit by naming files, never everything that changed`);
   return notes;
 }
@@ -301,19 +258,22 @@ const FORMATS = {
     const { data, said } = FORMATS.yaml(text, file);
     return { entries: new Map(Object.entries(data)), said };
   },
-  ticks: (text, file) => {
-    const { data, said } = FORMATS.yaml(text, file, 'ticks');
-    const { ticks = [], ...rest } = data;
-    if (!Array.isArray(ticks)) throw new Error(`${file} can't be read as a list of ticks. Nothing was committed.`);
+  list: (text, file, key, header) => {
+    const { data, said } = FORMATS.yaml(text, file, key);
+    const { [key]: list = [], ...rest } = data;
+    if (!Array.isArray(list)) throw new Error(`${file} can't be read as a list of ${key}. Nothing was committed.`);
     // one that repeats a name is an entry of its own, so that it is looked at too
     const entries = new Map();
-    ticks.forEach((t, i) => {
+    list.forEach((t, i) => {
       const name = (isObject(t) && nameOf(t)) || `entry ${i + 1}`;
       entries.set(entries.has(name) ? `entry ${i + 1}, ${name}` : name, t);
     });
     if (Object.keys(rest).length) entries.set(TOP, rest);
-    return { entries, said: said.filter((c) => !TICKS_HEADER.includes(c)) };
+    return { entries, said: said.filter((c) => !header.includes(c)) };
   },
+  ticks: (text, file) => FORMATS.list(text, file, 'ticks', TICKS_HEADER),
+  verdicts: (text, file) => FORMATS.list(text, file, 'verdicts', VERDICTS_HEADER.split('\n')),
+  noted: (text, file) => FORMATS.ratings(text, file),
   ratings: (text, file) => {
     let data;
     try {
@@ -326,6 +286,11 @@ const FORMATS = {
     return { entries: new Map([...(Object.keys(rest).length ? [[TOP, rest]] : []), ...Object.entries(items)]), said: [] };
   },
 };
+const FORMAT_OF = { [PROVENANCE]: 'mapping', [ATTENTION]: 'ratings', [NOTED]: 'noted', [TICKS]: 'ticks', [VERDICTS]: 'verdicts' };
+/** What a record file says, as FORMATS has it. `file`: its path, wherever its package is. */
+export function entriesOf(file, text) {
+  return FORMATS[FORMAT_OF[file.split('/').slice(-2).join('/')]](text, file);
+}
 // The text of a record file with these entries; `had`: the text git has, whose comments stay.
 const WRITTEN = {
   mapping: (entries, had) => {
@@ -340,6 +305,7 @@ const WRITTEN = {
   },
   ticks: (entries) => `${TICKS_HEADER.join('\n')}\n${need('yaml').stringify({ ...entries.get(TOP), ticks: [...entries].filter(([name]) => name !== TOP).map(([, t]) => t) }, { lineWidth: 70 })}`,
   ratings: (entries) => `${JSON.stringify({ ...entries.get(TOP), ...([...entries.keys()].some((name) => name !== TOP) ? { items: Object.fromEntries([...entries].filter(([name]) => name !== TOP)) } : {}) }, null, 2)}\n`,
+  noted: (entries) => WRITTEN.ratings(entries),
 };
 /** Whether JSON holds nothing its data doesn't, such as a key given twice. */
 const tidy = (text) => text.replace(/("(?:[^"\\]|\\.)*")|\s+/g, '$1') === JSON.stringify(JSON.parse(text));
@@ -410,6 +376,11 @@ function rules({ settled, unsettled, open, targets, requirements, named }) {
       if (!targets) return { why: UNTOLD, nameless: true };
       if (!isItem(key)) return { why: 'nothing in the contract or its review has that name', nameless: true };
       return { why: heldBack({ item: key, worded: true }), worded: true };
+    },
+    noted: (key, value) => {
+      const FIXED = { names: (v) => Array.isArray(v) && v.every((name) => typeof name === 'string' && isItem(name)), gone: (v) => v === null || isSum(v) };
+      if (!targets) return { why: UNTOLD, nameless: true };
+      return { why: key !== TOP || unchecked(FIXED, value) ? "it isn't of the contract as it is now: run goes-ahead.mjs --before-rating again" : null, nameless: true };
     },
     ticks: (key, value) => {
       if (key === COMMENTS) return { why: heldBack({ worded: true }), worded: true };
@@ -487,7 +458,7 @@ function readRecords(dir, options) {
     for (const [key, entry] of moved) doc.set(key, doc.createNode(entry));
     return doc.toString({ lineWidth: 0 });
   };
-  for (const [file, format, text] of [[PROVENANCE, 'mapping', provenance()], [ATTENTION, 'ratings', onDisk(ATTENTION)], [TICKS, 'ticks', onDisk(TICKS)]]) {
+  for (const [file, format, text] of [[PROVENANCE, 'mapping', provenance()], [ATTENTION, 'ratings', onDisk(ATTENTION)], [NOTED, 'noted', onDisk(NOTED)], [TICKS, 'ticks', onDisk(TICKS)]]) {
     const had = inHead(file);
     if (text === null) {
       if (had !== null || tracked(dir, file)) texts[file] = null;
@@ -510,7 +481,7 @@ function readRecords(dir, options) {
     }
     const said = now.said.filter((c) => !was.said.includes(c));
     if (said.length && !passes(file, COMMENTS, said, why[format](COMMENTS, said))) held = true;
-    if (!held) texts[file] = format === 'ratings' && !tidy(text) ? WRITTEN[format](goes) : text;
+    if (!held) texts[file] = file.endsWith('.json') && !tidy(text) ? WRITTEN[format](goes) : text;
     else if (had !== null && same([...goes], [...was.entries])) texts[file] = had;
     else if (had !== null || [...goes.keys()].some((name) => name !== TOP)) texts[file] = WRITTEN[format](goes, had);
   }

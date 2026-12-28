@@ -188,8 +188,6 @@ function readRequirements(reader, lines) {
 // skip), null when nobody has rated the findings as they are now.
 const KINDS = ['code', 'spec', 'plan'];
 const SEVERITIES = ['high', 'medium', 'low'];
-// The first version of spec-reviewer's format that always says what wasn't checked.
-const SAYS_NOT_CHECKED = /\/spec-reviewer\/blob\/v\d+(\.\d+)*\/docs\/findings-format\.md$/;
 const isDay = (v) => {
   const day = v instanceof Date ? v.toISOString().slice(0, 10) : /^(\d{4}-\d{2}-\d{2})(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/.exec(v)?.[1];
   const at = new Date(`${day}T00:00:00Z`);
@@ -238,7 +236,6 @@ function readFindings(reader, lines, names) {
   if (isObject(read) && reviewed.commit == null && reviewed.date == null) wrong(": it doesn't say which version was reviewed (reviewed: with its commit and date), so it isn't a finished review");
   if (raw.package != null && !names.includes(String(raw.package))) wrong(`: it's a review of ${raw.package}, not of ${names[0]}`);
   if (reviewed.date != null && !isDay(reviewed.date)) wrong(`: reviewed.date (${reviewed.date}) isn't a date`);
-  if (raw['not-checked'] === undefined && SAYS_NOT_CHECKED.test(raw.format)) wrong(": it doesn't say what the review couldn't check (not-checked, [] when there is nothing), so it isn't a finished review");
   const said = (v) => (typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g, ' ') : null);
   const notChecked = [];
   if (raw['not-checked'] !== undefined && !Array.isArray(raw['not-checked'])) wrong(': not-checked is a list ([] when everything was checked)');
@@ -247,6 +244,9 @@ function readFindings(reader, lines, names) {
     if (!isObject(n) || !said(n.what) || !said(n.why) || !Array.isArray(on) || !on.every(said)) wrong(`: not-checked ${i + 1}: it says what wasn't checked and why, with \`on\` as a list of references`);
     else notChecked.push({ what: said(n.what), on: on.map(said), why: said(n.why) });
   }
+  // written before either was asked for, or by someone who left it out: the findings hold, and the review isn't finished
+  if (isObject(read) && raw['not-checked'] === undefined) notChecked.push({ what: 'something it may not mention', on: [], why: 'it has no not-checked list, which is [] when there is nothing' });
+  if (isObject(read) && raw.package == null) notChecked.push({ what: 'that it is about this package', on: [], why: 'it names no package' });
   return {
     broken,
     run: textSum(JSON.stringify(plain(raw))), // the run as it reads, however the file is laid out

@@ -50,7 +50,7 @@ function folder({ found = FOUND, rated = {}, routed = {}, answers = null, extra 
   const dir = path.join(temp(), 'pkg');
   cpSync(path.join(HERE, 'fixtures/library'), dir, { recursive: true });
   mkdirSync(path.join(dir, 'review'), { recursive: true });
-  const text = YAML.stringify({ package: 'pkg', mode: 'spec', reviewed: { commit: '4e1c9a7', dirty: false, date: '2026-12-15' }, findings: found });
+  const text = YAML.stringify({ package: 'pkg', mode: 'spec', reviewed: { commit: '4e1c9a7', dirty: false, date: '2026-12-15' }, findings: found, 'not-checked': [] });
   writeFileSync(path.join(dir, 'review/findings.yaml'), text);
   writeFileSync(path.join(dir, 'review/findings-attention.json'), JSON.stringify({
     version: 1, reviewer: 'tester', skill: 'spec-reviewer', scope: 'pkg', rated: '2026-12-15', of: textSum(text), ...extra,
@@ -103,7 +103,7 @@ test('ratings of an earlier run of findings aren\'t used', () => {
 });
 
 test('git keeps the contract\'s ratings and never the findings\' (the findings are left out too)', () => {
-  assert.deepEqual(RECORDS, ['review/provenance.yaml', 'review/attention.json', 'review/verdicts.yaml', 'review/ticks.yaml']);
+  assert.deepEqual(RECORDS, ['review/provenance.yaml', 'review/attention.json', 'review/verdicts.yaml', 'review/ticks.yaml', 'review/rated-contract.json']);
   assert.equal(RECORDS.some((record) => /findings/.test(record)), false);
 });
 

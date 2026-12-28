@@ -4,6 +4,7 @@
 //
 //   node goes-ahead.mjs <package> [--modify] [--reviewers-root <root>] [--reviewer <name>]
 //   node goes-ahead.mjs <package> --before-rating
+//   node goes-ahead.mjs <package> --sums
 //
 // It goes ahead when its checker finds no error, its review is finished
 // (review/findings.yaml is from a review of the contract, and every finding is
@@ -18,20 +19,22 @@
 // commit. Anything it can't tell counts as waiting. --modify is
 // the checker's.
 //
-// The ratings don't have to say what text they were made of. So
-// --before-rating, run right before the rater each time, notes in
-// review/rated-contract.json, which git leaves out, a sum for each item with
-// the rating it had. The sum (item-sums.mjs) is of all a rating of it has to have
-// seen, so a change to what is in no item asks for a new rating too. An item
-// whose sum changed counts as rated once its rating says it was made of this text:
-// `of` in its entry, the sum --before-rating prints for it. Without `of`, any
-// other rating of it than the one it had will do.
+// A rating says which text it was made of: `of` in its entry, the sum of all a
+// rating of that item has to have seen (item-sums.mjs), so a change to what is
+// in no item asks for a new rating too. One without it, or with another, doesn't count.
+//
+// --before-rating, run right before the rater each time, prints that sum for
+// each item to be rated, and notes in review/rated-contract.json which items
+// there are and that some were taken out since. That file is a review record:
+// without it, a clone couldn't tell that an item is gone. --sums prints the sum of
+// every item, for one that is decided and not rated again, and notes nothing.
 //
 // It can't see whether a fix made since the review is due another one: that
 // is the "How many reviews" rule of project-orchestrator.
 //
 // Prints GOES AHEAD (exit 0), or WAITS and a line for each reason (exit 3).
-// --before-rating prints NOTED, and a line for each item to be rated.
+// --before-rating prints NOTED, and a line for each item to be rated. --sums
+// prints a line for each item.
 // Exit 2 on a usage error, 1 when the package can't be read.
 
 import { spawnSync } from 'node:child_process';
@@ -46,11 +49,11 @@ import { folderReader } from 'review-viewer/readers.mjs';
 import { readAnswers, readQuestions } from 'review-viewer/review-files.mjs';
 import { resolveReviewer } from 'review-viewer/reviewer.mjs';
 import { selectReview } from 'review-viewer/select-review.mjs';
+import { NOTED } from './commit-records.mjs';
 import { findingStanding } from './finding-standing.mjs';
-import { itemNames, itemSums, ratingSum } from './item-sums.mjs';
+import { isInContract, itemNames, itemSums, nextGone } from './item-sums.mjs';
 import adapter from './review-adapter.mjs';
 
-const NOTED = 'review/rated-contract.json';
 const RATINGS = 'review/attention.json';
 const jsonIn = (dir, rel) => {
   try {
@@ -60,40 +63,39 @@ const jsonIn = (dir, rel) => {
   }
 };
 const ratingsIn = (dir) => jsonIn(dir, RATINGS)?.items ?? {};
-// An entry that says which text it was made of (`of`) is a rating of that text and no other.
-const madeSince = (was, entry, sum) => (entry?.of != null ? entry.of === sum : ratingSum(entry) !== was.rating);
-// The items noted once that aren't in the contract now.
-const goneSince = (was, model) => {
+// The sum of each item, and `gone`, the sum of those taken out since any were noted.
+// Where nothing was noted, the ratings say which there were.
+function nowSums(dir, model) {
+  const was = jsonIn(dir, NOTED);
   const names = itemNames(model);
-  return [...new Set([...(was?.gone ?? []), ...(was?.names ?? [])])].filter((name) => !names.includes(name));
-};
+  const before = was?.names ?? Object.keys(ratingsIn(dir)).filter((key) => !key.startsWith('finding:') && !isInContract(model, folderReader(dir), key));
+  const gone = nextGone(typeof was?.gone === 'string' ? was.gone : null, before.filter((name) => !names.includes(name)));
+  return { gone, sums: itemSums(dir, model, gone) };
+}
 
-/**
- * Notes what the rater is about to rate. What was noted of an item that still
- * says the same stays. Returns the sums of the items to be rated, by key.
- */
+/** The sum of every item as it reads now, by key. */
+export function sumsNow(folder) {
+  const dir = path.resolve(folder);
+  return nowSums(dir, adapter.load(dir).model).sums;
+}
+
+/** Notes what the rater is about to rate. Returns the sums of the items to be rated, by key. */
 export function beforeRating(folder) {
   const dir = path.resolve(folder);
-  const was = jsonIn(dir, NOTED);
-  const ratings = ratingsIn(dir);
   const { model } = adapter.load(dir);
-  const gone = goneSince(was, model);
-  const sums = itemSums(dir, model, gone);
-  const items = Object.fromEntries([...sums].map(([key, text]) => [key, was?.items?.[key]?.text === text ? was.items[key] : { text, rating: ratingSum(ratings[key]) }]));
-  writeFileSync(path.join(dir, NOTED), `${JSON.stringify({ names: itemNames(model), gone, items }, null, 2)}\n`);
-  return new Map([...sums].filter(([key, sum]) => !madeSince(items[key], ratings[key], sum)));
+  const { gone, sums } = nowSums(dir, model);
+  writeFileSync(path.join(dir, NOTED), `${JSON.stringify({ names: itemNames(model), gone }, null, 2)}\n`);
+  const ratings = ratingsIn(dir);
+  return new Map([...sums].filter(([key, sum]) => ratings[key]?.of !== sum));
 }
 
 /** Why the ratings aren't of the contract as it is, a line each. */
 function notRatedAsItIs(dir, model) {
-  const was = jsonIn(dir, NOTED);
-  if (!was?.items) return ["it can't be told whether the contract changed after it was rated: run --before-rating, then have what it lists rated"];
+  if (!jsonIn(dir, NOTED)) return ["it can't be told whether an item was taken out of the contract after it was rated: run --before-rating, then have what it lists rated"];
   const ratings = ratingsIn(dir);
-  const sums = [...itemSums(dir, model, goneSince(was, model))].filter(([key]) => ratings[key]);
-  if (sums.some(([key, sum]) => was.items[key]?.text !== sum)) return ['the contract, a slice or a contract copied into it changed after it was rated: run --before-rating, then have what it lists rated again'];
-  return sums.filter(([key, sum]) => !madeSince(was.items[key], ratings[key], sum)).map(([key, sum]) => (ratings[key].of != null
-    ? `${key}: its rating was made of another text (\`of: ${ratings[key].of}\`): have it rated as it is now, with \`of: ${sum}\` in its entry`
-    : `${key}: it, or what it relies on, changed, and its rating is still the one from before: have it rated again, with \`of: ${sum}\` in its entry if the rating stays the same`));
+  return [...nowSums(dir, model).sums].filter(([key, sum]) => ratings[key] && ratings[key].of !== sum).map(([key, sum]) => (ratings[key].of != null
+    ? `${key}: it, or something it relies on, changed after it was rated: have it rated as it is now, with \`of: ${sum}\` in its entry`
+    : `${key}: its rating doesn't say which text it was made of: have it rated as it is now, or marked as decided again, with \`of: ${sum}\` in its entry`));
 }
 
 const CHECKERS = { service: ['check-spec.mjs', '--slices'], library: ['check-library.mjs'], ui: ['check-ui.mjs'], workflow: ['check-workflow.mjs'], script: ['check-markdown-contract.mjs'], skill: ['check-markdown-contract.mjs'] };
@@ -200,19 +202,20 @@ export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null
 if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
   let parsed;
   try {
-    parsed = parseArgs({ allowPositionals: true, options: { 'reviewers-root': { type: 'string' }, reviewer: { type: 'string' }, modify: { type: 'boolean' }, 'before-rating': { type: 'boolean' } } });
+    parsed = parseArgs({ allowPositionals: true, options: { 'reviewers-root': { type: 'string' }, reviewer: { type: 'string' }, modify: { type: 'boolean' }, 'before-rating': { type: 'boolean' }, sums: { type: 'boolean' } } });
   } catch {
     parsed = { positionals: [] };
   }
   if (parsed.positionals.length !== 1) {
-    console.error('Usage: node goes-ahead.mjs <package> [--reviewers-root <root>] [--reviewer <name>] [--modify | --before-rating]');
+    console.error('Usage: node goes-ahead.mjs <package> [--reviewers-root <root>] [--reviewer <name>] [--modify | --before-rating | --sums]');
     process.exit(2);
   }
-  const { modify, reviewer = null, 'reviewers-root': reviewersRoot = null, 'before-rating': before } = parsed.values;
+  const { modify, reviewer = null, 'reviewers-root': reviewersRoot = null, 'before-rating': before, sums } = parsed.values;
+  const listed = (map) => [...map].map(([key, sum]) => `  ${key} [of ${sum}]`);
   try {
-    if (before) {
-      const due = beforeRating(parsed.positionals[0]);
-      console.log([`NOTED what is about to be rated, in ${NOTED}`, ...[...due].map(([key, sum]) => `  ${key} [of ${sum}]`)].join('\n'));
+    if (sums) console.log(listed(sumsNow(parsed.positionals[0])).join('\n'));
+    else if (before) {
+      console.log([`NOTED what is about to be rated, in ${NOTED}`, ...listed(beforeRating(parsed.positionals[0]))].join('\n'));
     } else {
       const why = await whyItWaits(parsed.positionals[0], { modify, reviewersRoot, reviewer });
       console.log(why.length ? `WAITS\n${why.map((w) => `  ${w}`).join('\n')}` : 'GOES AHEAD');

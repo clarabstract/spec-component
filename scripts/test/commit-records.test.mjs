@@ -236,7 +236,7 @@ test('a package commits its ticks too, and an older block of ignore lines gets t
     ['.gitignore', 'review/attention.json', 'review/provenance.yaml', 'review/ticks.yaml']);
   const ignore = fs.readFileSync(path.join(dir, '.gitignore'), 'utf8');
   assert.equal(ignore.match(/# Review working files/g).length, 1);
-  assert.match(ignore, /findings\/\n!review\/verdicts\.yaml\n!review\/ticks\.yaml\n$/);
+  assert.match(ignore, /findings\/\n!review\/verdicts\.yaml\n!review\/ticks\.yaml\n!review\/rated-contract\.json\n$/);
   assert.equal(RECORDS.every((record) => IGNORE_LINES.includes(`!${record}`)), true);
 });
 
@@ -364,7 +364,7 @@ test("the command works out for itself which findings are open, by the page's ru
     return r.stdout;
   };
   let more = {};
-  const review = (...findings) => write(dir, 'review/findings.yaml', stringify({ mode: 'spec', reviewed: { commit: '4e1c9a7' }, findings, ...more }));
+  const review = (...findings) => write(dir, 'review/findings.yaml', stringify({ package: 'release-rooms', mode: 'spec', reviewed: { commit: '4e1c9a7' }, findings, 'not-checked': [], ...more }));
   review({ id: 'still-open', kind: 'spec', severity: 'low', text: 'It is.', cite: ['spec/workflow.yaml:1'], breaks: 'workflow.limits.cancelled' });
   answer(dir, { note: 'workflow.limits.cancelled', verdict: 'accept' }, { note: 'workflow.limits.asked', verdict: 'accept' }, { note: 'workflow.asks.keep-booking', verdict: 'accept', comment: 'Fine.', ...done });
   const out = run('--with-text');
@@ -376,6 +376,9 @@ test("the command works out for itself which findings are open, by the page's ru
   const unchecked = run('--with-text');
   assert.match(unchecked, /^HELD note: workflow\.limits\.cancelled \(an open finding, or something the review couldn't check, is about this\)/m);
   assert.match(unchecked, /^HELD note: workflow\.asks\.keep-booking \(the review couldn't check everything/m);
+  more = { 'not-checked': undefined };
+  review();
+  assert.match(run('--with-text'), /^HELD note: workflow\.asks\.keep-booking \(the review couldn't check everything/m, 'a review that says nothing of what it could not check');
   more = { mode: undefined };
   review();
   assert.match(run('--with-text'), /^HELD note: workflow\.asks\.keep-booking \(it can't be told/m, 'a list of findings that names no review');
@@ -606,39 +609,164 @@ test('only the contract says which names there are, not the record itself', () =
   assert.deepEqual(Object.keys(parse(inHead(dir, PROVENANCE))), ['entities.booking.rules.no-overlap', 'schema', 'schema.Role']);
 });
 
-test('no other commit takes the records of a package, in any worktree, and every other commit goes', () => {
+// A repository with a package in a folder of it, the hook, and its records and one other file committed.
+function hooked() {
   const top = folder();
-  const dir = path.join(top, 'packages/one');
+  const dir = path.join(top, "packages/it's one");
   fs.mkdirSync(dir, { recursive: true });
   for (const f of ['spec', 'review']) fs.renameSync(path.join(top, f), path.join(dir, f));
   write(top, 'other.txt', '1\n');
-  git(top, 'add', 'other.txt');
-  commitRecords(dir, { show: true });
+  git(top, 'add', 'other.txt', 'packages/*/spec/*');
+  git(top, 'commit', '-qm', 'Start');
+  assert.equal(commitRecords(dir).status, 'COMMITTED');
+  git(top, 'branch', '-M', 'main');
+  return { top, dir, record: "packages/it's one/review/provenance.yaml" };
+}
+
+test('no other commit takes the records of a package, in any worktree, and every other commit goes', () => {
+  const { top, dir, record } = hooked();
+  write(top, record, 'A:\n  origin: own\n  added: SECRET\n');
+  write(top, 'other.txt', '2\n');
   git(top, 'add', '-A');
   const refused = commit(top, '-m', 'All');
   assert.equal(refused.status, 1);
-  assert.match(refused.stderr, / {2}packages\/one\/review\/provenance\.yaml\n[^]*commit-records\.mjs <package>/);
+  assert.match(refused.stderr, / {2}packages\/it's one\/review\/provenance\.yaml\n[^]*git add first/);
+  assert.ok(refused.stderr.includes(`node "${SCRIPT.replace(/\\/g, '/')}" "`), refused.stderr);
+  assert.match(refused.stderr, /\/packages\/it's one"\nThis check is .*\/hooks\/pre-commit$/m);
   assert.equal(commit(top, '-m', 'One', '--', 'other.txt').status, 0);
   git(top, 'reset', '-q');
-  assert.equal(commitRecords(dir).status, 'COMMITTED');
 
   const tree = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-records-tree-'));
   git(top, 'worktree', 'add', '-q', '--detach', path.join(tree, 'wt'));
-  write(tree, 'wt/packages/one/review/provenance.yaml', 'A:\n  origin: own\n  added: SECRET\n');
-  write(tree, 'wt/other.txt', '2\n');
+  write(tree, `wt/${record}`, 'A:\n  origin: own\n  added: SECRET\n');
+  write(tree, 'wt/other.txt', '3\n');
   assert.equal(commit(path.join(tree, 'wt/packages'), '-am', 'All').status, 1);
   assert.equal(commit(path.join(tree, 'wt/packages'), '-m', 'Two', '--', '../other.txt').status, 0);
 
-  // a plan's records are its own script's to hold, and what is in git already may move or go
-  write(top, 'plan/spec/solution-spec.yaml', 'solution: x\n');
+  // only the packages the script ran for: not a plan, nor an example in a package
   write(top, 'plan/review/provenance.yaml', 'a: 1\n');
-  git(top, 'add', 'plan');
-  assert.equal(commit(top, '-m', 'Plan', '--', 'plan').status, 0);
-  git(top, 'mv', 'packages/one', 'packages/two');
-  assert.equal(commit(top, '-m', 'Move').status, 0);
-  git(top, 'rm', '-rqf', 'packages/two/review');
-  assert.equal(commit(top, '-m', 'Remove').status, 0);
+  write(dir, 'test/fixtures/x/review/provenance.yaml', 'a: 1\n');
+  git(top, 'add', 'plan', 'packages/*/test/*');
+  assert.equal(commit(top, '-m', 'Plan', '--', 'plan', "packages/it's one/test").status, 0);
+  write(top, 'packages/two/spec/api.d.ts', 'export {};\n');
+  write(top, 'packages/two/review/provenance.yaml', 'A:\n  origin: own\n  added: SECRET\n');
+  commitRecords(path.join(top, 'packages/two'), { show: true });
+  for (const file of [record, 'packages/two/review/provenance.yaml']) {
+    git(top, 'add', file);
+    assert.equal(commit(top, '-m', 'x', '--', file).status, 1, file);
+  }
+  git(top, 'checkout', '-q', 'HEAD', '--', record);
+  git(top, 'mv', "packages/it's one", 'packages/three');
+  assert.equal(commit(top, '-m', 'Move', '--', "packages/it's one", 'packages/three').status, 0);
+  git(top, 'rm', '-rqf', 'packages/three/review');
+  assert.equal(commit(top, '-m', 'Remove', '--', 'packages/three').status, 0);
   assert.doesNotMatch(git(top, 'log', '--all', '-p'), /SECRET/);
+});
+
+test('what is in some commit already goes in again, however it is taken over', () => {
+  const { top, dir, record } = hooked();
+  const start = git(top, 'rev-parse', 'HEAD');
+  git(top, 'checkout', '-qb', 'side');
+  write(top, record, 'A:\n  origin: own\nB:\n  origin: own\n');
+  assert.equal(commitRecords(dir).status, 'COMMITTED');
+  const ways = {
+    squash: () => git(top, 'merge', '--squash', 'side'),
+    pick: () => git(top, 'cherry-pick', '-n', 'side'),
+    'merge without a commit': () => git(top, 'merge', '--no-commit', '--no-ff', 'side'),
+    'soft reset': () => { git(top, 'reset', '-q', '--hard', 'side'); git(top, 'reset', '-q', '--soft', start); },
+  };
+  git(top, 'checkout', '-q', 'main');
+  for (const [what, way] of Object.entries(ways)) {
+    git(top, 'reset', '-q', '--hard', start);
+    way();
+    const r = commit(top, '-m', what);
+    assert.equal(r.status, 0, `${what}: ${r.stderr}`);
+    assert.match(git(top, 'show', `HEAD:${record}`), /^B:/m);
+  }
+  // a stash is a commit as well, and takes whatever there is
+  write(top, record, 'A:\n  origin: own\n  added: SECRET\n');
+  git(top, 'add', record);
+  git(top, 'stash', '-q');
+  git(top, 'stash', 'apply', '-q', '--index');
+  assert.equal(commit(top, '-m', 'x').status, 1);
+});
+
+test('a merge, cherry-pick, revert or rebase can be finished with the entries of both sides, and with nothing else', () => {
+  const { top, dir, record } = hooked();
+  const records = (text) => { write(top, record, text); write(dir, 'review/ticks.yaml', stringify({ ticks: [...text.matchAll(/^(\w):/gm)].map(([, note]) => ({ note, cases: 'reviewed' })) })); };
+  const step = (text, other) => {
+    records(text);
+    assert.equal(commitRecords(dir).status, 'COMMITTED');
+    write(top, 'other.txt', other);
+    git(top, 'commit', '-qm', `Other ${other}`, '--', 'other.txt');
+    // one commit with both, as a squash makes it
+    git(top, 'reset', '-q', '--soft', 'HEAD~2');
+    assert.equal(commit(top, '-m', `Both ${other}`).status, 0);
+  };
+  const lines = 'A:\n  origin: own\nB:\n  origin: own\nC:\n  origin: own\n';
+  step(lines, 'base\n');
+  git(top, 'checkout', '-qb', 'side');
+  step(lines.replace('A:\n  origin: own', 'A:\n  origin: told'), 'side\n');
+  git(top, 'checkout', '-q', 'main');
+  step(lines.replace('C:\n  origin: own', 'C:\n  origin: told'), 'main\n');
+  const main = git(top, 'rev-parse', 'HEAD');
+  const both = lines.replace('A:\n  origin: own', 'A:\n  origin: told').replace('C:\n  origin: own', 'C:\n  origin: told');
+  const TO = {
+    merge: ['main', ['merge', 'side'], both],
+    'cherry-pick': ['main', ['cherry-pick', 'side'], both],
+    rebase: ['main', ['rebase', 'side'], both],
+    // of the change on main, from one made after it
+    revert: ['main', ['revert', '--no-edit', 'HEAD~1'], null],
+  };
+  for (const [what, [branch, args, wanted]] of Object.entries(TO)) {
+    git(top, 'checkout', '-q', branch);
+    git(top, 'reset', '-q', '--hard', main);
+    if (what === 'revert') step(both, 'later\n');
+    const stopped = spawnSync('git', ['-C', top, ...args], { encoding: 'utf8' });
+    assert.notEqual(stopped.status, 0, `${what} stops at other.txt`);
+    write(top, 'other.txt', 'solved\n');
+    git(top, 'add', 'other.txt');
+    const joined = fs.readFileSync(path.join(top, record), 'utf8').replace(/\r\n/g, '\n');
+    if (wanted) assert.equal(joined, wanted, 'git joined them');
+    // something new, among entries that aren't
+    write(top, record, joined.replace('B:\n  origin: own', 'B:\n  origin: own\n  added: SECRET'));
+    git(top, 'add', record);
+    const refused = commit(top, '--no-edit');
+    assert.equal(refused.status, 1, what);
+    assert.match(refused.stderr, new RegExp(`To finish a ${what}, each entry[^]*provenance\\.yaml: B\n[^]*git show HEAD:packages/it's one/review/provenance\\.yaml\n`));
+    write(top, record, joined);
+    git(top, 'add', record);
+    const r = commit(top, '--no-edit');
+    assert.equal(r.status, 0, `${what}: ${r.stderr}`);
+    if (what === 'rebase') spawnSync('git', ['-C', top, 'rebase', '--continue'], { encoding: 'utf8' });
+    assert.equal(git(top, 'diff', 'HEAD'), '', what);
+  }
+  // each side's own words stay with their own entry: lines alone would let this in
+  git(top, 'checkout', '-q', 'main');
+  git(top, 'reset', '-q', '--hard', main);
+  spawnSync('git', ['-C', top, 'merge', 'side']);
+  write(top, 'other.txt', 'solved\n');
+  write(top, record, both.replace('B:\n  origin: own', 'B:\n  origin: told'));
+  git(top, 'add', 'other.txt', record);
+  assert.equal(commit(top, '--no-edit').status, 1);
+  assert.doesNotMatch(git(top, 'log', '--all', '-p'), /SECRET/);
+});
+
+test('the note of the items there were goes in when the contract has them, and nothing else in it', () => {
+  const dir = folder();
+  const NOTED = 'review/rated-contract.json';
+  const put = (note) => write(dir, NOTED, `${JSON.stringify(note, null, 2)}\n`);
+  put({ names: ['A', 'B'], gone: SUM });
+  commitRecords(dir, { open: [{ id: 'open', breaks: 'A' }] });
+  assert.deepEqual(JSON.parse(inHead(dir, NOTED)), { names: ['A', 'B'], gone: SUM });
+  for (const note of [{ names: ['A', 'SECRET one'], gone: null }, { names: ['A'], gone: 'SECRET' }, { names: ['A'], gone: null, why: 'SECRET' }, { names: ['A'], gone: null, items: { A: 'SECRET' } }]) {
+    put(note);
+    for (const how of [{ open: [] }, { open: [], show: true }, { open: [], withText: true }]) {
+      const result = commitRecords(dir, how);
+      assert.match(heldIn(result), /rated-contract\.json: entry \d \(it isn't of the contract as it is now/);
+      assert.doesNotMatch(inGit(dir) + result.notes.join() + result.detail, /SECRET/);
+    }
+  }
 });
 
 test("a repository's own hooks stay as they are, and each run says what that leaves open", () => {

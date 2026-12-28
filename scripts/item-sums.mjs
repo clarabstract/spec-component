@@ -129,9 +129,9 @@ function unserved(text, slice, served) {
 /**
  * The sum of each item, and of each key in the provenance record, as the
  * folder is now. A part of an item has that part's words, and a key that is in
- * no item only what is no item's. `gone`: items that were noted once and aren't there now.
+ * no item only what is no item's. `gone`: what nextGone made of the items taken out.
  */
-export function itemSums(dir, model, gone = []) {
+export function itemSums(dir, model, gone = null) {
   const files = keptFiles(folderReader(dir));
   const { items, rest, own } = parts(model, files);
   const said = (key) => {
@@ -151,11 +151,11 @@ export function itemSums(dir, model, gone = []) {
     return [rel.replace('.draft.', '.'), slice ? unserved(files[rel], slice, served) : files[rel]];
   });
   const words = (v) => JSON.stringify(v).replace(/(?:\s|\\+[nrt])+/g, ' ');
-  const outside = contentHash(words([rest, others, [...gone].sort()]));
+  const outside = contentHash(words([rest, others, gone === null ? [] : [gone]]));
   return new Map(keys.map(({ key, text, serves }) => [key, contentHash(words([text, serves.map((ref) => [ref, model.requirements.get(ref).statement]), outside]))]));
 }
 // a final that a draft beside it replaces says nothing
 const finalOfDraft = (rel, files) => !rel.includes('.draft.') && rel.replace(/(\.d)?\.[^./]+$/, (end) => `.draft${end}`) in files;
 
-/** The sum of a rating's entry, whatever order it is written in. */
-export const ratingSum = (entry) => (entry ? contentHash(inOrder(entry)) : null);
+/** The sum that stands for every item taken out so far: `gone`, from before, and the names of those that went since. */
+export const nextGone = (gone, names) => (names.length ? contentHash(JSON.stringify([gone, [...names].sort()])) : gone);
