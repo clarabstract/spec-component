@@ -24,6 +24,29 @@ export function itemNames(model) {
   return [...model.operations.map((o) => o.ref), ...DATA.flatMap(([section, field]) => model[field].map((x) => `${section}.${x.key}`))];
 }
 
+/** Whether the contract itself has something of that name: an item, an export, or a part of a service's schema or of one of its entities. */
+export function isInContract(model, reader, key) {
+  if (itemNames(model).includes(key) || (model.exports ?? []).some((e) => e.name === key)) return true;
+  if (model.kind !== 'service') return false;
+  const [section, name, ...rest] = key.split('.');
+  if (section === 'schema') {
+    const doc = model.schemaFile ? parseGraphql(reader.read(model.schemaFile)) : { definitions: [] };
+    if (name === undefined) return doc.definitions.some((d) => d.kind === 'SchemaDefinition');
+    const [field, argument, ...more] = rest;
+    if (more.length) return false;
+    const named = (nodes, wanted) => (nodes ?? []).filter((n) => n.name?.value === wanted);
+    let found = named(doc.definitions, name);
+    if (field !== undefined) found = found.flatMap((d) => named(d.fields ?? d.values, field));
+    if (argument !== undefined) found = found.flatMap((f) => named(f.arguments, argument));
+    return found.length > 0;
+  }
+  const at = DATA.find(([s]) => s === section);
+  const item = at && model[at[1]].find((x) => x.key === name);
+  let value = item?.data;
+  for (const k of rest) value = isObject(value) && Object.hasOwn(value, k) ? value[k] : undefined;
+  return value !== undefined;
+}
+
 // What a `#` starts, in YAML and GraphQL. It takes some text for a comment too, which only asks for more ratings.
 const comments = (text) => text.match(/(?<=^|\s)#.*$/gm) ?? [];
 

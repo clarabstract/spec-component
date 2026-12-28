@@ -48,6 +48,13 @@
 // review/verdicts.yaml: the last one on each item, kept after it is applied
 // and removed.
 //
+// Every run in a git repository, one that commits nothing included, leaves git
+// ignoring the rest of review/ and findings/ (in .git/info/exclude where the
+// .gitignore doesn't say so yet) and a pre-commit hook in the clone, for all
+// its worktrees, that refuses any other commit of a package's records. A
+// repository with hooks of its own keeps them as they are. What it couldn't do
+// it says in a NOTE.
+//
 // It commits only the records (and the .gitignore lines it adds), whatever
 // else is staged or changed, so it is safe to run while a contract
 // is under review. It prints one line:
@@ -129,16 +136,86 @@ function ensureIgnoreLines(dir, lines) {
   return true;
 }
 
-// Has git leave a file out, where nothing does yet: in the repository's own
-// list of what to leave out, which isn't committed.
+// Adds lines about this folder to the repository's own list of what to leave
+// out, which isn't committed.
+function exclude(dir, lines) {
+  const list = path.resolve(dir, must(dir, ['rev-parse', '--git-path', 'info/exclude']).trim());
+  fs.mkdirSync(path.dirname(list), { recursive: true });
+  const before = fs.existsSync(list) ? fs.readFileSync(list, 'utf8') : '';
+  const prefix = must(dir, ['rev-parse', '--show-prefix']).trim().replace(/[\\*?[\]]/g, '\\$&');
+  const all = lines.map((line) => (line.startsWith('!') ? `!/${prefix}${line.slice(1)}` : `/${prefix}${line}`));
+  if (before.endsWith(`${all.join('\n')}\n`)) return;
+  fs.writeFileSync(list, `${before}${before === '' || before.endsWith('\n') ? '' : '\n'}${all.join('\n')}\n`);
+}
+
+// Has git leave a file out, where nothing does yet.
 function keepOut(dir, file) {
-  if (!ignored(dir, file)) {
-    const list = path.resolve(dir, must(dir, ['rev-parse', '--git-path', 'info/exclude']).trim());
-    fs.mkdirSync(path.dirname(list), { recursive: true });
-    const before = fs.existsSync(list) ? fs.readFileSync(list, 'utf8') : '';
-    fs.writeFileSync(list, `${before}${before === '' || before.endsWith('\n') ? '' : '\n'}/${must(dir, ['rev-parse', '--show-prefix']).trim()}${file}\n`);
-  }
+  if (!ignored(dir, file)) exclude(dir, [file]);
   if (!ignored(dir, file) || tracked(dir, file)) throw new Error(`git doesn't ignore ${file}, and the words shown would be written there. Nothing was written or committed.`);
+}
+
+const HOOK_MARK = '# spec-component: a package\'s review records are committed by commit-records.mjs';
+/** Tells the hook that this script makes the commit. */
+const OURS = { SPEC_COMPONENT_COMMIT_RECORDS: '1' };
+// It lets through what is in git already (a file only moved, or as the
+// branch being merged or picked has it), a plan's records, and a deletion.
+const HOOK = `#!/bin/sh
+${HOOK_MARK}
+[ "$SPEC_COMPONENT_COMMIT_RECORDS" = 1 ] && exit 0
+git -c core.quotePath=false diff --cached --no-relative --name-only --diff-filter=ACMT -M100% -- ${RECORDS.map((r) => `':(top,glob)**/${r}'`).join(' ')} 2>/dev/null | {
+  held=
+  while IFS= read -r file; do
+    at=\${file%review/*}
+    [ -e "\${at}spec/solution-spec.yaml" ] && continue
+    [ -e "\${at}spec/solution-spec.draft.yaml" ] && continue
+    for other in MERGE_HEAD CHERRY_PICK_HEAD REBASE_HEAD; do
+      git rev-parse -q --verify "$other" >/dev/null 2>&1 && git diff --cached --quiet "$other" -- ":(top,literal)$file" 2>/dev/null && continue 2
+    done
+    held="$held  $file
+"
+  done
+  [ -z "$held" ] && exit 0
+  printf '%s' "Not committed. These review records can describe a weakness that is still open:
+$held
+Commit your other files by naming them: git commit -m <message> -- <files>
+Commit the records with spec-component's script, which holds back what mustn't go in:
+  node <spec-component>/scripts/commit-records.mjs <package>
+" >&2
+  exit 1
+}
+`;
+
+// Puts the hook in this clone, all its worktrees included. A repository with
+// hooks of its own keeps them as they are. Returns why it has no hook, or null.
+function putHook(dir) {
+  const own = git(dir, ['config', 'core.hooksPath']);
+  if (own.code === 0 && own.out.trim() !== '') return 'core.hooksPath is set';
+  const file = path.join(path.resolve(dir, must(dir, ['rev-parse', '--git-path', 'hooks']).trim()), 'pre-commit');
+  try {
+    const had = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+    if (had !== null && !had.includes(HOOK_MARK)) return 'there is a pre-commit hook already';
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (had !== HOOK) fs.writeFileSync(file, HOOK);
+    fs.chmodSync(file, 0o755);
+    return null;
+  } catch (error) {
+    return `it couldn't be written (${error.code ?? error.message})`;
+  }
+}
+
+// What every run leaves in place in a repository: git ignores all of review/
+// but the records (them too where the contract is kept out), and the hook
+// refuses any other commit of those. Returns a NOTE for what couldn't be done.
+function protect(dir, { lines, records }) {
+  const notes = [];
+  const takes = () => must(dir, ['-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard', '--', 'review', 'findings']).split('\n').filter((f) => f && !records.includes(f));
+  const guarded = ['review/any-other-file', 'findings/any-file', ...(records.length ? [] : RECORDS)];
+  if (lines && git(dir, ['check-ignore', '--', ...guarded]).out.trim().split('\n').length < guarded.length) exclude(dir, lines);
+  const taken = takes();
+  if (taken.length) notes.push(`NOTE git doesn't ignore ${taken.length > 6 ? `${taken.length} files in review/ or findings/` : taken.join(', ')}, which may describe open weaknesses: take them out of git and have it ignore them`);
+  const without = putHook(dir);
+  if (without) notes.push(`NOTE nothing stops an ordinary commit of the review records in this clone, because ${without}: commit by naming files, never everything that changed`);
+  return notes;
 }
 
 // Commits these texts as those files, { path in the folder: text, or null for
@@ -155,7 +232,7 @@ function commitTexts(dir, texts, message) {
     must(dir, ['read-tree', git(dir, ['rev-parse', '-q', '--verify', 'HEAD']).code === 0 ? 'HEAD' : '--empty'], { env });
     for (const change of changes) must(dir, change, { env });
     const same = git(dir, ['diff', '--cached', '--quiet', '--', ...Object.keys(texts)], { env }).code === 0;
-    if (!same) must(dir, ['commit', '-q', '-m', message], { env });
+    if (!same) must(dir, ['commit', '-q', '-m', message], { env: { ...env, ...OURS } });
     // what was staged of these files gives way to what is committed
     for (const change of changes) must(dir, change);
     return same ? null : must(dir, ['rev-parse', '--short', 'HEAD']).trim();
@@ -228,7 +305,12 @@ const FORMATS = {
     const { data, said } = FORMATS.yaml(text, file, 'ticks');
     const { ticks = [], ...rest } = data;
     if (!Array.isArray(ticks)) throw new Error(`${file} can't be read as a list of ticks. Nothing was committed.`);
-    const entries = new Map(ticks.map((t, i) => [(isObject(t) && nameOf(t)) || `entry ${i + 1}`, t]));
+    // one that repeats a name is an entry of its own, so that it is looked at too
+    const entries = new Map();
+    ticks.forEach((t, i) => {
+      const name = (isObject(t) && nameOf(t)) || `entry ${i + 1}`;
+      entries.set(entries.has(name) ? `entry ${i + 1}, ${name}` : name, t);
+    });
     if (Object.keys(rest).length) entries.set(TOP, rest);
     return { entries, said: said.filter((c) => !TICKS_HEADER.includes(c)) };
   },
@@ -269,6 +351,9 @@ function rules({ settled, unsettled, open, targets, requirements, named }) {
   const about = (x, y) => x === y || x.startsWith(`${y}.`) || y.startsWith(`${x}.`);
   const real = (address) => !findTarget({ notes: [], items: [], walkthrough: [], ...targets }, address).error;
   const isItem = (key) => (key.startsWith('finding:') ? real({ finding: key.slice('finding:'.length) }) : real({ note: key }) || real({ on: key }));
+  // a finding's id is words too, so one that isn't settled is named nowhere
+  const isSettled = (id) => settled.has(id) && real({ finding: id });
+  const unchecked = (checks, value) => Object.entries(value).some(([k, v]) => !(Object.hasOwn(checks, k) && checks[k](v)));
   const ABOUT = "an open finding, or something the review couldn't check, is about this";
   const isSum = (v) => typeof v === 'string' && SUM.test(v);
   // what an address and an entry's other fields have to be
@@ -290,9 +375,10 @@ function rules({ settled, unsettled, open, targets, requirements, named }) {
   return {
     verdict: (e) => {
       const wrong = misaddressed(e)
+        ?? (Object.keys(e).some((k) => ![...ADDRESS, ...KEPT].includes(k)) ? "it has a field the review page doesn't write" : null)
         ?? (e.verdict != null && !GIVEN.includes(e.verdict) ? "its verdict isn't one the review page gives" : null)
         ?? (e.status != null && ![...OUTCOME_STATUSES, ANSWERED].includes(e.status) ? "its status isn't one an outcome has" : null)
-        ?? (e['verdict-of'] != null && !isSum(e['verdict-of']) && !(isObject(e['verdict-of']) && Object.entries(e['verdict-of']).every(([id, sum]) => real({ finding: id }) && isSum(sum))) ? "its verdict-of isn't a sum" : null)
+        ?? (e['verdict-of'] != null && !isSum(e['verdict-of']) && !(isObject(e['verdict-of']) && Object.entries(e['verdict-of']).every(([id, sum]) => isSettled(id) && isSum(sum))) ? "its verdict-of isn't a sum, or names a finding that isn't settled" : null)
         ?? (e['verdict-at'] != null && !TIME.test(textOf(e['verdict-at'])) ? "its verdict-at isn't a time" : null);
       if (wrong) return { why: wrong, nameless: misaddressed(e) !== null };
       const worded = WORDS.some((k) => e[k] != null);
@@ -308,17 +394,17 @@ function rules({ settled, unsettled, open, targets, requirements, named }) {
       const FIXED = {
         origin: (v) => ORIGINS.includes(v),
         requirements: (v) => Array.isArray(v) && v.every((r) => requirements?.has(r)),
-        on: (v) => typeof v === 'string' && isItem(v),
+        on: (v) => typeof v === 'string' && (v.startsWith('finding:') ? isSettled(v.slice('finding:'.length)) : isItem(v)),
         date: (v) => DAY.test(textOf(v)),
         of: isSum,
       };
-      const worded = !isObject(value) || Object.entries(value).some(([k, v]) => !FIXED[k]?.(v));
+      const worded = !isObject(value) || unchecked(FIXED, value);
       return { why: heldBack({ item: key, finding, worded }), worded };
     },
     ratings: (key, value) => {
       if (key === TOP) {
         const FIXED = { version: Number.isInteger, reviewer: (v) => named.reviewer.includes(v), skill: (v) => v === 'spec-component', scope: (v) => named.scope.includes(v), rated: (v) => TIME.test(v), of: (v) => FILE_SUM.test(v) };
-        const worded = Object.entries(value).some(([k, v]) => !FIXED[k]?.(v));
+        const worded = unchecked(FIXED, value);
         return { why: heldBack({ worded }), worded };
       }
       if (!targets) return { why: UNTOLD, nameless: true };
@@ -524,14 +610,21 @@ export function commitRecords(folder, options = {}) {
     withText = false,
   } = options;
   const dir = path.resolve(folder);
-  const notes = [];
   if (!fs.existsSync(dir)) throw new Error(`No such folder: ${dir}`);
   if (git(dir, ['rev-parse', '--is-inside-work-tree']).code !== 0) {
-    return { status: 'NO-HISTORY', detail: `${dir} is not in a git repository`, notes };
+    return { status: 'NO-HISTORY', detail: `${dir} is not in a git repository`, notes: [] };
   }
   // A path inside spec/, so `spec/`, `spec/*` and `spec/**` all count,
   // whether or not the folder exists yet.
-  if (ignored(dir, 'spec/contents')) {
+  const noContract = ignored(dir, 'spec/contents');
+  const result = commitOrShow(dir, { message, records, ignoreLines, targets, requirements, settled, unsettled, open, named, show, withText, noContract });
+  result.notes.push(...protect(dir, noContract ? { lines: ['review/', 'findings/'], records: [] } : { lines: ignoreLines, records }));
+  return result;
+}
+
+function commitOrShow(dir, { message, records, ignoreLines, targets, requirements, settled, unsettled, open, named, show, withText, noContract }) {
+  const notes = [];
+  if (noContract) {
     return { status: 'NO-HISTORY', detail: `this repository ignores spec/, so the contract and its review records are kept out of it`, notes };
   }
   const stopped = inProgress(dir);
@@ -579,8 +672,6 @@ export function commitRecords(folder, options = {}) {
     else notes.push('NOTE .gitignore had uncommitted changes, so the lines added to it are left for you to commit');
   }
 
-  if (fs.existsSync(path.join(dir, OPEN_DECISIONS)) && (!ignored(dir, OPEN_DECISIONS) || tracked(dir, OPEN_DECISIONS))) notes.push(`NOTE git doesn't ignore ${OPEN_DECISIONS}, which may describe open weaknesses: ignore it, and don't commit it`);
-
   const sha = paths.length ? commitTexts(dir, Object.fromEntries(paths.map((file) => [file, file === '.gitignore' ? fs.readFileSync(path.join(dir, file), 'utf8') : read.texts[file]])), message) : null;
   read.finish();
   warn();
@@ -595,8 +686,13 @@ async function packageNow(dir) {
   const out = {};
   try {
     const { default: adapter } = await import('./review-adapter.mjs');
+    const { isInContract } = await import('./item-sums.mjs');
+    const { folderReader } = await import('review-viewer/readers.mjs');
     const { model } = adapter.load(path.resolve(dir));
-    out.targets = adapter.targets(model);
+    const targets = adapter.targets(model);
+    // the page makes a choice of whatever the record names, and only the contract says what there is
+    const reader = folderReader(path.resolve(dir));
+    out.targets = { ...targets, notes: targets.notes.filter((n) => isInContract(model, reader, n.note)) };
     out.requirements = new Set(model.requirements.keys());
     const { listReviewers, resolveReviewer } = await import('review-viewer/reviewer.mjs');
     const who = resolveReviewer();
