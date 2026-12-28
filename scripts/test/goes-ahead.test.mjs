@@ -33,7 +33,7 @@ const CHOICE = 'workflow.limits.cancelled';
 const PLAIN = 'workflow.steps.read-replies';
 
 // The workflow fixture, everything rated Skip and its review finished, but for what is given.
-function folder({ rated = {}, unrated = [], findings = [], mode = 'spec', findingLevel = 'skip', answers = null, questions = null, reviewer = 'tester', reviewed = true, noted = true, notChecked = undefined, after = null } = {}) {
+function folder({ rated = {}, unrated = [], findings = [], mode = 'spec', findingLevel = 'skip', answers = null, questions = null, reviewer = 'tester', reviewed = true, noted = true, notChecked = undefined, format = null, after = null } = {}) {
   const dir = path.join(temp(), 'release-rooms');
   cpSync(path.join(HERE, 'fixtures/workflow'), dir, { recursive: true });
   const put = (file, value) => writeFileSync(path.join(dir, 'review', file), value);
@@ -42,7 +42,7 @@ function folder({ rated = {}, unrated = [], findings = [], mode = 'spec', findin
   if (noted) beforeRating(dir);
   put('attention.json', of(Object.fromEntries(keys.map((k) => [k, rated[k] ?? rating('skip')]))));
   if (reviewed) {
-    const text = YAML.stringify({ package: 'release-rooms', mode, reviewed: { commit: '4e1c9a7', dirty: false, date: '2026-12-15' }, ...(notChecked === undefined ? {} : { 'not-checked': notChecked }), findings });
+    const text = YAML.stringify({ ...(format ? { format } : {}), package: 'release-rooms', mode, reviewed: { commit: '4e1c9a7', dirty: false, date: '2026-12-15' }, ...(notChecked === undefined ? {} : { 'not-checked': notChecked }), findings });
     put('findings.yaml', text);
     put('findings-attention.json', of(Object.fromEntries(findings.map((f) => [`finding:${f.id}`, rating(findingLevel)])), { of: textSum(text) }));
   }
@@ -102,6 +102,10 @@ const HELD = {
   'its review could not check something': [{ notChecked: [{ what: 'Whether two starts\n  can meet', why: 'No program yet.' }, { what: 'The no-gos', why: 'No plan-context.' }] }, /it couldn't check Whether two starts can meet \(No program yet\.\)\n.*it couldn't check The no-gos/],
   'what its review could not check is not a list': [{ notChecked: 'nothing' }, /not-checked is a list/],
   'something unchecked has no reason': [{ notChecked: [{ what: 'The no-gos' }] }, /not-checked 1: it says what wasn't checked and why/],
+  'the findings are on another package': [{ after: (dir) => rewrite(dir, 'review/findings.yaml', (t) => t.replace('package: release-rooms', 'package: someone-else')) }, /it's a review of someone-else, not of release-rooms/],
+  'the day of the review is no date': [{ after: (dir) => rewrite(dir, 'review/findings.yaml', (t) => t.replace('2026-12-15', 'soon')) }, /reviewed\.date \(soon\) isn't a date/],
+  'the day of the review is in no calendar': [{ after: (dir) => rewrite(dir, 'review/findings.yaml', (t) => t.replace('2026-12-15', '2026-02-31')) }, /reviewed\.date \(2026-02-31\) isn't a date/],
+  'the findings leave out what could not be checked': [{ format: 'https://github.com/clarabstract/spec-reviewer/blob/v0.1/docs/findings-format.md' }, /it doesn't say what the review couldn't check/],
   'the findings do not say what was reviewed': [{ after: (dir) => rewrite(dir, 'review/findings.yaml', () => 'findings: []\n') }, /doesn't say what was reviewed \(mode[^]*doesn't say which version was reviewed/],
   'nobody noted what was rated': [{ noted: false }, /can't be told whether the contract changed after it was rated/],
   'the change was noted, and not rated': [{ after: (dir) => { contract((text) => text.replace('at-most: 5\n', 'at-most: 50\n'))(dir); beforeRating(dir); } }, /limits\.cancelled: it, or what it relies on, changed, and its rating is still the one from before/],
@@ -123,6 +127,10 @@ test('goes ahead with a finding rated Skip that turned out moot', { skip }, asyn
 test('approving a draft is no change to what was rated, and noting the same contract again asks for no new rating', { skip }, async () => {
   const draft = (dir, from, to) => renameSync(path.join(dir, 'spec', from), path.join(dir, 'spec', to));
   assert.deepEqual(await whyItWaits(folder({ after: (dir) => { draft(dir, 'workflow.yaml', 'workflow.draft.yaml'); beforeRating(dir); draft(dir, 'workflow.draft.yaml', 'workflow.yaml'); } })), []);
+});
+
+test('goes ahead on findings from before they said what was not checked', { skip }, async () => {
+  assert.deepEqual(await whyItWaits(folder({ format: 'https://github.com/clarabstract/spec-reviewer/blob/main/docs/findings-format.md' })), []);
 });
 
 test('goes ahead when its review left nothing unchecked', { skip }, async () => {

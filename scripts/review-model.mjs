@@ -96,6 +96,15 @@ function packageName(reader, dir) {
   return path.basename(dir);
 }
 
+// Every name a review of this package can give it.
+function namesOf(reader, dir, slices) {
+  let skill = null;
+  try {
+    if (reader.exists('SKILL.md')) skill = readSkillFrontmatter(reader.read('SKILL.md'))?.name;
+  } catch {} // said where its contract is read
+  return [packageName(reader, dir), skill, ...slices.flatMap((s) => s.components), path.basename(dir)].filter(Boolean);
+}
+
 // key -> { origin, requirements, title?, added?, tradeoff, quote?, date? }, for the contract's items; a decision on a finding (finding:<id>) is the rating popup's to show
 function readProvenance(reader, lines) {
   const rel = 'review/provenance.yaml';
@@ -149,10 +158,11 @@ function readRequirements(reader, lines) {
     if (rel.startsWith('..') || path.posix.isAbsolute(rel)) continue; // another package, not a slice
     const file = `${rel}/spec/requirements.yaml`;
     if (!reader.exists(file)) continue;
-    const slice = { name, folder: rel, purpose: null };
+    const slice = { name, folder: rel, purpose: null, components: [] };
     slices.push(slice);
     const solution = reader.exists(`${rel}/spec/solution-spec.yaml`) ? readYaml(reader, `${rel}/spec/solution-spec.yaml`, lines) : null;
     if (isObject(solution?.components)) {
+      slice.components = Object.keys(solution.components);
       const own = Object.values(solution.components).find((c) => isObject(c) && c.purpose);
       if (own) slice.purpose = String(own.purpose);
     }
@@ -178,7 +188,14 @@ function readRequirements(reader, lines) {
 // skip), null when nobody has rated the findings as they are now.
 const KINDS = ['code', 'spec', 'plan'];
 const SEVERITIES = ['high', 'medium', 'low'];
-function readFindings(reader, lines) {
+// The first version of spec-reviewer's format that always says what wasn't checked.
+const SAYS_NOT_CHECKED = /\/spec-reviewer\/blob\/v\d+(\.\d+)*\/docs\/findings-format\.md$/;
+const isDay = (v) => {
+  const day = v instanceof Date ? v.toISOString().slice(0, 10) : /^(\d{4}-\d{2}-\d{2})(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/.exec(v)?.[1];
+  const at = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === day;
+};
+function readFindings(reader, lines, names) {
   const rel = 'review/findings.yaml';
   if (!reader.exists(rel)) return null;
   const broken = [];
@@ -219,6 +236,9 @@ function readFindings(reader, lines) {
   const reviewed = isObject(raw.reviewed) ? raw.reviewed : {};
   if (isObject(read) && !['spec', 'code'].includes(raw.mode)) wrong(": it doesn't say what was reviewed (mode: spec or code), so it isn't a finished review");
   if (isObject(read) && reviewed.commit == null && reviewed.date == null) wrong(": it doesn't say which version was reviewed (reviewed: with its commit and date), so it isn't a finished review");
+  if (raw.package != null && !names.includes(String(raw.package))) wrong(`: it's a review of ${raw.package}, not of ${names[0]}`);
+  if (reviewed.date != null && !isDay(reviewed.date)) wrong(`: reviewed.date (${reviewed.date}) isn't a date`);
+  if (raw['not-checked'] === undefined && SAYS_NOT_CHECKED.test(raw.format)) wrong(": it doesn't say what the review couldn't check (not-checked, [] when there is nothing), so it isn't a finished review");
   const said = (v) => (typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g, ' ') : null);
   const notChecked = [];
   if (raw['not-checked'] !== undefined && !Array.isArray(raw['not-checked'])) wrong(': not-checked is a list ([] when everything was checked)');
@@ -484,7 +504,7 @@ export function loadContract(dir, reader) {
   }
   const provenance = readProvenance(reader, lines);
   const { requirements, slices } = readRequirements(reader, lines);
-  const findings = readFindings(reader, lines);
+  const findings = readFindings(reader, lines, namesOf(reader, dir, slices));
   const model = { dir, name: packageName(reader, dir), kind, provenance, requirements, slices, findings };
   Object.assign(model, kind === 'library' ? loadLibrary(reader, lines) : kind === 'service' ? loadService(reader, lines) : kind === 'ui' ? loadUi(reader, lines) : kind === 'workflow' ? loadWorkflow(reader, lines) : loadMarkdown(reader, kind, lines));
   return { model, lines };
