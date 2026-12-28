@@ -19,6 +19,8 @@ const FINDING_KEY = /^finding:[a-z0-9]+(-[a-z0-9]+)*$/;
 // What a slice is: the component's part of a plan. A folder that is more, or
 // is somewhere else, could be the solution's own, with its test cases.
 const IN_A_SLICE = /^(README\.md|\.gitignore|plan-context\.yaml|spec\/(solution-spec|requirements)\.yaml|spec\/model-providers\/.+)$/;
+// what an operating system leaves in any folder it shows
+const SYSTEM_FILE = /(^|\/)(desktop\.ini|Thumbs\.db|\.DS_Store)$/i;
 const isLink = (file) => fs.lstatSync(file).isSymbolicLink();
 /** Why a folder in spec/plan/ is refused as a slice before anything in it is read, or null. */
 export function notASlice(planDir, name) {
@@ -29,7 +31,7 @@ export function notASlice(planDir, name) {
     for (const entry of fs.readdirSync(path.join(planDir, name, rel), { withFileTypes: true })) {
       const child = rel ? `${rel}/${entry.name}` : entry.name;
       if (entry.isDirectory()) walk(child);
-      else if (!entry.isFile() || !IN_A_SLICE.test(child)) extra.push(child);
+      else if (!entry.isFile() || !(IN_A_SLICE.test(child) || SYSTEM_FILE.test(child))) extra.push(child);
     }
   };
   walk('');

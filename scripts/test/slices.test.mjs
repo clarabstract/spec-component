@@ -24,6 +24,7 @@ for (const [script, from, ...options] of [['check-workflow.mjs', 'fixtures/workf
     mkdirSync(path.join(slice, 'spec/model-providers'), { recursive: true });
     writeFileSync(path.join(slice, 'spec/model-providers/one.yaml'), 'provider: one\n');
     writeFileSync(path.join(slice, 'README.md'), '# A slice\n');
+    for (const f of ['desktop.ini', 'spec/Thumbs.db', 'spec/model-providers/.DS_Store']) writeFileSync(path.join(slice, f), 'x');
     assert.equal(check().status, 0, check().stdout);
 
     mkdirSync(path.join(slice, 'spec/requirements'));
