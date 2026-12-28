@@ -104,7 +104,7 @@ const HELD = {
   'something unchecked has no reason': [{ notChecked: [{ what: 'The no-gos' }] }, /not-checked 1: it says what wasn't checked and why/],
   'the findings do not say what was reviewed': [{ after: (dir) => rewrite(dir, 'review/findings.yaml', () => 'findings: []\n') }, /doesn't say what was reviewed \(mode[^]*doesn't say which version was reviewed/],
   'nobody noted what was rated': [{ noted: false }, /can't be told whether the contract changed after it was rated/],
-  'the change was noted, and not rated': [{ after: (dir) => { contract((text) => text.replace('at-most: 5\n', 'at-most: 50\n'))(dir); beforeRating(dir); } }, /noted for a rating that hasn't been made/],
+  'the change was noted, and not rated': [{ after: (dir) => { contract((text) => text.replace('at-most: 5\n', 'at-most: 50\n'))(dir); beforeRating(dir); } }, /limits\.cancelled: it, or what it relies on, changed, and its rating is still the one from before/],
   'an agent called a finding moot that was rated Look': [{ findings: [FINDING], findingLevel: 'review', answers: [{ finding: 'too-many', outcome: 'It no longer applies.', status: 'moot' }] }, /finding too-many: an agent called it moot, and it was rated Look/],
   'an agent called it moot after the person agreed with it': [{ findings: [FINDING], findingLevel: 'review', answers: [{ finding: 'too-many', verdict: 'accept', outcome: 'It no longer applies.', status: 'moot' }] }, /finding too-many: an agent called it moot/],
   'an agent fixed a finding rated Look that nobody agreed with': [{ findings: [FINDING], findingLevel: 'review', answers: [{ finding: 'too-many', outcome: 'It is five now.', status: 'fixed' }] }, /finding too-many: an agent called it fixed, and it was rated Look: the person agrees/],
@@ -145,15 +145,19 @@ test('an item that changed needs a rating of its own, whatever became of the oth
   rate(dir, [PLAIN], otherWords);
   const why = await whyItWaits(dir);
   assert.equal(why.length, 1, why.join('\n'));
-  assert.match(why[0], /^workflow\.limits\.cancelled: it changed, and its rating is still the one from before/);
+  assert.match(why[0], /^workflow\.limits\.cancelled: it, or what it relies on, changed, and its rating is still the one from before/);
   assert.deepEqual([...beforeRating(dir)], [...due], 'noting it again changes nothing');
   const same = readFileSync(path.join(dir, 'review/attention.json'), 'utf8');
   rate(dir, [CHOICE], (entry) => { entry.of = due.get(CHOICE); });
   assert.deepEqual(await whyItWaits(dir), [], 'the rater says it looked, and the rating is the same');
   writeFileSync(path.join(dir, 'review/attention.json'), same);
-  rate(dir, [CHOICE], (entry) => { entry.of = 'of-another-text-'; delete entry.level; });
-  rate(dir, [CHOICE], (entry) => { entry.level = 'skip'; otherWords(entry); });
+  rate(dir, [CHOICE], (entry) => { const { level, ...rest } = entry; delete entry.level; Object.assign(entry, { level }, rest); });
+  assert.equal((await whyItWaits(dir)).length, 1, 'the same rating with its keys in another order');
+  rate(dir, [CHOICE], otherWords);
   assert.deepEqual(await whyItWaits(dir), [], 'another rating');
+  rate(dir, [CHOICE], (entry) => { entry.of = 'of-another-text-'; });
+  assert.match((await whyItWaits(dir)).join('\n'), /^workflow\.limits\.cancelled: its rating was made of another text \(`of: of-another-text-`\)[^\n]*$/, 'another rating, of another text');
+  assert.deepEqual([...beforeRating(dir)], [...due]);
 });
 
 test('a requirement that changed asks for a new rating of what serves it, and of nothing else', { skip }, async () => {
@@ -161,6 +165,67 @@ test('a requirement that changed asks for a new rating of what serves it, and of
   const due = [...beforeRating(dir).keys()];
   assert.ok(due.includes(CHOICE), due.join());
   assert.ok(!due.includes(PLAIN), due.join());
+});
+
+// What a change to text that is no item's own asks to have rated again: all of
+// it, or the items it reaches where that can be told.
+const SCHEMA = 'spec/schema.graphql';
+const CALLEE = 'spec/contracts/room-booking-service/schema.graphql';
+const OUTSIDE = {
+  'an optional input field is required': ['service', SCHEMA, (t) => t.replace('  capacity: Int\n  contact: Email\n}\n\ntype AddRoomPayload', '  capacity: Int!\n  contact: Email\n}\n\ntype AddRoomPayload'), ['schema.Mutation.addRoom']],
+  'an output has one field more': ['service', SCHEMA, (t) => t.replace('  holder: String\n', '  holder: String\n  holderPhone: String\n'), ['schema.Query.bookings', 'schema.Mutation.holdRoom', 'schema.Mutation.confirmBooking', 'schema.Mutation.cancelBooking']],
+  'an output has one field less': ['service', SCHEMA, (t) => t.replace('  holder: String\n', ''), ['schema.Query.bookings', 'schema.Mutation.holdRoom', 'schema.Mutation.confirmBooking', 'schema.Mutation.cancelBooking']],
+  'an error is no longer said': ['service', SCHEMA, (t) => t.replace('NotFound | NotOpen | AlreadyStarted', 'NotFound | NotOpen')], // and AlreadyStarted is a type nothing reaches then
+  "an error's text says something else": ['service', SCHEMA, (t) => t.replace('The booking has started, so nothing can change it.', 'The booking has started. It is deleted.'), ['schema.Mutation.cancelBooking']],
+  'a role means more people': ['service', SCHEMA, (t) => t.replace('Any member of staff.', 'Anyone at all.')],
+  'there is one role more': ['service', SCHEMA, (t) => t.replace('enum Role {\n', 'enum Role {\n  GUEST\n')],
+  'a comment in the schema says more': ['service', SCHEMA, (t) => `${t}\n# Bookings are deleted at night.\n`],
+  'a copied contract takes one argument more': ['workflow', CALLEE, (t) => t.replace('cancelBooking(id: ID!)', 'cancelBooking(id: ID!, alsoDeleteHolder: Boolean = true)')],
+  'a copied contract does something else': ['workflow', CALLEE, (t) => t.replace('Cancels a held or confirmed booking before it starts.', "Deletes every booking of the room.")],
+  'a workflow says something else of itself': ['workflow', 'spec/workflow.yaml', (t) => t.replace(/^description: >\n/m, 'description: >\n  It also deletes old bookings.\n')],
+  "the steps of a workflow are in another order": ['workflow', 'spec/workflow.yaml', (t) => { const w = YAML.parse(t); const { 'read-replies': first, ...rest } = w.steps; w.steps = { ...rest, 'read-replies': first }; return YAML.stringify(w); }, ['workflow.steps.read-replies', 'workflow.steps.judge-reply']],
+  'something is no longer in the contract': ['workflow', 'spec/workflow.yaml', (t) => { const w = YAML.parse(t); delete w.tells; return YAML.stringify(w); }],
+  'a slice changed, and no statement in it': ['workflow', 'spec/plan/room-booking/spec/solution-spec.yaml', (t) => `${t}\n# It may also delete rooms.\n`],
+  'the prose of a script says more': ['script', 'spec/cli.md', (t) => t.replace(/^(# .+\n)/m, "$1\nIt also deletes yesterday's bookings.\n")],
+  'the title of a UI is another one': ['ui', 'spec/ui.yaml', (t) => t.replace(/^title: .*$/m, 'title: Something else')],
+  'a type only another export needs changed': ['library', 'spec/api.d.ts', (t) => t.replace('floor: number;', 'floor: string;'), ['parseRoomCode'],
+    (t) => `${t.replace('): { floor: number; room: number };', '): Place;')}\n/** Where a room is. */\nexport interface Place {\n  floor: number;\n  room: number;\n}\n`],
+  'a comment on no export says more': ['library', 'spec/api.d.ts', (t) => `// Rooms are deleted at night.\n${t}`],
+};
+const FROM = { service: '../../references/example/room-booking-service', workflow: 'fixtures/workflow', script: 'fixtures/script', ui: 'fixtures/ui', library: 'fixtures/library' };
+const ABOUT_RATINGS = /changed after it was rated|its rating|can't be told whether the contract/;
+for (const [what, [kind, file, change, reaches, first]] of Object.entries(OUTSIDE)) {
+  test(`asks for new ratings when ${what}`, { skip }, async () => {
+    const dir = path.join(temp(), 'a-package');
+    cpSync(path.join(HERE, FROM[kind]), dir, { recursive: true });
+    if (first) rewrite(dir, file, (t) => first(t.replace(/\r\n/g, '\n')));
+    const why = async () => (await whyItWaits(dir)).filter((l) => ABOUT_RATINGS.test(l));
+    const attention = path.join(dir, 'review/attention.json');
+    rmSync(attention, { force: true });
+    const all = [...beforeRating(dir)];
+    const write = (sums, rated) => writeFileSync(attention, JSON.stringify({ version: 1, reviewer: 'tester', skill: 'spec-component', scope: 'a-package', rated, items: Object.fromEntries(sums.map(([k, of]) => [k, { ...rating('skip'), of }])) }));
+    write(all, '2026-12-15');
+    assert.deepEqual(await why(), []);
+    rewrite(dir, file, (t) => change(t.replace(/\r\n/g, '\n')));
+    assert.match((await why()).join('\n'), /^the contract, a slice or a contract copied into it changed after it was rated[^\n]*$/);
+    const due = beforeRating(dir);
+    if (reaches) assert.deepEqual([...due.keys()].sort(), [...reaches].sort());
+    else for (const key of Object.keys(ratingsIn(dir).items)) if (adapter.load(dir).model.provenance.has(key) && !/tells/.test(key)) assert.ok(due.has(key), key);
+    assert.deepEqual([...beforeRating(dir)], [...due], 'asked again');
+    write(all, '2026-12-16');
+    assert.equal((await why()).length, [...due.keys()].filter((k) => k in ratingsIn(dir).items).length, 'another date is no rating');
+    rmSync(path.join(dir, 'review/rated-contract.json'));
+    assert.match((await why()).join('\n'), /can't be told whether the contract changed/);
+    assert.ok(beforeRating(dir).size, 'nor is it when the note is lost');
+    write([...new Map([...all, ...beforeRating(dir)])], '2026-12-17');
+    beforeRating(dir);
+    assert.deepEqual(await why(), [], 'rated as it is now');
+  });
+}
+
+test('an item and a copied contract that change together ask for everything', { skip }, async () => {
+  const dir = folder({ after: (d) => { contract((text) => text.replace('at-most: 5\n', 'at-most: 50\n'))(d); rewrite(d, CALLEE, OUTSIDE['a copied contract does something else'][2]); } });
+  assert.ok(beforeRating(dir).has(PLAIN));
 });
 
 // The example service, committed with rooms that belong to a tenant, then edited.
