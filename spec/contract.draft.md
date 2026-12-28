@@ -232,9 +232,14 @@ What the person decides, and when:
   `review/`, and whoever works in the package commits by naming files,
   never everything that changed. The block in the component's
   `CLAUDE.md` says that too, and a git hook refuses any other commit
-  of the records. `git commit --no-verify` gets past the hook, and a
-  repository that has its own hooks doesn't get it, which a `NOTE`
-  says each time.
+  of this package's records. It lets through what is in some commit
+  already and, while a merge, cherry-pick, revert or rebase is being
+  finished, entries that are as one of the two sides has them. A new
+  clone has no hook until `commit-records.mjs` has run there for the
+  package. `git commit --no-verify` gets past it, and a repository
+  that has its own hooks doesn't get it, which a `NOTE` says each
+  time. To take it out, delete the `pre-commit` file that it names
+  when it refuses. The next run of the script puts it back.
   @spec(partly: "spec-pipeline:requirements.review.decisions-kept")
 
 What a workflow's contract always says:
