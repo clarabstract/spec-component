@@ -82,6 +82,13 @@ test('goes ahead once each finding is dealt with', { skip }, async () => {
   assert.deepEqual(await whyItWaits(folder({ findings: [FINDING], findingLevel: 'review', answers: [{ at: 'findings', verdict: 'accept' }, { finding: 'too-many', ...fixed }] })), [], 'they agreed with the list');
 });
 
+test('a finding on a draft is read from its final once that is renamed', { skip }, async () => {
+  const on = (cite) => folder({ findings: [{ ...FINDING, cite: [cite] }], answers: [{ finding: 'too-many', outcome: 'It is five now.', status: 'fixed' }] });
+  assert.deepEqual(await whyItWaits(on('spec/workflow.draft.yaml:1')), []);
+  assert.match((await whyItWaits(on('spec/other.draft.yaml:1'))).join('\n'), /spec\/other\.draft\.yaml doesn't exist/);
+  assert.match((await whyItWaits(on('spec/workflow.draft.yaml:9999'))).join('\n'), /past the end of the file/);
+});
+
 const HELD = {
   'its review is not finished': [{ reviewed: false }, /isn't finished/],
   'the review was of the code': [{ mode: 'code' }, /isn't from a review of the contract/],

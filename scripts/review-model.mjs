@@ -271,8 +271,11 @@ function plain(v) {
 function readCite(reader, cite) {
   const m = /^(.+?):(\d+)(?:-(\d+))?$/.exec(cite);
   if (!m) return { cite, problem: `${cite} is not path:line` };
-  const file = path.posix.normalize(m[1].replace(/\\/g, '/'));
+  let file = path.posix.normalize(m[1].replace(/\\/g, '/'));
   if (file.startsWith('..') || path.posix.isAbsolute(file) || /^[a-z]:/i.test(file)) return { cite, problem: `${cite} is outside the package` };
+  // a finding on a draft is on its final once that has been renamed
+  const final = path.posix.join(path.posix.dirname(file), path.posix.basename(file).replace('.draft.', '.'));
+  if (final !== file && !reader.exists(file) && reader.exists(final)) file = final;
   const from = Number(m[2]);
   const to = m[3] ? Number(m[3]) : from;
   if (!reader.exists(file)) return { cite, file, from, to, problem: `${file} doesn't exist` };

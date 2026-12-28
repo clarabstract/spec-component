@@ -365,11 +365,11 @@ test("the command works out for itself which findings are open, by the page's ru
   };
   let more = {};
   const review = (...findings) => write(dir, 'review/findings.yaml', stringify({ package: 'release-rooms', mode: 'spec', reviewed: { commit: '4e1c9a7' }, findings, 'not-checked': [], ...more }));
-  review({ id: 'still-open', kind: 'spec', severity: 'low', text: 'It is.', cite: ['spec/workflow.yaml:1'], breaks: 'workflow.limits.cancelled' });
+  review({ id: 'still-open', kind: 'spec', severity: 'low', text: 'It is.', cite: ['spec/workflow.draft.yaml:1'], breaks: 'workflow.limits.cancelled' }); // the draft it was found in is the final now
   answer(dir, { note: 'workflow.limits.cancelled', verdict: 'accept' }, { note: 'workflow.limits.asked', verdict: 'accept' }, { note: 'workflow.asks.keep-booking', verdict: 'accept', comment: 'Fine.', ...done });
   const out = run('--with-text');
   assert.match(out, /^HELD note: workflow\.limits\.cancelled/m);
-  assert.match(out, /^HELD note: workflow\.asks\.keep-booking/m);
+  assert.match(out, /^HELD note: workflow\.asks\.keep-booking \(a finding is open/m);
   assert.deepEqual(verdicts(dir), [{ note: 'workflow.limits.asked', verdict: 'accept' }]);
   more = { 'not-checked': [{ what: 'The limit', on: ['workflow.limits.cancelled'], why: 'No program yet.' }] };
   review();
