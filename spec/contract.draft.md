@@ -57,7 +57,7 @@ that git already has is an uncommitted edit instead.
   @spec(partly: "spec-pipeline:requirements.contracts.callers-need-nothing-else")
 - `spec/workflow.yaml`: when a workflow runs, what it may reach and
   do, and how it fails. Format:
-  https://github.com/clarabstract/spec-component/blob/v0.8/references/workflow.md
+  https://github.com/clarabstract/spec-component/blob/v0.9/references/workflow.md
   @spec(partly: "spec-pipeline:requirements.contracts.callers-need-nothing-else")
   @spec(partly: "spec-pipeline:requirements.integrations.workflow-in-service")
 - `spec/contract.md`: how a skill is invoked, the files it writes and
@@ -80,7 +80,7 @@ that git already has is an uncommitted edit instead.
   solution's planner. While there is one, this component is held back.
   It names the solution, every part of the plan it is about by
   reference, what was found and where, and a suggested change. Format:
-  https://github.com/clarabstract/spec-component/blob/v0.8/SKILL.md#findings
+  https://github.com/clarabstract/spec-component/blob/v0.9/SKILL.md#findings
   @spec(partly: "spec-pipeline:requirements.integrations.wrong-plan-gets-fixed")
 - `review/logged-findings.yaml`: small findings that were left as they
   are, each with why. An `offered: <date>` that a caller adds to an
@@ -156,12 +156,14 @@ What the person decides, and when:
   else that changed in the package.
   @spec(partly: "spec-pipeline:requirements.approve.before-next-stage")
 - `goes-ahead-alone`: a contract doesn't wait when its checks pass,
-  its review is finished with every finding settled, everything in it
-  is rated as not worth a look or was decided by the person, and
-  nothing waits for a specialist. The person is told, and can still
-  object. Three things always wait for them: a question without an
-  answer, a break they haven't agreed to, and the first time the
-  contract would be published.
+  its review is finished with every finding settled and nothing left
+  unchecked, everything in it is rated as not worth a look or was
+  decided by the person, and nothing waits for a specialist. An item
+  counts as rated only as it reads now. A slice or a copied contract
+  that changed since asks for a new look too. The person is told, and
+  can still object. Three things always wait for them: a question
+  without an answer, a break they haven't agreed to, and the first
+  time the contract would be published.
   @spec(partly: "spec-pipeline:requirements.approve.before-next-stage")
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
 - `contract-comes-first`: asked for a new feature or for any other
@@ -189,8 +191,11 @@ What the person decides, and when:
 - `rated-by-another`: it never rates its own items or the findings on
   them. It has the attention-rater skill do that as a separate agent,
   on another model when there is one. What goes to a specialist that
-  decides alone is settled there, without the person. A mistake that a
-  low rating let through is added to the reviewer's log.
+  decides alone is settled there, without the person. Two things are
+  added to the reviewer's log: each rating the person corrects, and
+  each mistake in an item, or left as it was after a finding, that a
+  low rating let through. An item that was right and was built wrong
+  isn't one.
   @spec(partly: "spec-pipeline:requirements.review.security-goes-to-specialist")
   @spec(partly: "spec-pipeline:requirements.review.ratings-learn")
 - `findings-that-go-ahead`: a reviewer's finding is worked on without
@@ -203,15 +208,19 @@ What the person decides, and when:
   @spec(partly: "spec-pipeline:requirements.review.security-goes-to-specialist")
 - `reviewers-findings`: the section of SKILL.md of that name is what
   any thread follows that works on a review's findings, a build's
-  included: how they are rated, worked on, answered, and reported. It
-  is at
-  https://github.com/clarabstract/spec-component/blob/v0.8/SKILL.md#a-reviewers-findings
+  included: how they are rated, worked on, answered, and reported, and
+  when that thread logs the ratings the person corrected. It is at
+  https://github.com/clarabstract/spec-component/blob/v0.9/SKILL.md#a-reviewers-findings
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
 - `keeps-decisions`: where each item came from, its ratings, and the
   person's verdicts, comments and ticks are kept in the package's git
   history, beside the contract. What is written in words goes in once
   an agent has read it, and stays out while a finding it may describe
-  is open. Until then it is only in the package's folder.
+  is open. Until then it is only in the package's folder, in files
+  that git takes. So nothing but `commit-records.mjs` below commits a
+  file in `review/`, and whoever works in the package commits by
+  naming files, never everything that changed. The block in the
+  component's `CLAUDE.md` says that too.
   @spec(partly: "spec-pipeline:requirements.review.decisions-kept")
 
 What a workflow's contract always says:
@@ -225,21 +234,27 @@ What a workflow's contract always says:
   @spec(partly: "spec-pipeline:requirements.workflows.silence-noticed")
 - `workflow-access`: every service operation, outside system, file,
   setting and credential it may use, and any extra access that comes
-  with them. Nothing it may write runs workflows. The format says what
-  whoever schedules it has to make sure of first.
+  with them. Where each service and outside system is, the one that
+  runs Claude included, is a setting, so a test can point the program
+  at a stand-in. Nothing it may write runs workflows. The format says
+  what whoever schedules it has to make sure of first.
   @spec(partly: "spec-pipeline:requirements.workflows.limited-reach")
 - `workflow-repeats`: for each step that changes something, why
   running it twice, twice at once, or again after it stopped partway
-  is all right. What a later run needs is never kept in a file on the
-  computer.
+  is all right. What a later start needs is never kept in a file on
+  the computer.
   @spec(partly: "spec-pipeline:requirements.workflows.safe-to-repeat")
 - `workflow-failures`: each kind of failure, by a name and an exit
   code that give away nothing the workflow read, and what each step
   does when something fails.
   @spec(partly: "spec-pipeline:requirements.workflows.failure-noticed")
   @spec(partly: "spec-pipeline:requirements.workflows.nothing-leaks")
-- `workflow-limits`: the most that one run may change. A run about to
-  go over changes nothing more and ends as `over-limit`.
+- `workflow-limits`: the most that one start may change, all its tries
+  together. A run about to go over changes nothing more and ends as
+  `over-limit`. The format names the two things a program can count on
+  being given for this, wherever it runs: when its start was due, and
+  a file for the start's count. A program without the one it needs
+  changes nothing.
   @spec(partly: "spec-pipeline:requirements.workflows.big-changes-stop")
 - `workflow-claude`: for each step where Claude judges something, all
   it is given, every answer it may give and what each leads to, and
@@ -262,8 +277,10 @@ wherever the skill is, and works through a link to that folder too:
 
 - `scripts-run-anywhere`: they need Node 22.22.2 or later in version
   22, 24.15 or later in version 24, or 26 and up, and `npm ci` run
-  once in `<skill>/scripts/`. Wrong usage exits 2, with the usage on
-  stderr. No path is built in.
+  once in `<skill>/scripts/`. Exit 2 is wrong usage, with the usage on
+  stderr, or no contract where one was named. Any other failure exits
+  1 unless said otherwise below, with the reason on stderr. No path is
+  built in.
   @spec(partly: "spec-pipeline:requirements.setup.any-computer")
 - `commit-records.mjs`: commits a package's review records and nothing
   else, whatever else is changed or staged, and adds to its
@@ -277,8 +294,8 @@ wherever the skill is, and works through a link to that folder too:
   The plain command leaves out everything written in words.
   `--show-verdicts` prints the words that could go in, for someone to
   read, and commits nothing. `--with-text` then commits those, if they
-  still read the same. Words that may describe an open finding are
-  never among them.
+  still read the same. Words that may describe an open finding, or
+  something the review couldn't check, are never among them.
   The last line on stdout starts with one of these, and it exits 0:
 
   - `COMMITTED`: then the commit and the files
@@ -288,9 +305,10 @@ wherever the skill is, and works through a link to that folder too:
     person has to be told
 
   Lines before it that start with `HELD` name what was left out, and
-  why, without its words. Exit 1, with the reason on stderr: nothing
-  was committed. A solution folder is refused with exit 2:
-  solution-planner commits a plan's records with a script of its own.
+  why, without its words, and a `NOTE` then says which files still
+  have it. Exit 1, with the reason on stderr: nothing was committed. A
+  solution folder is refused with exit 2: solution-planner commits a
+  plan's records with a script of its own.
   @spec(partly: "spec-pipeline:requirements.review.decisions-kept")
 - `check-spec.mjs`: checks a service's contract against its slices,
   drafts in place of their finals. The other kinds have
@@ -308,43 +326,56 @@ wherever the skill is, and works through a link to that folder too:
   every slice is served, that nothing extra is there, that each item
   has a record, and that `findings/` holds nothing against this
   component. It prints a line for each error, then each note, then a
-  count of both. Exit 0: no errors. Exit 1: errors. Exit 2: the
-  contract can't be read. It names requirements and never prints what
-  they say.
+  count of both. Exit 0: no errors. Exit 1: errors. A contract that
+  can't be parsed is an error. Exit 2: there is no contract there. It
+  names requirements and never prints what they say.
   @spec(partly: "spec-pipeline:requirements.contracts.trace-to-requirements")
   @spec(partly: "spec-pipeline:requirements.contracts.serve-every-solution")
 - `review-server.mjs`: serves a contract's review page, and carries
   what is said there between the person and the agent.
 
   ```
-  review-server.mjs <package> [--wake-command "<command>"]
-  review-server.mjs watch|wait|received <package>
+  review-server.mjs <package>
+  review-server.mjs wait|received <package>
   review-server.mjs reply <package> <id> --text "<answer>"
   review-server.mjs outcome <package> --finding <id>
       --text "<what changed>" [--answers <sum>]
       [--status fixed|moot|logged|not-fixed]
   review-server.mjs findings <package>
-  review-server.mjs hub [--port <n>]
+  review-server.mjs reviewer [--reviewers-root <root>]
+      [--reviewer <name>]
+  review-server.mjs calibrate <package>
+      [--reviewers-root <root>] [--reviewer <name>]
   review-server.mjs restart
   ```
 
   - The first keeps running. Its first line on stdout is
     `SERVING <url>`
-  - `watch` keeps running, and prints a `QUESTION` line for each
-    question the person asks. `reply` answers one
+  - `reply` answers a question the person asked on the page, by its id
   - `wait` ends when the person says they are done, with a `COMPLETE`
-    line and exit 0. Exit 1: the session it was started from has gone
+    line and exit 0. Exit 1: it stopped without that, such as when the
+    session it was started from has gone or there is no such package.
+    Stderr says which
   - `received` tells the page that the agent has the answers, and
-    prints the same line. Exit 1: the person hasn't said they are done
+    prints the same line. Exit 1: the person hasn't said they are
+    done, or the page can't be reached. Stderr says which
   - `outcome` says on the page what became of a finding. `--answers`
-    names the comment it answers, by the sum that `findings` prints
+    names the comment it answers, by the sum that `findings` prints.
+    Exit 1: nothing was written
   - `findings` prints a line for each finding, starting with `GO`,
     `ANSWER`, `WAIT`, `SPECIALIST`, `DISMISSED`, `UNDO` or `DONE`.
-    Everything is settled or free to work on only when the last line
-    is exactly `WAITING FOR THE REVIEWER: none`. Exit 1: it can't
-    tell, and nothing goes ahead
-  - `hub` keeps running and serves every contract that the review
-    page's settings name. Exit 0: one was running already
+    Indented lines under it belong to it: `REVIEWER DECIDED`, with the
+    person's own words, `DECISION ON RECORD, NOT USED`,
+    `COMMENT [answers <sum>]:` with what they wrote, and
+    `QUESTION <id>`. Everything is settled or free to work on only
+    when the last line is exactly `WAITING FOR THE REVIEWER: none`.
+    Exit 1: it can't tell, and nothing goes ahead
+  - `reviewer` prints who the review is for, as JSON: `reviewersRoot`
+    and `reviewer`, each `null` when it isn't known. Exit 0: both are
+    known. Exit 1: one isn't
+  - `calibrate` adds each rating the person corrected to their log,
+    and says on stderr what it added. It adds the same ones again when
+    it is run again. Exit 1: nothing was added
   - `restart` moves the running server to the code as it is now, and
     is for after any update. It prints `RESTARTED`, or `STARTED` when
     none was running, and exits 0. Exit 1, with
@@ -356,23 +387,22 @@ wherever the skill is, and works through a link to that folder too:
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
   @spec(partly: "spec-pipeline:requirements.review.origin-shown")
   @spec(partly: "spec-pipeline:requirements.review.decisions-kept")
-- `review-adapter.mjs`: what the review page's settings name as the
-  `adapter` of a folder of packages, so that their contracts are
-  always served. `wake-claude-code.mjs` is what they name in its
-  `wakeCommand`, to answer a question that nobody is there for.
-  @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
 - `workflow-contract.mjs`: a module for whatever puts a workflow on
   its schedule. It reads no files: the caller hands over the text. It
   says whether that has the format's layout. Whether the contract
   holds together is for `check-workflow.mjs`, so run that first.
 
-  - `findWorkflowContract(exists)`: the name of the contract in
-    `spec/`, the draft first, or `null`. `exists` is asked about each
-    name
+  - `findWorkflowContract(exists)`: the file name of the contract,
+    without a folder: `workflow.draft.yaml` before `workflow.yaml`, or
+    `null`. `exists` is given each of those names and says whether it
+    is in the `spec/` folder
   - `parseWorkflowContract(text)`:
-    `{ title, description, items, problems }`. `title` is the
-    workflow's name. A problem is `{ check, message, line }`. With
-    any, don't use the rest
+    `{ format, title, description, items, problems }`. `format` is
+    `{ link, version, reads }`: the format link as written, the
+    version it names, such as `v0.9`, and the version this module
+    reads. A contract in another version has a problem that says so.
+    `title` is the workflow's name. A problem is
+    `{ check, message, line }`. With any, don't use the rest
   - An item is `{ name, kind, plain, step, line, markers, fields }`.
     `name` is its whole reference, such as
     `workflow.needs.secrets.API_KEY`, and `plain` the last part.
@@ -382,10 +412,12 @@ wherever the skill is, and works through a link to that folder too:
     `step` is the step that an answer belongs to. `fields` has the
     format's names: `schedule` is a list of texts, a count is a
     number, a time is text such as `20m`, and references are a list of
-    `{ reference, line }`. How a step's `repeat`, `fails` and `claude`
-    are laid out isn't promised
-  - `within(reference)`: a reference as a field has it, as an item's
-    `name`
+    `{ reference, line }`. `markers` are the requirements it serves, a
+    list of `{ reference, partly, line }` where `partly` is true or
+    false. How a step's `repeat`, `fails` and `claude` are laid out
+    isn't promised
+  - `within(reference)`: the text of a reference, such as
+    `needs.settings.ROOM_LIST`, as an item's `name`
   - `seconds(time)`: a time in seconds, or `null` if it isn't one
   - `readSchedule(text)`: the `minutes`, `hours`, `days`, `months` and
     `weekdays` that a schedule starts on, each a list of numbers, or
