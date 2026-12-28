@@ -36,6 +36,7 @@ needs:
       role: STAFF
       others-can-write: true
       operations:
+        - contracts.room-booking-service.schema.Query.bookings
         - contracts.room-booking-service.schema.Mutation.cancelBooking
   outside:
     mailbox:
@@ -62,6 +63,9 @@ needs:
       what: Where the API that runs Claude is.
       default: https://claude.example.com
   secrets:
+    BOOKING_KEY:
+      what: What it signs in to the booking service with.
+      for: needs.services.room-booking-service
     MAILBOX_KEY:
       what: What it reads the mailbox with.
       for: needs.outside.mailbox
@@ -72,11 +76,16 @@ steps:
   read-replies:
     does: >
       Reads each reply that arrived in the seven days before the start
-      was due. It leaves out one whose sender isn't who the reminder it
-      answers went to. Of several about one booking it takes only the
-      latest.
+      was due, and the booking whose ID is in the reminder it answers.
+      It leaves out one whose sender isn't who that reminder went to,
+      and one about a booking that has started or is cancelled. Of
+      several about one booking it takes only the latest.
     uses: needs.outside.mailbox
+    calls: contracts.room-booking-service.schema.Query.bookings
     fails:
+      no-such-booking:
+        does: The reply is left out.
+        run: carries-on
       otherwise:
         does: Nothing is cancelled.
         run: failures.no-replies
@@ -130,7 +139,7 @@ limits:
     serves: room-booking:requirements.run.not-all-at-once
 failures:
   no-replies:
-    when: The mailbox couldn't be read.
+    when: The mailbox or the bookings couldn't be read.
     exit-code: 10
 ```
 
@@ -198,7 +207,7 @@ A run is one try of one start, and a start can have several: with `retries` a fa
 | `WORKFLOW_START` | When the start was due, in UTC, such as `2027-01-04T05:30:00Z`. Every try of a start has the same one, and no two starts of a workflow do. For missed starts made up in one run it's when the last of them was due, and for one asked for by hand, when that was |
 | `WORKFLOW_COUNT_FILE` | The path of a file kept for this start alone. It's always there, empty for the first try, and a program only adds lines to it. Each later try finds every line the earlier ones added, as it was written, also when they were cut off and when they ran on another computer. It's gone once the start is over |
 
-- **A program with `limits` keeps its counts in that file.** Before each change it adds a line that says what it's about to change, and has it on disk by then. So a try cut off in between leaves the count one too high and never too low. It counts what the lines say against the limit. The last line can be cut short, and counts as a change all the same.
+- **A program with `limits` keeps its counts in that file.** Before each change it adds a line that says what it's about to change, and has it on disk by then. So a try cut off in between leaves the count one too high and never too low. It counts what the lines say against the limit. The last line has no line end when a try was cut off while it wrote it. It counts as a change all the same, and the program first ends it, with a mark that tells later tries it was cut short, so that its own line doesn't join it.
 - **It never rewrites, shortens or replaces the file.** A try cut off while rewriting it could leave it empty, and an empty file is the first try's, so the count would start from zero.
 - **The file is for that count and nothing else.** What a later start needs is in `remembers`.
 - **A program that needs one of the two and doesn't have it stops before it does anything,** with exit code 1, and says in its log which is missing. That goes for a file that isn't there, or that holds a whole line it can't read, too: the count was lost, and starting from zero could go over the limit. Every program with `limits` needs the file. `WORKFLOW_START` is needed by one that does something with it, such as looking back from when the start was due, or naming the start in a key that a service refuses twice.
