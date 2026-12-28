@@ -17,7 +17,7 @@ const TARGETS = {
   findings: ['open', 'closed', 'a'].map((finding) => ({ finding })),
 };
 const commitRecords = (dir, options) => commitWith(dir, { targets: TARGETS, named: { scope: ['rooms'], reviewer: ['tester'] }, ...options });
-const SUM = 'abcdefghijklmnop';
+const SUM = 'abcdefghijklmn-7';
 const SHOWN = 'review/shown-words.yaml';
 const heldIn = (result) => result.notes.filter((n) => n.startsWith('HELD ')).join('\n');
 
@@ -798,10 +798,25 @@ test('the note of the items there were goes in when the contract has them, and n
     put(note);
     for (const how of [{ open: [] }, { open: [], show: true }, { open: [], withText: true }]) {
       const result = commitRecords(dir, how);
-      assert.match(heldIn(result), /rated-contract\.json: entry \d \(it isn't of the contract as it is now/);
+      assert.match(heldIn(result), /rated-contract\.json: entry \d \((it isn't of the contract as it is now|its gone doesn't look like a sum)/);
       assert.doesNotMatch(inGit(dir) + result.notes.join() + result.detail, /SECRET/);
     }
   }
+});
+
+test('sixteen lower-case letters are taken for words, not for a sum, and stay in their file', () => {
+  const dir = folder();
+  const WORDS = 'secret-cancel-it';
+  const NOTED = 'review/rated-contract.json';
+  write(dir, PROVENANCE, `A:\n  origin: own\n  of: ${WORDS}\n`);
+  write(dir, NOTED, `${JSON.stringify({ names: ['A'], gone: WORDS })}\n`);
+  answer(dir, { note: 'B', verdict: 'accept', 'verdict-of': WORDS });
+  const result = commitRecords(dir, { open: [] });
+  assert.match(heldIn(result), /provenance\.yaml: A \(nobody has read/);
+  assert.match(heldIn(result), /rated-contract\.json: entry \d \(its gone doesn't look like a sum/);
+  assert.match(heldIn(result), /note: B \(its verdict-of isn't a sum/);
+  assert.doesNotMatch(inGit(dir) + result.notes.join(), /secret-cancel/);
+  for (const file of [PROVENANCE, NOTED, 'review/answers.yaml']) assert.match(fs.readFileSync(path.join(dir, file), 'utf8'), /secret-cancel/, file);
 });
 
 test("a repository's own hooks stay as they are, and each run says what that leaves open", () => {

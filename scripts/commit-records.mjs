@@ -222,7 +222,9 @@ const TICKS_HEADER = ['# The reviewer\'s "cases checked" ticks, written by the r
 const COMMENTS = 'comments';
 const TOP = 'the top of the file';
 const ORIGINS = ['told', 'built-on', 'own', 'from-solution', 'specialist'];
-const SUM = /^[\w-]{16}$/;
+// A sum of what an entry was made on. A capital or a digit tells it from a word, and one real sum in half a million
+// has neither: its entry is held like any other that can't be checked, and stays in its file.
+const SUM = /^(?=.*[A-Z0-9])[\w-]{16}$/;
 const FILE_SUM = /^[0-9a-f]{64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/;
@@ -380,6 +382,7 @@ function rules({ settled, unsettled, open, targets, requirements, named }) {
     noted: (key, value) => {
       const FIXED = { names: (v) => Array.isArray(v) && v.every((name) => typeof name === 'string' && isItem(name)), gone: (v) => v === null || isSum(v) };
       if (!targets) return { why: UNTOLD, nameless: true };
+      if (key === TOP && typeof value.gone === 'string' && !isSum(value.gone)) return { why: "its gone doesn't look like a sum", nameless: true };
       if (key !== TOP || unchecked(FIXED, value)) return { why: "it isn't of the contract as it is now: run goes-ahead.mjs --before-rating again", nameless: true };
       const whys = (value.names ?? []).map((name) => heldBack({ item: name, finding: name.startsWith('finding:') ? name.slice('finding:'.length) : null }));
       return { why: whys.find(Boolean) ?? null, nameless: true };
