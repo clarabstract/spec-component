@@ -120,18 +120,24 @@ workflows:
     look, and can see when each run started, how it ended and why. A
     failure that repeats doesn't bury them in messages.
   limited-reach: >
-    A workflow is given access only to the services, operations,
-    files and settings its contract lists, including any extra
-    access a service won't let it go without, and loses it when it
-    is removed. What runs workflows never has full rights over the
-    computer or use of the person's own sign-ins, and no workflow
-    goes on a schedule until that is so. So a workflow that is
-    misled by something it reads, or broken into, can't take over
-    the computer or use an account no workflow was given. Workflows
-    on the same computer aren't walled off from each other or from
-    what runs them: one that is broken into could use the access
-    given to the others there and the key for messages to the
-    person, but can't rewrite itself, the others or what runs them.
+    A scheduled workflow is given only the services, operations,
+    files and settings its contract lists, with any extra access a
+    service insists on, and loses them when removed. It is never
+    handed another workflow's credentials or settings, and can't
+    open where any workflow's are stored. What runs workflows never
+    has full rights over the computer, a special right that could
+    lead to them, or use of the person's sign-ins, and nothing is
+    scheduled until that is so. So a workflow that is misled or
+    broken into can't by itself take over the computer, sign in to
+    an account no workflow was given, get the key for messages to
+    the person, or rewrite a stored workflow, its schedule or what
+    runs it. It could still use files given to the others there,
+    disturb them and take their credentials while they run, use
+    whatever asks for no sign-in, and leave something harmful where
+    it may write. A program running as the person isn't held back by
+    this. It could change what is scheduled, get every workflow's
+    credentials, stop the alarm that tells of silent workflows and,
+    at the next set-up, gain full rights.
   nothing-leaks: >
     A failure message says only which workflow failed, when, and
     what kind of failure it was. It never holds a credential,

@@ -11,7 +11,7 @@ components:
       - the merged answer to every solution using a component
       - whether a change to a contract breaks its callers
       - which review findings go ahead without the reviewer
-      - the one script that commits review records
+      - how a contract's review records are committed
       - recording where each item of a contract came from
       - what a workflow's Claude step may be given
     does-not:
@@ -58,9 +58,12 @@ components:
       - lets a contract with nothing to look at go ahead
       - writes and checks a workflow's contract
       - >
+        says in the workflow format that making up missed starts also
+        means running one that was cut off again
+      - >
         asks who may write data that every tenant shares, and says
         what that lets them do
-    affects: [project-orchestrator, solution-planner]
+    affects: [project-orchestrator, spec-reviewer, schedule-workflow]
     breaking: false
 
 connections:
@@ -71,11 +74,6 @@ connections:
       - write or change a contract
       - say which findings go ahead
       - commit review records
-    contract-owner: components.spec-component
-  planner-commits-records:
-    from: components.solution-planner
-    to: components.spec-component
-    uses: [commit review records]
     contract-owner: components.spec-component
   contracts-use-agents:
     from: components.spec-component
@@ -89,7 +87,8 @@ connections:
       - rate a contract's items
       - rate findings
       - log a mistake that got past a low rating
-      - read the format for recording where items came from
+      - mark an item decided
+      - rules for a specialist's review
     contract-owner: components.attention-rater
   contracts-shown:
     from: components.spec-component
