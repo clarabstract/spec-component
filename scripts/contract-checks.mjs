@@ -16,6 +16,26 @@ const ORIGINS = ['told', 'built-on', 'own', 'from-solution', 'specialist'];
 const PROVENANCE = path.join('review', 'provenance.yaml');
 const FINDING_KEY = /^finding:[a-z0-9]+(-[a-z0-9]+)*$/;
 
+// What a slice is: the component's part of a plan. A folder that is more, or
+// is somewhere else, could be the solution's own, with its test cases.
+const IN_A_SLICE = /^(README\.md|\.gitignore|plan-context\.yaml|spec\/(solution-spec|requirements)\.yaml|spec\/model-providers\/.+)$/;
+const isLink = (file) => fs.lstatSync(file).isSymbolicLink();
+/** Why a folder in spec/plan/ is refused as a slice before anything in it is read, or null. */
+export function notASlice(planDir, name) {
+  const again = 'have the slice copied in again, and start over in a new session if it was read';
+  if (isLink(planDir) || isLink(path.join(planDir, name))) return `slice ${name} is a link; ${again}`;
+  const extra = [];
+  const walk = (rel) => {
+    for (const entry of fs.readdirSync(path.join(planDir, name, rel), { withFileTypes: true })) {
+      const child = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(child);
+      else if (!entry.isFile() || !IN_A_SLICE.test(child)) extra.push(child);
+    }
+  };
+  walk('');
+  return extra.length ? `slice ${name} holds more than a slice does (${extra.length > 3 ? `${extra.length} files` : extra.join(', ')}); ${again}` : null;
+}
+
 // What is wrong in review/findings-provenance.yaml, the decisions on findings
 // that are still open, when it is there: [{ message, file, line }].
 export function openDecisionProblems(packageRoot) {
@@ -121,6 +141,11 @@ export function startChecks(tool) {
       const dir = path.join(planDir, name);
       if (name.startsWith('.') || !fs.statSync(dir).isDirectory()) continue;
       count += 1;
+      const refused = notASlice(planDir, name);
+      if (refused) {
+        error('Slices', refused, label(dir), 1);
+        continue;
+      }
       const file = path.join(dir, SPEC_FOLDER, 'solution-spec.yaml');
       if (!fs.existsSync(file)) {
         error('Slices', `slice ${name} has no ${SPEC_FOLDER}/solution-spec.yaml`, label(dir), 1);

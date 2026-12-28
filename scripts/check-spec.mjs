@@ -71,7 +71,7 @@ import {
   visit as visitYaml,
 } from 'yaml';
 import { createResolver, pathKey, withoutByteOrderMark } from 'spec-links';
-import { openDecisionProblems } from './contract-checks.mjs';
+import { notASlice, openDecisionProblems } from './contract-checks.mjs';
 
 // ---------------------------------------------------------------------
 // Tables. These mirror references/entity-spec-format.md: every YAML
@@ -2889,6 +2889,11 @@ function findSlices() {
   for (const name of fs.readdirSync(planDir).sort()) {
     const dir = path.join(planDir, name);
     if (name.startsWith('.') || !fs.statSync(dir).isDirectory()) continue;
+    const refused = notASlice(planDir, name);
+    if (refused) {
+      error('Slices', refused, labelOf(dir), 1);
+      continue;
+    }
     const absolute = path.join(dir, SPEC_FOLDER, 'solution-spec.yaml');
     const file = labelOf(absolute);
     if (!fs.existsSync(absolute)) {
