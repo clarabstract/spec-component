@@ -183,9 +183,12 @@ What the person decides, and when:
   number is called a guess.
   @spec(partly: "spec-pipeline:requirements.review.choices-comparable")
 - `asks-together`: it asks everything it can at once, each question
-  with a suggested answer. Where a common standard gives the answer,
-  or little is at stake and it is fairly sure, it goes on with its own
-  answer, recorded and listed as one the person can change.
+  with a suggested answer, and goes on with what doesn't depend on
+  them. Where a common standard gives the answer, or little is at
+  stake and it is fairly sure, it drafts that answer instead, recorded
+  as a choice of its own and rated like any other. The person decides
+  one rated as worth a look, or as maybe worth one. Only one rated as
+  not worth a look goes ahead without them, listed in the summary.
   @spec(partly: "spec-pipeline:requirements.review.questions-together")
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
 - `rated-by-another`: it never rates its own items or the findings on

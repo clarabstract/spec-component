@@ -56,7 +56,7 @@ It checks the new code first and keeps the old server if that fails, so read wha
 
 Ask your agent to write the spec for a component, and give it the component's own folder and its key in the plan.
 
-- It asks questions in batches, numbered, each with a recommendation, and only when the answer could change the spec. Where a common standard gives the answer, such as an HTTP status code, it picks it and lists it as a provisional decision instead. When the stakes are high and an entity's change history or retention would matter, that's one of the questions
+- It asks questions in batches, numbered, each with a recommendation, and only when the answer could change the spec. Where a common standard gives the answer, such as an HTTP status code, it drafts that answer instead, and has it rated like any other choice of its own: you decide the ones rated worth a look or maybe worth one, and the rest go ahead, listed in the summary. When the stakes are high and an entity's change history or retention would matter, that's one of the questions
 - It writes every file as a draft in the component's `spec/`, `schema.draft.graphql` and `<entity>.draft.yaml`, with `framework.graphql` beside them, then summarises for your approval: the operations, the entities, which requirement each operation, rule and transition serves, the checker's output, what was left out and why, and every inference and provisional decision
 - Once you approve, it renames the drafts to their final names, runs the checker again, and reports what the spec doesn't show: each inference with its requirement and a `path:line` citation into the written files
 - You read the schema first, then the entity specs, and start test writing in a new session
