@@ -29,7 +29,9 @@ needs:
         - contracts.room-booking-service.schema.Mutation.cancelBooking
   outside:
     mailbox:
-      what: The mailbox that replies to booking reminders arrive in.
+      what: >
+        The mailbox that booking reminders are sent from and that the
+        replies to them arrive in.
       access: read
       sends: nothing
       limits: 60 requests a minute.
@@ -45,7 +47,9 @@ needs:
     desk-chat:
       what: The front desk's channel in the office's chat.
       access: read-write
-      sends: The room and time of a booking a reply is unclear about.
+      sends: >
+        The room and time of each booking it cancels, and of each one
+        a reply is unclear about, with that reply.
       limits: One message a second.
       at: needs.settings.DESK_CHAT_ADDRESS
   files:
@@ -75,11 +79,17 @@ needs:
     MAILBOX_KEY:
       what: What it reads the mailbox with.
       for: needs.outside.mailbox
+    MODEL_KEY:
+      what: What it asks Claude with.
+      for: needs.outside.model
 steps:
   read-replies:
     does: >
-      Reads each reply that arrived since yesterday's start, and the
-      booking it is about.
+      Reads each reply that arrived in the seven days before the start
+      was due, and the booking whose ID is in the reminder it answers.
+      It leaves out one whose sender isn't who that reminder went to,
+      and one about a booking that has started or is cancelled. Of
+      several about one booking it takes only the latest.
     uses: [needs.outside.mailbox, needs.files.room-list]
     calls: contracts.room-booking-service.schema.Query.bookings
     fails:
@@ -124,8 +134,15 @@ steps:
       NotOpen:
         does: It counts as cancelled.
         run: carries-on
+      NotFound:
+        does: The reply is left out.
+        run: carries-on
+      AlreadyStarted:
+        does: The booking stays, and the next reply is dealt with.
+        run: carries-on
       bad-answer:
-        does: The booking stays, and the reply is read again tomorrow.
+        does: >
+          The booking stays, and the next start reads the reply again.
         run: carries-on
       otherwise:
         does: The replies not reached are left for the next try.
@@ -164,7 +181,9 @@ remembers:
     serves: room-booking:requirements.holds.unclear-asked
 asks:
   keep-booking:
-    question: Is this room still needed, with its time and the reply?
+    question: >
+      Is this room still needed? If not, please cancel the booking.
+      Given with the room, the time and the reply.
     where: needs.outside.desk-chat
     meanwhile: The booking stays, and other replies are dealt with.
     again: Never. The booking stays if nobody answers.

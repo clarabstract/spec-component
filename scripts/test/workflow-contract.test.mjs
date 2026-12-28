@@ -73,7 +73,7 @@ test('gives every part of the contract as an item with its reference', () => {
   assert.equal(item('workflow.starts').fields['time-zone'], 'Europe/Paris');
   assert.deepEqual(item('workflow.starts').fields.schedule, ['30 6 * * 1-5']);
   assert.equal(item('workflow.limits.cancelled').fields['at-most'], 5);
-  assert.deepEqual(item('workflow.steps.judge-reply').fields.fails.map((f) => [f.error, f.run]), [['NotOpen', 'carries-on'], ['bad-answer', 'carries-on'], ['otherwise', 'fails']]);
+  assert.deepEqual(item('workflow.steps.judge-reply').fields.fails.map((f) => [f.error, f.run]), [['NotOpen', 'carries-on'], ['NotFound', 'carries-on'], ['AlreadyStarted', 'carries-on'], ['bad-answer', 'carries-on'], ['otherwise', 'fails']]);
   assert.deepEqual(item('workflow.steps.judge-reply.claude.answers.not-needed').fields.effects, ['changes-records']);
   assert.deepEqual(item('workflow.steps.judge-reply.claude.answers.needed').markers.map((m) => m.reference), ['room-booking:requirements.holds.released-by-reply'], 'an answer serves what its step does');
   assert.deepEqual(item('workflow.steps.judge-reply.claude.answers.unclear').markers.map((m) => m.reference), ['room-booking:requirements.holds.unclear-asked'], 'unless it says otherwise');
@@ -155,7 +155,7 @@ const REFUSED = {
   'a change without a limit': [[['of: steps.ask-desk', 'of: steps.judge-reply']], /Limits: workflow\.steps\.ask-desk changes something, and no limit/],
   'a limit on a step that changes nothing': [[['of: steps.ask-desk', 'of: [steps.ask-desk, steps.read-replies]']], /Limits: workflow\.limits\.asked limits workflow\.steps\.read-replies, which changes nothing/],
   'progress kept in a file': [[['kept-in: needs.outside.desk-chat', 'kept-in: needs.files.room-list']], /Repeat: .* is kept in needs\.files\.room-list/],
-  'nothing said of a bad answer': [[['      bad-answer:\n        does: The booking stays, and the reply is read again tomorrow.\n        run: carries-on\n', '']], /Fails: workflow\.steps\.judge-reply asks Claude, so fails says what the run does on a bad-answer/],
+  'nothing said of a bad answer': [[['      bad-answer:\n        does: >\n          The booking stays, and the next start reads the reply again.\n        run: carries-on\n', '']], /Fails: workflow\.steps\.judge-reply asks Claude, so fails says what the run does on a bad-answer/],
   'a Claude step with access of its own': [[['    does: Decides for each reply whether it gives up the room.\n', '    does: Decides for each reply whether it gives up the room.\n    uses: needs.secrets.MAILBOX_KEY\n']], /Claude: workflow\.steps\.judge-reply asks Claude, which is given no tools and no access/],
   'Claude given a secret': [[['from: steps.read-replies', 'from: needs.secrets.MAILBOX_KEY']], /References: given of .* names where it comes from/],
   'Claude given what comes later': [[['from: steps.read-replies', 'from: [steps.read-replies, steps.ask-desk]']], /Claude: workflow\.steps\.judge-reply is given something from workflow\.steps\.ask-desk, which doesn't come before it/],
@@ -216,7 +216,7 @@ const REFUSED = {
   "a key that can change the runner's settings": [[['Its keys open the whole mailbox, not only the replies.', "Its keys can also change the runner's schedules."]], /Reach: workflow\.needs\.outside\.mailbox .*"runner's schedules" is/],
   'a step that changes a schedule': [[['changes: One message for each unclear reply not asked about yet.', "changes: One message, and the workflow's own schedule."]], /Reach: workflow\.steps\.ask-desk .*"workflow's own schedule" is/],
   'a requirement nothing serves': [[['    serves:\n      - partly: room-booking:requirements.view.day-plan\n', '    serves: room-booking:requirements.run.noticed\n']], /Coverage: .*view\.day-plan/],
-  'a line that is too long': [[['    question: Is this room still needed, with its time and the reply?', '    question: Is this room still needed on that day, with its time and the reply?']], /Width: /],
+  'a line that is too long': [[['      Is this room still needed? If not, please cancel the booking.', '      Is this room still needed on that day? If not, please cancel the booking.']], /Width: /],
 };
 const HERE_ONLY = ['/srv/rooms/list.txt', '/usr/local/share/rooms.txt', '/data/rooms.txt', '$HOME/rooms.txt', 'file:///home/x/rooms.txt', 'http://192.168.1.20:8080/rooms', 'http://rooms-pc:8787/rooms', 'rooms-pc:8787', 'rooms-pc:80/list', 'nas.local', 'nas.tail1234.ts.net', '"[::1]:80"', '../rooms.txt', '10.0.0.5'];
 test('refuses a place on one computer, however it is written', () => {
@@ -339,7 +339,7 @@ test('the page shows when it runs, each step with the answers Claude may give, a
   const answer = section('step-judge-reply').blocks[0].items[1];
   assert.ok(answer.tags.some((t) => t.text === 'approves alone'));
   assert.deepEqual(answer.fields.find((f) => f.label === 'Can lead to').value, ['changes records']);
-  assert.equal(section('needs').count, 12);
+  assert.equal(section('needs').count, 13);
   assert.match(section('runs').blocks[0].items[0].body, /30 6 \* \* 1-5.*Europe\/Paris/);
   assert.match(section('runs').blocks[0].items[0].fields[0].value, /made up with one run.*less than 4h late/);
 });

@@ -30,6 +30,8 @@ workflow.needs.secrets.BOOKING_KEY:
   origin: own
 workflow.needs.secrets.MAILBOX_KEY:
   origin: own
+workflow.needs.secrets.MODEL_KEY:
+  origin: own
 workflow.steps.read-replies:
   origin: from-solution
   requirements:

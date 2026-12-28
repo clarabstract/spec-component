@@ -39,7 +39,9 @@ needs:
         - contracts.room-booking-service.schema.Mutation.cancelBooking
   outside:
     mailbox:
-      what: The mailbox that replies to booking reminders arrive in.
+      what: >
+        The mailbox that booking reminders are sent from and that the
+        replies to them arrive in.
       at: needs.settings.MAILBOX_ADDRESS
       access: read
       sends: nothing
@@ -63,9 +65,16 @@ needs:
     MAILBOX_KEY:
       what: What it reads the mailbox with.
       for: needs.outside.mailbox
+    MODEL_KEY:
+      what: What it asks Claude with.
+      for: needs.outside.model
 steps:
   read-replies:
-    does: Reads each reply that arrived since yesterday's start.
+    does: >
+      Reads each reply that arrived in the seven days before the start
+      was due. It leaves out one whose sender isn't who the reminder it
+      answers went to. Of several about one booking it takes only the
+      latest.
     uses: needs.outside.mailbox
     fails:
       otherwise:
@@ -96,8 +105,18 @@ steps:
       is: safe
       because: A cancelled booking can't be cancelled again.
     fails:
+      NotOpen:
+        does: It counts as cancelled.
+        run: carries-on
+      AlreadyStarted:
+        does: The booking stays, and the next reply is dealt with.
+        run: carries-on
+      NotFound:
+        does: The reply is left out.
+        run: carries-on
       bad-answer:
-        does: The booking stays, and the reply is read again tomorrow.
+        does: >
+          The booking stays, and the next start reads the reply again.
         run: carries-on
       otherwise:
         does: The replies not reached are left for the next try.
@@ -177,11 +196,12 @@ A run is one try of one start, and a start can have several: with `retries` a fa
 | Name | Holds |
 | --- | --- |
 | `WORKFLOW_START` | When the start was due, in UTC, such as `2027-01-04T05:30:00Z`. Every try of a start has the same one, and no two starts of a workflow do. For missed starts made up in one run it's when the last of them was due, and for one asked for by hand, when that was |
-| `WORKFLOW_COUNT_FILE` | The path of a file kept for this start alone. It's always there, empty for the first try, and each later try finds it as the last one left it, also when that one was cut off and when it ran on another computer. It's gone once the start is over |
+| `WORKFLOW_COUNT_FILE` | The path of a file kept for this start alone. It's always there, empty for the first try, and a program only adds lines to it. Each later try finds every line the earlier ones added, as it was written, also when they were cut off and when they ran on another computer. It's gone once the start is over |
 
-- **A program with `limits` keeps its counts in that file.** It adds a change to the count before it makes it, and has it on disk by then, so a try cut off in between leaves the count one too high and never too low. It counts what the file says against the limit.
+- **A program with `limits` keeps its counts in that file.** Before each change it adds a line that says what it's about to change, and has it on disk by then. So a try cut off in between leaves the count one too high and never too low. It counts what the lines say against the limit. The last line can be cut short, and counts as a change all the same.
+- **It never rewrites, shortens or replaces the file.** A try cut off while rewriting it could leave it empty, and an empty file is the first try's, so the count would start from zero.
 - **The file is for that count and nothing else.** What a later start needs is in `remembers`.
-- **A program that needs one of the two and doesn't have it stops before it does anything,** with exit code 1, and says in its log which is missing. That goes for a file that isn't there or can't be read as its counts, too: the count was lost, and starting from zero could go over the limit. Every program with `limits` needs the file. `WORKFLOW_START` is needed by one that does something with it, such as looking back from when the start was due, or naming the start in a key that a service refuses twice.
+- **A program that needs one of the two and doesn't have it stops before it does anything,** with exit code 1, and says in its log which is missing. That goes for a file that isn't there, or that holds a whole line it can't read, too: the count was lost, and starting from zero could go over the limit. Every program with `limits` needs the file. `WORKFLOW_START` is needed by one that does something with it, such as looking back from when the start was due, or naming the start in a key that a service refuses twice.
 
 ### Steps
 
@@ -236,7 +256,7 @@ Each answer:
 
 Every step that changes something is covered by a limit, a Claude step whose answers do included. Each has `counts` (what's counted), `at-most` (a whole number) and `of` (the steps it covers).
 
-`at-most` covers one start with all its tries: a later try counts what the earlier ones changed, which it reads in [`WORKFLOW_COUNT_FILE`](#which-start-a-run-belongs-to).
+`at-most` covers one start with all its tries: a later try counts what the earlier ones changed too, from the lines they added to [`WORKFLOW_COUNT_FILE`](#which-start-a-run-belongs-to).
 
 The run works out what it's about to change before the first change. If that's over a limit, it changes nothing, ends as `over-limit`, and the person is told. A step that can't know the whole beforehand stops before the change that would go over, and its `does` says so. Take the number from what a normal run does, with room for a busy day, not from what the system could stand.
 
@@ -324,7 +344,8 @@ Check by hand, because the script can't:
 A contract says what a workflow may reach. Only the place it runs can hold it to that. So before a workflow goes on a schedule, whoever puts it there makes sure that:
 
 - it gets the access in `needs` and nothing else, and loses it when it's removed;
-- every try gets `WORKFLOW_START` and `WORKFLOW_COUNT_FILE` as [above](#which-start-a-run-belongs-to). A cloud runner often begins each try with an empty disk, so there the file is kept somewhere that outlives the try, and brought back before the next one begins;
+- every try gets `WORKFLOW_START` and `WORKFLOW_COUNT_FILE` as [above](#which-start-a-run-belongs-to). Each line is kept from the moment the program has written it, not copied out when the try ends, because a try that is killed never gets that far. Where the next try can be on another computer, or begins with an empty disk, that means the file itself is on storage outside both;
+- two tries of one start never run at once: the next begins only when nothing of the last is left running, also after a cut-off. A runner or a scheduler that can deliver one start twice has the second dropped;
 - what runs workflows has neither full rights over the computer nor use of the person's own sign-ins;
 - the account a workflow runs under can't write any workflow's program, what those programs load, any contract or schedule, or the runner's program, settings and records of runs, and can't start or change what the computer starts by itself;
 - the settings that say where a file it may write is point away from all of those;
@@ -334,4 +355,4 @@ If one of these can't be made so, the workflow stays off the schedule.
 
 ## Fake
 
-Nothing calls a workflow, so nobody needs a fake of it. Its tests and its review run it against fakes of what it needs: services built from `spec/contracts/`, and the outside systems and Claude, whose answers the test picks, one that isn't on the list included. The settings point the program at them, and the test sets `WORKFLOW_START` and `WORKFLOW_COUNT_FILE` as a runner would: the same start and file for a second try, with what the first left in it. So everything it gets from outside is in `needs`.
+Nothing calls a workflow, so nobody needs a fake of it. Its tests and its review run it against fakes of what it needs: services built from `spec/contracts/`, and the outside systems and Claude, whose answers the test picks, one that isn't on the list included. The settings point the program at them, and the test sets `WORKFLOW_START` and `WORKFLOW_COUNT_FILE` as a runner would: the same start and file for a second try, with the lines the first added. So everything it gets from outside is in `needs`.
