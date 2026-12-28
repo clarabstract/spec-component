@@ -6,16 +6,16 @@
 //
 //   node record-hook.mjs <the hook> <file>...    from the top of the working tree
 //
-// Exit 0 lets the commit through, exit 1 refuses it with the reason, and exit 2 is
-// a usage error. A file
-// goes through when its exact content is in some commit already. So it does
-// while a merge, cherry-pick, revert or rebase is being finished, when each of
-// its entries is as one of the two sides has it: git may have joined them.
+// Exit 0 lets the commit through, exit 1 refuses it with the reason, and exit
+// 2 is a usage error. A file goes through when a commit on a branch or a tag
+// has its exact content. So it does while a merge, cherry-pick, revert or
+// rebase is being finished, when each of its entries is as one of the two
+// sides has it: git may have joined them.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { entriesOf } from './commit-records.mjs';
+import { entriesOf, tidy } from './commit-records.mjs';
 
 const MARK = "# spec-component: a package's review records are committed by commit-records.mjs";
 /** Tells the hook that commit-records.mjs makes the commit. */
@@ -63,29 +63,30 @@ export function putHook({ file, prefix, records, ownPath }) {
   }
 }
 
-const gitWith = (input, ...args) => {
-  const r = spawnSync('git', args, { encoding: 'utf8', input, maxBuffer: 1 << 28 });
+const git = (...args) => {
+  const r = spawnSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
   return r.status === 0 ? r.stdout : null;
 };
-const git = (...args) => gitWith('', ...args);
 
 // What is being finished, with the commits whose entries may be in it, or null.
 function finishing() {
   const at = (ref) => git('rev-parse', '-q', '--verify', ref)?.trim();
   const merged = git('rev-parse', '--git-path', 'MERGE_HEAD').trim();
   if (fs.existsSync(merged)) return { what: 'merge', sides: ['HEAD', ...fs.readFileSync(merged, 'utf8').split('\n').filter(Boolean)] };
-  for (const [ref, what, side] of [['CHERRY_PICK_HEAD', 'cherry-pick', 'CHERRY_PICK_HEAD'], ['REVERT_HEAD', 'revert', 'REVERT_HEAD^'], ['REBASE_HEAD', 'rebase', 'REBASE_HEAD']]) {
+  for (const [ref, what, side] of [['CHERRY_PICK_HEAD', 'cherry-pick', 'CHERRY_PICK_HEAD'], ['REVERT_HEAD', 'revert', 'REVERT_HEAD^']]) {
     if (at(ref)) return { what, sides: ['HEAD', side] };
   }
+  // git keeps REBASE_HEAD after the rebase, and `git am` has a rebase-apply folder too
+  const rebasing = ['rebase-merge', 'rebase-apply/rebasing'].some((p) => fs.existsSync(git('rev-parse', '--git-path', p).trim()));
+  if (rebasing && at('REBASE_HEAD')) return { what: 'rebase', sides: ['HEAD', 'REBASE_HEAD'] };
   return null;
 }
 
-// The commits of every branch and tag, and those HEAD was at. A stash is a commit
-// too, and nobody decided what goes in one, so it doesn't count.
+// Whether a commit on a branch, here or remote, or on a tag has this exact file. Not one that
+// was undone, that a stash made or that some tool keeps: nobody chose to have its words in git.
 const inSomeCommit = (file) => {
   const blob = git('rev-parse', `:${file}`)?.trim();
-  const been = git('log', '-g', '--format=%H', 'HEAD') ?? '';
-  return Boolean(blob && gitWith(been, 'log', '--exclude=refs/stash', '--all', 'HEAD', '--stdin', '-m', '-1', '--format=%h', `--find-object=${blob}`)?.trim());
+  return Boolean(blob && git('log', '--branches', '--tags', '--remotes', '-m', '-1', '--format=%h', `--find-object=${blob}`)?.trim());
 };
 
 // The entries of a staged file that no side has, by name.
@@ -100,7 +101,9 @@ function onNeitherSide(file, sides) {
     const text = git('show', `${side}:${file}`);
     if (text !== null) for (const [, k] of all(text)) have.add(k);
   }
-  return [...new Set(all(git('show', `:${file}`)).filter(([, k]) => !have.has(k)).map(([name]) => name))];
+  const staged = git('show', `:${file}`);
+  if (file.endsWith('.json') && !tidy(staged)) throw new Error('it holds something twice, such as a key, or something that is lost when it is read');
+  return [...new Set(all(staged).filter(([, k]) => !have.has(k)).map(([name]) => name))];
 }
 
 function main([hook, ...specs]) {
@@ -132,7 +135,7 @@ function main([hook, ...specs]) {
 ${list}
 
 Put them back as one side has them, git add the file, and finish the ${now.what}:
-${now.sides.map((side) => `  git show ${side}:${JSON.stringify(refused[0][0]).slice(1, -1)}`).join('\n')}
+${now.sides.map((side) => `  git show "${side}:${refused[0][0]}"`).join('\n')}
 What you want to add to them goes in afterwards, with the script that holds back what mustn't go in:
 ${script}`
     : `Not committed. These review records can describe a weakness that is still open:

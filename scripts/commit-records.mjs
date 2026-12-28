@@ -308,7 +308,7 @@ const WRITTEN = {
   noted: (entries) => WRITTEN.ratings(entries),
 };
 /** Whether JSON holds nothing its data doesn't, such as a key given twice. */
-const tidy = (text) => text.replace(/("(?:[^"\\]|\\.)*")|\s+/g, '$1') === JSON.stringify(JSON.parse(text));
+export const tidy = (text) => text.replace(/("(?:[^"\\]|\\.)*")|\s+/g, '$1') === JSON.stringify(JSON.parse(text));
 
 // Why something can't go into git, or null: `find` tells whether an address is
 // real; the rest is as commitRecords has it.
@@ -380,7 +380,9 @@ function rules({ settled, unsettled, open, targets, requirements, named }) {
     noted: (key, value) => {
       const FIXED = { names: (v) => Array.isArray(v) && v.every((name) => typeof name === 'string' && isItem(name)), gone: (v) => v === null || isSum(v) };
       if (!targets) return { why: UNTOLD, nameless: true };
-      return { why: key !== TOP || unchecked(FIXED, value) ? "it isn't of the contract as it is now: run goes-ahead.mjs --before-rating again" : null, nameless: true };
+      if (key !== TOP || unchecked(FIXED, value)) return { why: "it isn't of the contract as it is now: run goes-ahead.mjs --before-rating again", nameless: true };
+      const whys = (value.names ?? []).map((name) => heldBack({ item: name, finding: name.startsWith('finding:') ? name.slice('finding:'.length) : null }));
+      return { why: whys.find(Boolean) ?? null, nameless: true };
     },
     ticks: (key, value) => {
       if (key === COMMENTS) return { why: heldBack({ worded: true }), worded: true };

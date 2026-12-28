@@ -673,7 +673,6 @@ test('what is in some commit already goes in again, however it is taken over', (
     squash: () => git(top, 'merge', '--squash', 'side'),
     pick: () => git(top, 'cherry-pick', '-n', 'side'),
     'merge without a commit': () => git(top, 'merge', '--no-commit', '--no-ff', 'side'),
-    'soft reset': () => { git(top, 'reset', '-q', '--hard', 'side'); git(top, 'reset', '-q', '--soft', start); },
   };
   git(top, 'checkout', '-q', 'main');
   for (const [what, way] of Object.entries(ways)) {
@@ -691,6 +690,26 @@ test('what is in some commit already goes in again, however it is taken over', (
   assert.equal(commit(top, '-m', 'x').status, 1);
 });
 
+test('what was taken back out of git does not go in again', () => {
+  const undo = {
+    reset: (top) => git(top, 'reset', '-q', 'HEAD~1'),
+    'soft reset': (top) => git(top, 'reset', '-q', '--soft', 'HEAD~1'),
+    amend: (top, record) => { git(top, 'reset', '-q', 'HEAD~1', '--', record); git(top, 'commit', '-q', '--amend', '--no-verify', '--allow-empty', '-m', 'x'); },
+  };
+  for (const [what, way] of Object.entries(undo)) {
+    const { top, dir, record } = hooked();
+    write(top, record, 'A:\n  origin: own\n  added: SECRET\n');
+    assert.equal(commit(top, '--no-verify', '-am', 'x').status, 0);
+    way(top, record);
+    commitRecords(dir, { open: [{ id: 'open', breaks: 'A' }] });
+    assert.match(fs.readFileSync(path.join(top, record), 'utf8'), /SECRET/);
+    const refused = commit(top, '-am', 'x');
+    assert.equal(refused.status, 1, what);
+    assert.match(refused.stderr, /^Commit the records with the script/m);
+    assert.doesNotMatch(git(top, 'log', '--branches', '-p'), /SECRET/);
+  }
+});
+
 test('a merge, cherry-pick, revert or rebase can be finished with the entries of both sides, and with nothing else', () => {
   const { top, dir, record } = hooked();
   const records = (text) => { write(top, record, text); write(dir, 'review/ticks.yaml', stringify({ ticks: [...text.matchAll(/^(\w):/gm)].map(([, note]) => ({ note, cases: 'reviewed' })) })); };
@@ -701,7 +720,7 @@ test('a merge, cherry-pick, revert or rebase can be finished with the entries of
     git(top, 'commit', '-qm', `Other ${other}`, '--', 'other.txt');
     // one commit with both, as a squash makes it
     git(top, 'reset', '-q', '--soft', 'HEAD~2');
-    assert.equal(commit(top, '-m', `Both ${other}`).status, 0);
+    git(top, 'commit', '-q', '--no-verify', '-m', `Both ${other}`);
   };
   const lines = 'A:\n  origin: own\nB:\n  origin: own\nC:\n  origin: own\n';
   step(lines, 'base\n');
@@ -733,12 +752,19 @@ test('a merge, cherry-pick, revert or rebase can be finished with the entries of
     git(top, 'add', record);
     const refused = commit(top, '--no-edit');
     assert.equal(refused.status, 1, what);
-    assert.match(refused.stderr, new RegExp(`To finish a ${what}, each entry[^]*provenance\\.yaml: B\n[^]*git show HEAD:packages/it's one/review/provenance\\.yaml\n`));
+    assert.match(refused.stderr, new RegExp(`To finish a ${what}, each entry[^]*provenance\\.yaml: B\n[^]*git show "HEAD:packages/it's one/review/provenance\\.yaml"\n`));
     write(top, record, joined);
     git(top, 'add', record);
     const r = commit(top, '--no-edit');
     assert.equal(r.status, 0, `${what}: ${r.stderr}`);
-    if (what === 'rebase') spawnSync('git', ['-C', top, 'rebase', '--continue'], { encoding: 'utf8' });
+    if (what === 'rebase') {
+      spawnSync('git', ['-C', top, 'rebase', '--continue'], { encoding: 'utf8' });
+      // as git leaves it after some rebases
+      git(top, 'update-ref', 'REBASE_HEAD', 'side');
+      write(top, record, joined.replace('B:\n  origin: own', 'B:\n  origin: own\n  added: SECRET'));
+      assert.match(commit(top, '-am', 'x').stderr, /^Not committed\. These review records/, 'the rebase is over');
+      git(top, 'checkout', '-q', 'HEAD', '--', record);
+    }
     assert.equal(git(top, 'diff', 'HEAD'), '', what);
   }
   // each side's own words stay with their own entry: lines alone would let this in
@@ -749,6 +775,11 @@ test('a merge, cherry-pick, revert or rebase can be finished with the entries of
   write(top, record, both.replace('B:\n  origin: own', 'B:\n  origin: told'));
   git(top, 'add', 'other.txt', record);
   assert.equal(commit(top, '--no-edit').status, 1);
+  // a key given twice, the first of which nobody would see
+  write(top, record, both);
+  write(dir, 'review/attention.json', '{"items": {"A": "SECRET"}, "items": {}}\n');
+  git(top, 'add', '-f', record, path.join(dir, 'review/attention.json'));
+  assert.match(commit(top, '--no-edit').stderr, /attention\.json: it holds something twice/);
   assert.doesNotMatch(git(top, 'log', '--all', '-p'), /SECRET/);
 });
 
@@ -759,6 +790,10 @@ test('the note of the items there were goes in when the contract has them, and n
   put({ names: ['A', 'B'], gone: SUM });
   commitRecords(dir, { open: [{ id: 'open', breaks: 'A' }] });
   assert.deepEqual(JSON.parse(inHead(dir, NOTED)), { names: ['A', 'B'], gone: SUM });
+  put({ names: ['A', 'finding:open'], gone: null });
+  const held = commitRecords(dir, { open: [{ id: 'open', breaks: 'B' }] });
+  assert.match(heldIn(held), /rated-contract\.json: entry \d \(the finding isn't fixed or moot/);
+  assert.doesNotMatch(inHead(dir, NOTED) + held.notes.join(), /finding:open/);
   for (const note of [{ names: ['A', 'SECRET one'], gone: null }, { names: ['A'], gone: 'SECRET' }, { names: ['A'], gone: null, why: 'SECRET' }, { names: ['A'], gone: null, items: { A: 'SECRET' } }]) {
     put(note);
     for (const how of [{ open: [] }, { open: [], show: true }, { open: [], withText: true }]) {
