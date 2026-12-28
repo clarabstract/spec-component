@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import adapter from '../review-adapter.mjs';
 import { folderReader } from 'review-viewer/readers.mjs';
 import { classifyChanges } from '../breaking-changes.mjs';
-import { clockChanges, clockHits, isTimeZone, parseWorkflowContract, readSchedule, seconds, shortestGap } from '../workflow-contract.mjs';
+import { clockChanges, clockHits, isTimeZone, parseWorkflowContract, readSchedule, seconds, shortestGap, WORKFLOW_VERSION } from '../workflow-contract.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(HERE, 'fixtures/workflow');
@@ -79,6 +79,16 @@ test('gives every part of the contract as an item with its reference', () => {
   assert.deepEqual(item('workflow.steps.judge-reply.claude.answers.unclear').markers.map((m) => m.reference), ['room-booking:requirements.holds.unclear-asked'], 'unless it says otherwise');
 });
 
+test('says which version of the format a contract is in, and refuses another than it reads', () => {
+  const link = (v) => `https://github.com/clarabstract/spec-component/blob/${v}/references/workflow.md`;
+  assert.ok(readFileSync(path.join(HERE, '../../references/workflow.md'), 'utf8').includes(`**This version's link:** \`${link(WORKFLOW_VERSION)}\``));
+  assert.deepEqual(parseWorkflowContract(TEXT).format, { link: link(WORKFLOW_VERSION), version: WORKFLOW_VERSION, reads: WORKFLOW_VERSION });
+  const old = parseWorkflowContract(edited([`blob/${WORKFLOW_VERSION}/`, 'blob/v0.1/']));
+  assert.equal(old.format.version, 'v0.1');
+  assert.match(old.problems.map((p) => `${p.check}: ${p.message}`).join(), new RegExp(`Format link: the contract is written in v0\\.1 of the format, and this reads ${WORKFLOW_VERSION}`));
+  assert.equal(parseWorkflowContract('starts: [').format.link, null);
+});
+
 test('the fixture passes the checker', () => {
   const { status, out } = check();
   assert.equal(status, 0, out);
@@ -118,6 +128,11 @@ const SECOND_JUDGE = [['  ask-desk:\n    does: Asks', `  judge-again:
     does: Asks`]];
 const REFUSED = {
   'YAML that does not parse': [[['starts:\n', 'starts: [\n']], /Parses: /],
+  'a link to no version': [[[`blob/${WORKFLOW_VERSION}/`, 'blob/main/']], /Format link: format isn't a link to a tagged version/],
+  'an outside system with an address of its own': [[['      at: needs.settings.MAILBOX_ADDRESS\n', '']], /Layout: workflow\.needs\.outside\.mailbox has no at/],
+  'a service with an address of its own': [[['      at: needs.settings.BOOKING_ADDRESS\n', '']], /Layout: workflow\.needs\.services\.room-booking-service has no at/],
+  'an address that is no setting': [[['at: needs.settings.MAILBOX_ADDRESS', 'at: needs.secrets.MAILBOX_KEY']], /References: at of workflow\.needs\.outside\.mailbox names the setting/],
+  "a setting named like the runner's": [[['ROOM_LIST:\n', 'WORKFLOW_ROOMS:\n'], ['needs.settings.ROOM_LIST', 'needs.settings.WORKFLOW_ROOMS']], /Layout: workflow\.needs\.settings\.WORKFLOW_ROOMS: names that start with WORKFLOW_/],
   'a field it does not have': [[['description: >', 'engine: some-runner\ndescription: >']], /Layout: the contract has no field engine/],
   'no time limit': [[['time-limit:\n  at-most: 15m\n', '']], /Layout: the contract has no time-limit/],
   'a schedule in words': [[['"30 6 * * 1-5"', '"@daily"']], /Layout: schedule of workflow\.starts: "@daily" isn't five fields/],
@@ -169,7 +184,7 @@ const REFUSED = {
   'a change through access that only reads': [[["desk's channel in the office's chat.\n      access: read-write", "desk's channel in the office's chat.\n      access: read"]], /Reach: workflow\.steps\.ask-desk changes something, and nothing it uses may be written to/],
   'a question put where it can only read': [[['    where: needs.outside.desk-chat\n    meanwhile', '    where: needs.outside.mailbox\n    meanwhile']], /Reach: workflow\.asks\.keep-booking is put in workflow\.needs\.outside\.mailbox, which it may only read/],
   'progress kept where it can only read': [[['kept-in: needs.outside.desk-chat', 'kept-in: needs.outside.mailbox']], /Reach: workflow\.remembers\.asked-about is put in workflow\.needs\.outside\.mailbox/],
-  'a secret for a system nothing uses': [[['  secrets:\n', '    spare:\n      what: Another system.\n      access: read\n      sends: nothing\n      limits: none known\n  secrets:\n    SPARE_KEY:\n      what: Its key.\n      for: needs.outside.spare\n'], ['  files:\n    room-list:\n      what: The codes of the rooms to look at, one a line.\n      access: read\n      others-can-write: false\n      at: needs.settings.ROOM_LIST\n  settings:\n    ROOM_LIST:\n      what: Where the list of rooms is.\n', ''], ['uses: [needs.outside.mailbox, needs.files.room-list]', 'uses: needs.outside.mailbox']], /Reach: workflow\.needs\.secrets\.SPARE_KEY is used by nothing/],
+  'a secret for a system nothing uses': [[['  files:\n', '    spare:\n      what: Another system.\n      at: needs.settings.MAILBOX_ADDRESS\n      access: read\n      sends: nothing\n      limits: none known\n  files:\n'], ['  secrets:\n', '  secrets:\n    SPARE_KEY:\n      what: Its key.\n      for: needs.outside.spare\n']], /Reach: workflow\.needs\.secrets\.SPARE_KEY is used by nothing/],
   'nothing sent to what runs Claude': [[["sends: The text of each reply, without its sender's address.", 'sends: nothing']], /Claude: workflow\.needs\.outside\.model runs Claude, so its sends/],
   'a step after Claude that does not say what it acts on': [[['    acts-on: steps.judge-reply.claude.answers.unclear\n', '']], /Claude: workflow\.steps\.ask-desk changes something after Claude judged, so acts-on names the answers/],
   'a step that acts on an answer that leads to nothing': [[['effects: tells-the-person', 'effects: none']], /Claude: workflow\.steps\.ask-desk changes something, and .*unclear, which it acts on, has effects none/],
@@ -324,7 +339,7 @@ test('the page shows when it runs, each step with the answers Claude may give, a
   const answer = section('step-judge-reply').blocks[0].items[1];
   assert.ok(answer.tags.some((t) => t.text === 'approves alone'));
   assert.deepEqual(answer.fields.find((f) => f.label === 'Can lead to').value, ['changes records']);
-  assert.equal(section('needs').count, 8);
+  assert.equal(section('needs').count, 12);
   assert.match(section('runs').blocks[0].items[0].body, /30 6 \* \* 1-5.*Europe\/Paris/);
   assert.match(section('runs').blocks[0].items[0].fields[0].value, /made up with one run.*less than 4h late/);
 });

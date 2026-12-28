@@ -1,4 +1,4 @@
-format: https://github.com/clarabstract/spec-component/blob/v0.8/references/workflow.md
+format: https://github.com/clarabstract/spec-component/blob/v0.9/references/workflow.md
 name: release-rooms
 description: >
   Each working morning, cancels the bookings whose holders replied
@@ -21,6 +21,7 @@ finished-by:
 needs:
   services:
     room-booking-service:
+      at: needs.settings.BOOKING_ADDRESS
       role: STAFF
       others-can-write: true
       operations:
@@ -32,6 +33,7 @@ needs:
       access: read
       sends: nothing
       limits: 60 requests a minute.
+      at: needs.settings.MAILBOX_ADDRESS
       extra-access: >
         Its keys open the whole mailbox, not only the replies.
     model:
@@ -39,11 +41,13 @@ needs:
       access: read
       sends: The text of each reply, without its sender's address.
       limits: 50 requests a minute.
+      at: needs.settings.MODEL_ADDRESS
     desk-chat:
       what: The front desk's channel in the office's chat.
       access: read-write
       sends: The room and time of a booking a reply is unclear about.
       limits: One message a second.
+      at: needs.settings.DESK_CHAT_ADDRESS
   files:
     room-list:
       what: The codes of the rooms to look at, one a line.
@@ -51,6 +55,17 @@ needs:
       others-can-write: false
       at: needs.settings.ROOM_LIST
   settings:
+    BOOKING_ADDRESS:
+      what: Where the booking service is.
+    MAILBOX_ADDRESS:
+      what: Where the mailbox's API is.
+      default: https://mail.example.com
+    MODEL_ADDRESS:
+      what: Where the API that runs Claude is.
+      default: https://claude.example.com
+    DESK_CHAT_ADDRESS:
+      what: Where the chat's API is.
+      default: https://chat.example.com
     ROOM_LIST:
       what: Where the list of rooms is.
   secrets:

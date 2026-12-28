@@ -1,10 +1,10 @@
 # Workflow contracts
 
-**This version's link:** `https://github.com/clarabstract/spec-component/blob/v0.8/references/workflow.md`
+**This version's link:** `https://github.com/clarabstract/spec-component/blob/v0.9/references/workflow.md`
 
 How [SKILL.md](../SKILL.md)'s flow applies to a component of kind `workflow`: work that starts by itself, with nobody there to see it fail. The contract is when it runs, what it may reach, what each step does and may change, what happens when it goes wrong, and what the person hears about. It's exact enough to run the workflow against fakes, normally, twice, killed halfway and with each failure, and say whether it does what it should.
 
-A workflow is an ordinary program that does its work and exits. The contract never names what runs it. It uses only what a scheduler on a computer and a cloud job runner both have: a schedule, a time limit, trying a whole run again, and settings. Making up missed starts and skipping a start that falls due during a run are the runner's work, and some runners can't do them, so the program has to stay correct without either.
+A workflow is an ordinary program that does its work and exits. The contract never names what runs it. It uses only what a scheduler on a computer and a cloud job runner both have: a schedule, a time limit, trying a whole run again, and settings. The two values a program may need about [the start it belongs to](#which-start-a-run-belongs-to) are the same everywhere, by name. Making up missed starts and skipping a start that falls due during a run are the runner's work, and some runners can't do them, so the program has to stay correct without either.
 
 **Not in it, ever:** the runner's name or its configuration, a path or address on one computer, a credential, or how the program is built.
 
@@ -32,6 +32,7 @@ finished-by:
 needs:
   services:
     room-booking-service:
+      at: needs.settings.BOOKING_ADDRESS
       role: STAFF
       others-can-write: true
       operations:
@@ -39,14 +40,25 @@ needs:
   outside:
     mailbox:
       what: The mailbox that replies to booking reminders arrive in.
+      at: needs.settings.MAILBOX_ADDRESS
       access: read
       sends: nothing
       limits: 60 requests a minute.
     model:
       what: The API that runs Claude.
+      at: needs.settings.MODEL_ADDRESS
       access: read
       sends: The text of each reply, without its sender's address.
       limits: 50 requests a minute.
+  settings:
+    BOOKING_ADDRESS:
+      what: Where the booking service is.
+    MAILBOX_ADDRESS:
+      what: Where the mailbox's API is.
+      default: https://mail.example.com
+    MODEL_ADDRESS:
+      what: Where the API that runs Claude is.
+      default: https://claude.example.com
   secrets:
     MAILBOX_KEY:
       what: What it reads the mailbox with.
@@ -107,7 +119,7 @@ failures:
 
 **At the top:** `name` is what the runner, the failure messages and the history call it: lower case words joined by hyphens, and it holds nothing private. `description` says what it's for. `starts`, `time-limit`, `finished-by` and `steps` are always there. `retries`, `needs`, `limits`, `remembers`, `asks`, `tells` and `failures` are left out when there's nothing in them.
 
-A **time** is a whole number and a unit: `90s`, `20m`, `6h`, `2d`. A **reference** within the file is written `needs.outside.mailbox` or `steps.read-replies`. A field that takes a reference takes a list of them too, except where only one can count: a file's `at`, `through`, `kept-in` and a question's `where`. A **number** is written in plain digits: no leading zero, `0x` or `1e9`, which readers take differently.
+A **time** is a whole number and a unit: `90s`, `20m`, `6h`, `2d`. A **reference** within the file is written `needs.outside.mailbox` or `steps.read-replies`. A field that takes a reference takes a list of them too, except where only one can count: an `at`, `through`, `kept-in` and a question's `where`. A **number** is written in plain digits: no leading zero, `0x` or `1e9`, which readers take differently.
 
 ### When it runs
 
@@ -131,10 +143,12 @@ A start that falls due while the workflow is still running is always skipped, so
 
 | Entry | Field | Required | Holds |
 | --- | --- | --- | --- |
-| `services.<callee>` | `role` | Yes | The role it signs in with, a value of the service's `Role`, allowed by every operation listed |
+| `services.<callee>` | `at` | Yes | The setting that says where it is, as `needs.settings.<NAME>`. Never an address |
+| | `role` | Yes | The role it signs in with, a value of the service's `Role`, allowed by every operation listed |
 | | `others-can-write` | No | As for a file, about the text in its records |
 | | `operations` | Yes | Every operation it calls, as `contracts.<callee>.schema.<Query\|Mutation>.<operation>`. The entry's name is the callee's folder in `spec/contracts/` |
 | `outside.<name>` | `what` | Yes | A system someone else runs, the one that runs Claude included |
+| | `at` | Yes | As for a service. Its public address can be the setting's `default` |
 | | `access` | Yes | `read` or `read-write` |
 | | `sends` | Yes | What of the person's data goes to it, or `nothing`. The system that runs Claude always gets something |
 | | `limits` | Yes | How much it may be used: rate, quota, cost. `none known` if so |
@@ -152,7 +166,22 @@ A service, an outside system or a file also has `extra-access` when it won't let
 
 **Nothing the workflow may write runs workflows.** A workflow that was broken into could otherwise rewrite itself, another one or what runs them, and give itself any access. So no write access, and no `extra-access`, reaches a program, a workflow's contract or schedule, or the runner's own files. A workflow meant to change one of those is a [finding](../SKILL.md#findings) against the plan. The contract can only refuse what its words give away, so the place itself is for [whoever schedules it](#what-whoever-schedules-it-guarantees) to keep apart.
 
+**The program has no address of its own.** Every service and outside system it talks to, the one that runs Claude included, is wherever its setting says, so a test or a review can point the program at a stand-in without changing it. That holds for every address it uses there, one it signs in at too, each a setting of its own.
+
 **Credentials come from one place, which is a setting of the runner's.** The program asks for `MAILBOX_KEY` by name. Whether that comes from a store on a computer or in a cloud isn't in the contract, so that the same program runs in both.
+
+### Which start a run belongs to
+
+A run is one try of one start, and a start can have several: with `retries` a failed run is tried again, on some runners on another computer. Whatever runs the workflow gives every try these two, as environment variables. They're in no contract, because every program can count on them, and no setting or secret has a name that starts with `WORKFLOW_`.
+
+| Name | Holds |
+| --- | --- |
+| `WORKFLOW_START` | When the start was due, in UTC, such as `2027-01-04T05:30:00Z`. Every try of a start has the same one, and no two starts of a workflow do. For missed starts made up in one run it's when the last of them was due, and for one asked for by hand, when that was |
+| `WORKFLOW_COUNT_FILE` | The path of a file kept for this start alone. It's always there, empty for the first try, and each later try finds it as the last one left it, also when that one was cut off and when it ran on another computer. It's gone once the start is over |
+
+- **A program with `limits` keeps its counts in that file.** It adds a change to the count before it makes it, and has it on disk by then, so a try cut off in between leaves the count one too high and never too low. It counts what the file says against the limit.
+- **The file is for that count and nothing else.** What a later start needs is in `remembers`.
+- **A program that needs one of the two and doesn't have it stops before it does anything,** with exit code 1, and says in its log which is missing. That goes for a file that isn't there or can't be read as its counts, too: the count was lost, and starting from zero could go over the limit. Every program with `limits` needs the file. `WORKFLOW_START` is needed by one that does something with it, such as looking back from when the start was due, or naming the start in a key that a service refuses twice.
 
 ### Steps
 
@@ -207,7 +236,7 @@ Each answer:
 
 Every step that changes something is covered by a limit, a Claude step whose answers do included. Each has `counts` (what's counted), `at-most` (a whole number) and `of` (the steps it covers).
 
-`at-most` covers one start with all its tries: a later try counts what the earlier ones changed.
+`at-most` covers one start with all its tries: a later try counts what the earlier ones changed, which it reads in [`WORKFLOW_COUNT_FILE`](#which-start-a-run-belongs-to).
 
 The run works out what it's about to change before the first change. If that's over a limit, it changes nothing, ends as `over-limit`, and the person is told. A step that can't know the whole beforehand stops before the change that would go over, and its `does` says so. Take the number from what a normal run does, with room for a busy day, not from what the system could stand.
 
@@ -270,6 +299,7 @@ Run `npm ci` once in `scripts/`, then `node <skill>/scripts/check-workflow.mjs <
 - the file has only these fields, with values every runner reads the same, and the plan says it's a workflow;
 - a start made up says how late, the latest finish leaves room for a late start and every try, and no fixed start falls when the clocks change. A time limit longer than the time between two starts is a note;
 - every operation called is on the access list and allows the role, everything on the list is used, nothing has write access that no step needs, and nothing is written where the access only reads;
+- every service, outside system and file has the setting that says where it is;
 - nothing names a path, a computer or an address on one computer or its own network. The path of an API call starts with `/v1/`, `/api/` or its method (`POST /messages/send`);
 - a step that changes something has `changes`, `repeat` and a limit, and nothing a later run needs is kept in a file;
 - a Claude step has no access of its own and says what a bad answer does, `reads-outside-text` is `true` unless every source it's given, through any number of steps, says `others-can-write: false`, and nothing says it that this workflow writes others' text to, or whose own contract marks text `untrusted` or lets everyone add. A step that hands Claude something says where it has it from. A later step that changes something names the answers it acts on and does no more than they say, the person's go-ahead isn't read from where others can write, an answer calling an operation that removes records says so, and none of the four grave effects rests on Claude's answer alone;
@@ -294,6 +324,7 @@ Check by hand, because the script can't:
 A contract says what a workflow may reach. Only the place it runs can hold it to that. So before a workflow goes on a schedule, whoever puts it there makes sure that:
 
 - it gets the access in `needs` and nothing else, and loses it when it's removed;
+- every try gets `WORKFLOW_START` and `WORKFLOW_COUNT_FILE` as [above](#which-start-a-run-belongs-to). A cloud runner often begins each try with an empty disk, so there the file is kept somewhere that outlives the try, and brought back before the next one begins;
 - what runs workflows has neither full rights over the computer nor use of the person's own sign-ins;
 - the account a workflow runs under can't write any workflow's program, what those programs load, any contract or schedule, or the runner's program, settings and records of runs, and can't start or change what the computer starts by itself;
 - the settings that say where a file it may write is point away from all of those;
@@ -303,4 +334,4 @@ If one of these can't be made so, the workflow stays off the schedule.
 
 ## Fake
 
-Nothing calls a workflow, so nobody needs a fake of it. Its tests and its review run it against fakes of what it needs: services built from `spec/contracts/`, and the outside systems and Claude, whose answers the test picks, one that isn't on the list included. So everything it gets from outside is in `needs`.
+Nothing calls a workflow, so nobody needs a fake of it. Its tests and its review run it against fakes of what it needs: services built from `spec/contracts/`, and the outside systems and Claude, whose answers the test picks, one that isn't on the list included. The settings point the program at them, and the test sets `WORKFLOW_START` and `WORKFLOW_COUNT_FILE` as a runner would: the same start and file for a second try, with what the first left in it. So everything it gets from outside is in `needs`.

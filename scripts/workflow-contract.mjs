@@ -12,6 +12,9 @@ import { withoutByteOrderMark } from 'spec-links';
 
 export const WORKFLOW_FILES = ['workflow.draft.yaml', 'workflow.yaml'];
 export const WORKFLOW_REFERENCE = 'workflow.md';
+/** The version of the format this reads: the one in the reference's own link. */
+export const WORKFLOW_VERSION = 'v0.9';
+const FORMAT_LINK = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/blob\/(v\d+(?:\.\d+)*)\/references\/workflow\.md$/;
 
 /** The workflow contract in a spec folder, a draft shadowing its final, or null. */
 export const findWorkflowContract = (exists) => WORKFLOW_FILES.find((file) => exists(file)) ?? null;
@@ -43,8 +46,8 @@ const FIELDS = {
   'time-limit': { 'at-most': ['duration', true], serves: ['serves', false] },
   retries: { times: ['count', true], after: ['duration', true], serves: ['serves', false] },
   'finished-by': { within: ['duration', true], serves: ['serves', false] },
-  service: { role: ['text', true], operations: ['refs', true], 'others-can-write': ['flag', false], 'extra-access': ['text', false], serves: ['serves', false] },
-  outside: { what: ['text', true], access: ['choice', true, ['read', 'read-write']], sends: ['text', true], limits: ['text', true], 'extra-access': ['text', false], serves: ['serves', false] },
+  service: { at: ['ref', true], role: ['text', true], operations: ['refs', true], 'others-can-write': ['flag', false], 'extra-access': ['text', false], serves: ['serves', false] },
+  outside: { what: ['text', true], at: ['ref', true], access: ['choice', true, ['read', 'read-write']], sends: ['text', true], limits: ['text', true], 'extra-access': ['text', false], serves: ['serves', false] },
   file: { what: ['text', true], access: ['choice', true, ['read', 'write', 'read-write']], at: ['ref', true], 'others-can-write': ['flag', false], 'extra-access': ['text', false], serves: ['serves', false] },
   setting: { what: ['text', true], default: ['text', false], 'others-can-write': ['flag', false], serves: ['serves', false] },
   secret: { what: ['text', true], for: ['refs', true], serves: ['serves', false] },
@@ -207,7 +210,7 @@ export function parseWorkflowContract(source) {
   const problem = (message, line, check = 'Layout') => { problems.push({ check, message, line }); };
   const lineOf = (node) => (node?.range ? counter.linePos(node.range[0]).line : 1);
   const items = [];
-  const result = { title: null, description: null, items, problems };
+  const result = { format: { link: null, version: null, reads: WORKFLOW_VERSION }, title: null, description: null, items, problems };
   for (const e of doc.errors) problem(e.message.split('\n')[0], e.linePos?.[0]?.line ?? 1, 'Parses');
   if (doc.errors.length) return result;
 
@@ -298,6 +301,7 @@ export function parseWorkflowContract(source) {
     const at = `${prefix}.${name}`;
     const variable = kind === 'setting' || kind === 'secret';
     if (variable ? !VARIABLE.test(name) : !NAME.test(name)) problem(`${at}: ${variable ? 'a setting or a secret is named like an environment variable, such as API_KEY' : 'a name is lower case words joined by hyphens'}`, line);
+    else if (variable && name.startsWith('WORKFLOW_')) problem(`${at}: names that start with WORKFLOW_ are for what the runner says of the start`, line);
     else if (TAKEN.includes(name)) problem(`${at}: nothing can be named ${name}, which references start with`, line);
     const { fields, parts } = read(pair.value, kind, at, line);
     const inherited = kind === 'answer' && !fields.serves ? step.markers : null;
@@ -315,6 +319,11 @@ export function parseWorkflowContract(source) {
     return result;
   }
   const { fields, parts } = read(doc.contents, 'top', 'the contract', 1);
+  const link = fields.format ?? null;
+  const version = FORMAT_LINK.exec(link ?? '')?.[1] ?? null;
+  const formatLine = lineOf(doc.contents.get('format', true));
+  if (link && !version) problem(`format isn't a link to a tagged version of references/${WORKFLOW_REFERENCE}`, formatLine, 'Format link');
+  else if (link && version !== WORKFLOW_VERSION) problem(`the contract is written in ${version} of the format, and this reads ${WORKFLOW_VERSION}`, formatLine, 'Format link');
   if (fields.name && !NAME.test(fields.name)) problem('name is lower case words joined by hyphens', lineOf(doc.contents.get('name', true)));
   for (const kind of SINGLE) if (parts[kind]) add(parts[kind], kind, 'workflow');
   if (parts.needs) {
@@ -328,7 +337,7 @@ export function parseWorkflowContract(source) {
     if (i.kind === 'failure' && Object.hasOwn(BUILT_IN_FAILURES, i.plain)) problem(`${i.name}: every workflow has the failure ${i.plain} already`, i.line);
     if (code && (code < FIRST_EXIT_CODE || code > LAST_EXIT_CODE)) problem(`${i.name}: an exit code of its own is from ${FIRST_EXIT_CODE} to ${LAST_EXIT_CODE}`, i.line);
   }
-  return { ...result, title: fields.name ?? null, description: fields.description ?? null };
+  return { ...result, format: { ...result.format, link, version }, title: fields.name ?? null, description: fields.description ?? null };
 }
 
 /** Whether someone other than the person can have written what is in a need. What isn't said is yes, and an outside system is someone else's. */

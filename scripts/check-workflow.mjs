@@ -28,7 +28,7 @@ import path from 'node:path';
 import { parse as parseGraphql, valueFromASTUntyped } from 'graphql';
 import { parse as parseYaml } from 'yaml';
 import { errorsOf, startChecks } from './contract-checks.mjs';
-import { NEVER_ALONE, SUPPORTING, WORKFLOW_REFERENCE, clockChanges, clockHits, findWorkflowContract, othersCanWrite, parseWorkflowContract, readSchedule, seconds, shortestGap, within } from './workflow-contract.mjs';
+import { NEVER_ALONE, SUPPORTING, clockChanges, clockHits, findWorkflowContract, othersCanWrite, parseWorkflowContract, readSchedule, seconds, shortestGap, within } from './workflow-contract.mjs';
 
 const checks = startChecks('check-workflow');
 const { specDir, label, error, note, extra, usage, folders, resolver } = checks;
@@ -43,7 +43,6 @@ for (const { check, message, line } of problems) error(check, message, file, lin
 
 checks.checkFindings();
 const required = checks.readSlices();
-checks.checkFormatLink(text, file, WORKFLOW_REFERENCE);
 /** A URL or a lone reference: wrapping can't shorten it. */
 checks.checkWidth(text, file, (line) => /https?:\/\//.test(line) || !/\s/.test(line.trim().replace(/^(- +)?([\w-]+: +)?/, '')));
 
@@ -184,7 +183,7 @@ function calls(item) {
   }).map(({ reference }) => reference);
 }
 
-for (const f of of('file')) use(named(f.fields.at, `at of ${f.name}`, ['setting'], 'the setting that says where it is'));
+for (const f of ['service', 'outside', 'file'].flatMap(of)) use(named(f.fields.at, `at of ${f.name}`, ['setting'], 'the setting that says where it is'));
 const secrets = of('secret').map((s) => [s, named(s.fields.for, `for of ${s.name}`, ['service', 'outside'], 'the service or outside system it is for')]);
 
 /** The needs questions and messages to the person go to. */
