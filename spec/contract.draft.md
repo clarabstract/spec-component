@@ -16,7 +16,7 @@ can change without notice. `<skill>` is this skill's folder and
 
 | Name | Required | Meaning | Serves |
 | --- | --- | --- | --- |
-| `package` | Yes | The component's own folder, the only one it reads or writes in. It asks for it when it isn't given | @spec(partly: "spec-pipeline:requirements.setup.any-computer") @spec(partly: "spec-pipeline:requirements.test-cases.hidden-from-builders") |
+| `package` | Yes | The component's own folder. It reads and writes no other component's folder and no solution's. A package that `spec-locations.yaml` names is only looked at to see that a named kind of value is there. Besides that it uses its own and the attention-rater's files, and the reviewer's folder, where it adds to their log. It asks for it when it isn't given | @spec(partly: "spec-pipeline:requirements.setup.any-computer") @spec(partly: "spec-pipeline:requirements.test-cases.hidden-from-builders") |
 | `component` | Yes | The component's key in the plans. It asks for it when it isn't given | @spec(partly: "spec-pipeline:requirements.integrations.problem-to-working-solution") |
 | `slices` | For a solution | `spec/plan/<solution>/` in the package, one for each solution that uses the component, and `spec-locations.yaml` naming each. In the [slice format](https://github.com/clarabstract/solution-planner/blob/v0.5/references/solution-spec-format.md#slices), `plan-context.yaml` included. All of them are served at once, whichever one is new | @spec(partly: "spec-pipeline:requirements.contracts.serve-every-solution") @spec(partly: "spec-pipeline:requirements.approve.before-next-stage") |
 | `contracts` | When it calls others | `spec/contracts/<callee>/`: the contract of each component this one calls. `spec/conventions/` holds any conventions it has to follow. It stops and says so when one is missing, and never looks for it elsewhere | @spec(partly: "spec-pipeline:requirements.contracts.callers-need-nothing-else") |
@@ -71,8 +71,9 @@ that git already has is an uncommitted edit instead.
   @spec(partly: "spec-pipeline:requirements.review.origin-shown")
   @spec(partly: "spec-pipeline:requirements.review.decisions-kept")
 - `review/findings-provenance.yaml`: the decisions on a reviewer's
-  findings that are still open, in the same format. Git ignores it,
-  since it can describe a weakness that is still there. Format:
+  findings that are still open, in the same format. It can describe a
+  weakness that is still there, so `commit-records.mjs` has git ignore
+  it, and says so in a `NOTE` when git would still take it. Format:
   https://github.com/clarabstract/attention-rater/blob/v0.2/references/provenance-format.md
   @spec(partly: "spec-pipeline:requirements.review.origin-shown")
   @spec(partly: "spec-pipeline:requirements.review.decisions-kept")
@@ -85,7 +86,7 @@ that git already has is an uncommitted edit instead.
 - `review/logged-findings.yaml`: small findings that were left as they
   are, each with why. An `offered: <date>` that a caller adds to an
   entry stays. Git ignores the file. Format:
-  https://github.com/clarabstract/review-viewer/blob/v0.42.0/docs/server.md#findings-what-goes-ahead
+  https://github.com/clarabstract/review-viewer/blob/v0.43.0/docs/server.md#findings-what-goes-ahead
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
 
 ## Calls
@@ -124,16 +125,22 @@ What a contract is:
 - `declares-shared-data`: a service's contract marks data that every
   tenant shares, and says who may write it. When the requirements
   don't say who, it asks the person, and tells them what that lets
-  those people do. Data that was each tenant's becomes shared only
-  with their recorded yes, whatever its rating.
+  those people do. Data that was each tenant's becomes shared, or is
+  copied to every tenant, only with their recorded yes, whatever its
+  rating. `goes-ahead-alone` checks that for an entity that becomes
+  shared or replaces one that is gone. Data moved another way, such as
+  into a new field of a shared entity, is the agent's to notice.
   @spec(partly: "spec-pipeline:requirements.contracts.shared-data-declared")
 
 What it leaves alone:
 
-- `never-sees-cases`: it reads nothing outside the package and never
-  opens a solution folder, so it doesn't learn what the test cases
-  check. Its checks refuse a slice that is, or points to, a solution
-  folder. For the rest this is an instruction and not a barrier.
+- `never-sees-cases`: it never opens a solution folder, and outside
+  the package reads only what `package` above says, so it doesn't
+  learn what the test cases check. Its checks refuse a slice that is a
+  link, resolves to another folder or holds more than a slice does.
+  They run after it has read the slice, so a contract written from a
+  refused one is started over in a new session. For the rest this is
+  an instruction and not a barrier.
   @spec(partly: "spec-pipeline:requirements.test-cases.hidden-from-builders")
 - `specs-and-stops`: it writes no tests and no code. Building starts
   apart, from the approved contract. When the person asked for a
@@ -218,12 +225,16 @@ What the person decides, and when:
 - `keeps-decisions`: where each item came from, its ratings, and the
   person's verdicts, comments and ticks are kept in the package's git
   history, beside the contract. What is written in words goes in once
-  an agent has read it, and stays out while a finding it may describe
-  is open. Until then it is only in the package's folder, in files
-  that git takes. So nothing but `commit-records.mjs` below commits a
-  file in `review/`, and whoever works in the package commits by
-  naming files, never everything that changed. The block in the
-  component's `CLAUDE.md` says that too.
+  an agent has read it and found no weakness that is still there, and
+  never while the last review has a finding open or something it
+  couldn't check. Until then it is only in the package's folder, with
+  no history. Nothing but `commit-records.mjs` below commits a file in
+  `review/`, and whoever works in the package commits by naming files,
+  never everything that changed. The block in the component's
+  `CLAUDE.md` says that too, and a git hook refuses any other commit
+  of the records. `git commit --no-verify` gets past the hook, and a
+  repository that has its own hooks doesn't get it, which a `NOTE`
+  says each time.
   @spec(partly: "spec-pipeline:requirements.review.decisions-kept")
 
 What a workflow's contract always says:
@@ -239,8 +250,10 @@ What a workflow's contract always says:
   setting and credential it may use, and any extra access that comes
   with them. Where each service and outside system is, the one that
   runs Claude included, is a setting, so a test can point the program
-  at a stand-in. Nothing it may write runs workflows. The format says
-  what whoever schedules it has to make sure of first.
+  at a stand-in. Nothing it may write runs workflows: its checks
+  refuse what says it does, and the rest is checked by hand. The
+  contract only declares this. The place it runs has to enforce it,
+  and the format says what whoever schedules it makes sure of first.
   @spec(partly: "spec-pipeline:requirements.workflows.limited-reach")
 - `workflow-repeats`: for each step that changes something, why
   running it twice, twice at once, or again after it stopped partway
@@ -263,8 +276,11 @@ What a workflow's contract always says:
   it is given, every answer it may give and what each leads to, and
   that an answer that isn't on the list changes nothing. Claude gets
   no tools and no credentials. Where it has read text that others may
-  have written, its checks refuse an answer that alone deletes for
-  good, spends money, gives access or sends anything to someone else.
+  have written, no answer alone deletes for good, spends money, gives
+  access or sends anything to someone else. The checks refuse one that
+  says it does, or that calls an operation whose own contract says it
+  removes a record or sends data on. Whether each answer and source is
+  described truly is checked by hand.
   @spec(partly: "spec-pipeline:requirements.workflows.claude-stays-in-bounds")
 - `workflow-questions`: where the person is asked, what goes on
   meanwhile, and when they are asked again, which is never on every
@@ -287,18 +303,25 @@ wherever the skill is, and works through a link to that folder too:
   @spec(partly: "spec-pipeline:requirements.setup.any-computer")
 - `commit-records.mjs`: commits a package's review records and nothing
   else, whatever else is changed or staged, and adds to its
-  `.gitignore` what keeps the rest of `review/` out.
+  `.gitignore` what keeps the rest of `review/` out. Every run that
+  exits 0 in a git repository leaves the rest of `review/` ignored and
+  the hook of `keeps-decisions` in place, or says in a `NOTE` what it
+  couldn't do.
 
   ```
   commit-records.mjs <package> [-m "<message>"]
       [--show-verdicts | --with-text]
   ```
 
-  The plain command leaves out everything written in words.
-  `--show-verdicts` prints the words that could go in, for someone to
-  read, and commits nothing. `--with-text` then commits those, if they
-  still read the same. Words that may describe an open finding, or
-  something the review couldn't check, are never among them.
+  The plain command commits nothing written in words, only values and
+  names it can check. `--show-verdicts` prints the words that could go
+  in, for someone to read, and commits nothing. `--with-text` then
+  commits those, if they still read the same. No words are among them
+  while the last review has a finding open or something it couldn't
+  check, or when there is no finished review. It knows of no other
+  weakness, so whoever reads them doesn't run `--with-text` when they
+  describe one that is still there.
+
   The last line on stdout starts with one of these, and it exits 0:
 
   - `COMMITTED`: then the commit and the files
@@ -386,7 +409,7 @@ wherever the skill is, and works through a link to that folder too:
 
   What each does in full is review-viewer's to say, at the version
   this skill installs:
-  https://github.com/clarabstract/review-viewer/blob/v0.42.0/docs/server.md
+  https://github.com/clarabstract/review-viewer/blob/v0.43.0/docs/server.md
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
   @spec(partly: "spec-pipeline:requirements.review.origin-shown")
   @spec(partly: "spec-pipeline:requirements.review.decisions-kept")
