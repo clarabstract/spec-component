@@ -173,7 +173,8 @@ function readRequirements(reader, lines) {
 // package. A citation outside the package is shown as written, never read.
 // null when there is no findings file. `broken`: why the list can't be read
 // whole, in words for the reviewer; nothing in it goes ahead then on its
-// rating. `run`: the sum of the file, which each review run replaces. `level`: its rating (review, maybe or
+// rating. `notChecked`: what the review couldn't check, so it isn't finished
+// while there is any. `run`: the sum of the file, which each review run replaces. `level`: its rating (review, maybe or
 // skip), null when nobody has rated the findings as they are now.
 const KINDS = ['code', 'spec', 'plan'];
 const SEVERITIES = ['high', 'medium', 'low'];
@@ -216,6 +217,16 @@ function readFindings(reader, lines) {
     });
   }
   const reviewed = isObject(raw.reviewed) ? raw.reviewed : {};
+  if (isObject(read) && !['spec', 'code'].includes(raw.mode)) wrong(": it doesn't say what was reviewed (mode: spec or code), so it isn't a finished review");
+  if (isObject(read) && reviewed.commit == null && reviewed.date == null) wrong(": it doesn't say which version was reviewed (reviewed: with its commit and date), so it isn't a finished review");
+  const said = (v) => (typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g, ' ') : null);
+  const notChecked = [];
+  if (raw['not-checked'] !== undefined && !Array.isArray(raw['not-checked'])) wrong(': not-checked is a list ([] when everything was checked)');
+  else for (const [i, n] of (raw['not-checked'] ?? []).entries()) {
+    const on = n?.on ?? [];
+    if (!isObject(n) || !said(n.what) || !said(n.why) || !Array.isArray(on) || !on.every(said)) wrong(`: not-checked ${i + 1}: it says what wasn't checked and why, with \`on\` as a list of references`);
+    else notChecked.push({ what: said(n.what), on: on.map(said), why: said(n.why) });
+  }
   return {
     broken,
     run: textSum(JSON.stringify(plain(raw))), // the run as it reads, however the file is laid out
@@ -224,6 +235,7 @@ function readFindings(reader, lines) {
     dirty: reviewed.dirty === true,
     date: reviewed.date == null ? null : String(reviewed.date instanceof Date ? reviewed.date.toISOString().slice(0, 10) : reviewed.date),
     findings,
+    notChecked,
   };
 }
 

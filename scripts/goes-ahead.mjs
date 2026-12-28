@@ -9,7 +9,8 @@
 // (review/findings.yaml is from a review of the contract, and every finding is
 // dealt with, none rated above Skip only because an agent called it fixed or
 // moot), nothing is in
-// findings/, nothing waits for a specialist, every item of the contract is
+// findings/, that review left nothing unchecked, nothing waits for a
+// specialist, every item of the contract is
 // recorded and rated as it is now, each one rated Look or Maybe has been
 // decided by the person, and no entity that belonged to a tenant becomes shared
 // by all of them (every-tenant), or data that all of them have (global), without
@@ -18,14 +19,18 @@
 // the checker's.
 //
 // The ratings don't say what text they were made of. So --before-rating, run
-// right before the rater each time, notes the contract's sum and the ratings
-// there were in review/rated-contract.json, which git leaves out: the ratings
-// count once they are other than those, for the contract noted.
+// right before the rater each time, notes in review/rated-contract.json, which
+// git leaves out, a sum of each item (what it says, and what the requirements
+// it serves say) with the rating it had, and one of the whole contract, its
+// slices and the contracts copied into it. An item that changed counts as rated
+// once its own rating is another one, or says it was made of this text: `of` in
+// its entry, the sum --before-rating prints for it.
 //
 // It can't see whether a fix made since the review is due another one: that
 // is the "How many reviews" rule of project-orchestrator.
 //
 // Prints GOES AHEAD (exit 0), or WAITS and a line for each reason (exit 3).
+// --before-rating prints NOTED, and a line for each item to be rated.
 // Exit 2 on a usage error, 1 when the package can't be read.
 
 import { spawnSync } from 'node:child_process';
@@ -38,7 +43,7 @@ import { attentionConfig, attentionView, readAllRatings, readProvenance } from '
 import { readerAtRef } from 'review-viewer/diff-sources.mjs';
 import { markOutdated } from 'review-viewer/finding-records.mjs';
 import { folderReader } from 'review-viewer/readers.mjs';
-import { readAnswers, readQuestions } from 'review-viewer/review-files.mjs';
+import { contentHash, readAnswers, readQuestions } from 'review-viewer/review-files.mjs';
 import { resolveReviewer } from 'review-viewer/reviewer.mjs';
 import { selectReview } from 'review-viewer/select-review.mjs';
 import { findingStanding } from './finding-standing.mjs';
@@ -49,9 +54,9 @@ const NOTED = 'review/rated-contract.json';
 const RATINGS = 'review/attention.json';
 const sumOf = (text) => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
 const ratingsSum = (dir) => (existsSync(path.join(dir, RATINGS)) ? sumOf(readFileSync(path.join(dir, RATINGS), 'utf8')) : null);
-// The contract's own files, a draft as its final: not the slices, nor what others' contracts say.
+// The contract's own files, a draft as its final, with its slices and what others' contracts say.
 function contractSum(dir) {
-  const files = Object.entries(keptFiles(folderReader(dir))).filter(([rel]) => rel === 'SKILL.md' || (rel.startsWith('spec/') && !/^spec\/(plan|contracts)\//.test(rel)));
+  const files = Object.entries(keptFiles(folderReader(dir))).filter(([rel]) => rel === 'SKILL.md' || rel.startsWith('spec/'));
   const own = new Map(files.sort(([a], [b]) => a.includes('.draft.') - b.includes('.draft.')).map(([rel, text]) => [rel.replace('.draft.', '.'), text]));
   return sumOf(JSON.stringify([...own].sort(([a], [b]) => (a < b ? -1 : 1)).map(([rel, text]) => [rel, sumOf(text)])));
 }
@@ -63,19 +68,72 @@ const noted = (dir) => {
   }
 };
 
-/** Notes what the rater is about to rate. Nothing changes when the ratings there are of this contract already. */
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// What each item says, by its key: not where in the file it stands.
+function wordings(model) {
+  const placeless = (v) => {
+    if (Array.isArray(v)) return v.map(placeless);
+    return isObject(v) ? Object.fromEntries(Object.entries(v).filter(([k, x]) => !(['line', 'end'].includes(k) && typeof x === 'number')).map(([k, x]) => [k, placeless(x)])) : v;
+  };
+  if (model.kind === 'library') return new Map(model.exports.map((e) => [e.name, e.declaration]));
+  if (model.kind !== 'service') return new Map(model.items.map((i) => [i.name, placeless(i)]));
+  return new Map([...model.operations.map((o) => [o.ref, placeless(o)]), ...[['entities', model.entities], ['scalars', model.scalars], ['value-types', model.valueTypes]].flatMap(([section, all]) => all.map((x) => [`${section}.${x.key}`, x.data]))]);
+}
+// The sum of every item that has a record or a rating of its own. A part of an
+// item has that part's, and what is in none of them the whole contract's.
+function itemSums(dir, model) {
+  const all = wordings(model);
+  const said = (key) => {
+    if (all.has(key)) return all.get(key);
+    const item = [...all.keys()].filter((k) => key.startsWith(`${k}.`)).sort((a, b) => b.length - a.length)[0];
+    if (!item) return contractSum(dir);
+    return key.slice(item.length + 1).split('.').reduce((v, k) => (isObject(v) ? v[k] : undefined), all.get(item)) ?? all.get(item);
+  };
+  return new Map([...new Set([...itemsOf(model), ...model.provenance.keys()])].map((key) => {
+    const text = JSON.stringify(said(key));
+    const from = model.provenance.get(key)?.requirements ?? [];
+    const serves = [...model.requirements].filter(([ref]) => from.includes(ref) || text.includes(ref)).map(([ref, r]) => [ref, r.statement]);
+    return [key, contentHash(JSON.stringify([text, serves]).replace(/(?:\s|\\+[nrt])+/g, ' '))];
+  }));
+}
+// Each item's rating as it is in the file.
+const ratingsIn = (dir) => {
+  try {
+    return JSON.parse(readFileSync(path.join(dir, RATINGS), 'utf8')).items ?? {};
+  } catch {
+    return {};
+  }
+};
+const ratingOf = (ratings, key) => (ratings[key] ? contentHash(ratings[key]) : null);
+const madeSince = (was, ratings, key, sum) => ratingOf(ratings, key) !== was.rating || ratings[key]?.of === sum;
+
+/**
+ * Notes what the rater is about to rate. What was noted of an item that still
+ * says the same stays. Returns the sums of the items to be rated, by key.
+ */
 export function beforeRating(folder) {
   const dir = path.resolve(folder);
   const contract = contractSum(dir);
   const was = noted(dir);
-  if (was?.contract !== contract) writeFileSync(path.join(dir, NOTED), `${JSON.stringify({ contract, 'ratings-before': ratingsSum(dir) }, null, 2)}\n`);
+  const ratings = ratingsIn(dir);
+  const sums = itemSums(dir, adapter.load(dir).model);
+  const items = Object.fromEntries([...sums].map(([key, text]) => [key, was?.items?.[key]?.text === text ? was.items[key] : { text, rating: ratingOf(ratings, key) }]));
+  const before = was?.items && was.contract === contract ? was['ratings-before'] : ratingsSum(dir);
+  writeFileSync(path.join(dir, NOTED), `${JSON.stringify({ contract, 'ratings-before': before, items }, null, 2)}\n`);
+  return new Map([...sums].filter(([key, sum]) => !madeSince(items[key], ratings, key, sum)));
 }
 
-function ratedAsItIs(dir) {
+/** Why the ratings aren't of the contract as it is, a line each. */
+function notRatedAsItIs(dir, model) {
   const was = noted(dir);
-  if (!was) return "it can't be told whether the contract changed after it was rated: run --before-rating, then have it rated";
-  if (was.contract !== contractSum(dir)) return 'the contract changed after it was rated: run --before-rating, then have it rated again';
-  return was['ratings-before'] === ratingsSum(dir) ? "the contract was noted for a rating that hasn't been made since" : null;
+  if (!was?.items) return ["it can't be told whether the contract changed after it was rated: run --before-rating, then have it rated"];
+  if (was.contract !== contractSum(dir)) return ['the contract, a slice or a contract copied into it changed after it was rated: run --before-rating, then have it rated again'];
+  if (was['ratings-before'] === ratingsSum(dir)) return ["the contract was noted for a rating that hasn't been made since"];
+  const ratings = ratingsIn(dir);
+  return [...itemSums(dir, model)].filter(([key]) => ratings[key]).flatMap(([key, sum]) => {
+    if (was.items[key]?.text !== sum) return [`${key}: it wasn't noted before it was rated: run --before-rating, then have it rated`];
+    return madeSince(was.items[key], ratings, key, sum) ? [] : [`${key}: it changed, and its rating is still the one from before: have it rated again, with \`of: ${sum}\` in its entry if the rating stays the same`];
+  });
 }
 
 const CHECKERS = { service: ['check-spec.mjs', '--slices'], library: ['check-library.mjs'], ui: ['check-ui.mjs'], workflow: ['check-workflow.mjs'], script: ['check-markdown-contract.mjs'], skill: ['check-markdown-contract.mjs'] };
@@ -144,6 +202,7 @@ export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null
   if (!model.findings) why.push('its review isn\'t finished: there is no review/findings.yaml');
   else {
     if (model.findings.mode !== 'spec') why.push('review/findings.yaml isn\'t from a review of the contract');
+    for (const n of model.findings.notChecked) why.push(`its review isn't finished: it couldn't check ${n.what} (${n.why})`);
     const now = await findingStanding(dir, { reviewersRoot, reviewer, env });
     why.push(...now.broken, ...now.problems);
     for (const f of now.findings) if (!['done', 'dismissed'].includes(f.does) || f.unanswered) why.push(`finding ${f.id}: ${f.does === 'go' ? 'still to be worked on' : f.why}`);
@@ -165,8 +224,7 @@ export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null
   const answers = markOutdated(targets, stored, view);
   const selection = selectReview(targets, { answers, questions: [], attention: { items: view } });
   const settled = (key) => selection.get(`note:${key}`).state === 'decided' && targets.notes.some((n) => n.note === key);
-  const stale = ratings ? ratedAsItIs(dir) : null;
-  if (stale) why.push(stale);
+  if (ratings) why.push(...notRatedAsItIs(dir, model));
   const items = itemsOf(model);
   for (const key of items) if (!model.provenance.has(key)) why.push(`${key}: nothing records where it came from`);
   for (const key of new Set([...items, ...model.provenance.keys()])) {
@@ -200,8 +258,8 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
   const { modify, reviewer = null, 'reviewers-root': reviewersRoot = null, 'before-rating': before } = parsed.values;
   try {
     if (before) {
-      beforeRating(parsed.positionals[0]);
-      console.log(`NOTED what is about to be rated, in ${NOTED}`);
+      const due = beforeRating(parsed.positionals[0]);
+      console.log([`NOTED what is about to be rated, in ${NOTED}`, ...[...due].map(([key, sum]) => `  ${key} [of ${sum}]`)].join('\n'));
     } else {
       const why = await whyItWaits(parsed.positionals[0], { modify, reviewersRoot, reviewer });
       console.log(why.length ? `WAITS\n${why.map((w) => `  ${w}`).join('\n')}` : 'GOES AHEAD');

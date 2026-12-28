@@ -190,9 +190,8 @@ const TOP = 'the top of the file';
 const ORIGINS = ['told', 'built-on', 'own', 'from-solution', 'specialist'];
 const SUM = /^[\w-]{16}$/;
 const FILE_SUM = /^[0-9a-f]{64}$/;
-const NAME = /^[\w@/.-]{1,64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const TIME = /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?$/;
+const TIME = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/;
 
 const need = createRequire(import.meta.url);
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -265,11 +264,12 @@ const tidy = (text) => text.replace(/("(?:[^"\\]|\\.)*")|\s+/g, '$1') === JSON.s
 
 // Why something can't go into git, or null: `find` tells whether an address is
 // real; the rest is as commitRecords has it.
-function rules({ settled, unsettled, open, targets, requirements }) {
+function rules({ settled, unsettled, open, targets, requirements, named }) {
   const { findTarget, VERDICTS: GIVEN, OUTCOME_STATUSES, ANSWERED } = targets ? { ...need('review-viewer/review-address.mjs'), ...need('review-viewer/review-files.mjs') } : {};
   const about = (x, y) => x === y || x.startsWith(`${y}.`) || y.startsWith(`${x}.`);
   const real = (address) => !findTarget({ notes: [], items: [], walkthrough: [], ...targets }, address).error;
   const isItem = (key) => (key.startsWith('finding:') ? real({ finding: key.slice('finding:'.length) }) : real({ note: key }) || real({ on: key }));
+  const ABOUT = "an open finding, or something the review couldn't check, is about this";
   const isSum = (v) => typeof v === 'string' && SUM.test(v);
   // what an address and an entry's other fields have to be
   const UNTOLD = "it can't be told whether there is such an item: the contract can't be read";
@@ -281,10 +281,11 @@ function rules({ settled, unsettled, open, targets, requirements }) {
   const heldBack = ({ item, finding = null, at = null, worded = false, bare = false }) => {
     if (finding != null && !settled.has(finding)) return unsettled.get(finding) ?? "the finding isn't fixed or moot";
     if (at === 'findings') return 'it is on the findings as a list';
-    if (finding == null && item && (worded || bare) && open?.some((f) => f.breaks != null && about(String(f.breaks), item))) return 'an open finding is about this';
+    if (finding == null && item && (worded || bare) && open?.some((f) => f.breaks != null && about(String(f.breaks), item))) return ABOUT;
     if (!worded) return null;
     if (!open) return "it can't be told whether a finding is open, and the words may describe one";
-    return open.length ? 'a finding is open, and the words may describe it' : null;
+    if (!open.length) return null;
+    return open.every((f) => f.unchecked) ? "the review couldn't check everything, and the words may describe what it didn't" : 'a finding is open, and the words may describe it';
   };
   return {
     verdict: (e) => {
@@ -316,7 +317,7 @@ function rules({ settled, unsettled, open, targets, requirements }) {
     },
     ratings: (key, value) => {
       if (key === TOP) {
-        const FIXED = { version: Number.isInteger, reviewer: (v) => NAME.test(v), skill: (v) => NAME.test(v), scope: (v) => NAME.test(v), rated: (v) => TIME.test(v), of: (v) => FILE_SUM.test(v) };
+        const FIXED = { version: Number.isInteger, reviewer: (v) => named.reviewer.includes(v), skill: (v) => v === 'spec-component', scope: (v) => named.scope.includes(v), rated: (v) => TIME.test(v), of: (v) => FILE_SUM.test(v) };
         const worded = Object.entries(value).some(([k, v]) => !FIXED[k]?.(v));
         return { why: heldBack({ worded }), worded };
       }
@@ -503,7 +504,9 @@ function readRecords(dir, options) {
 // `requirements`, the keys of those the contract serves; `settled`: the ids of
 // the findings that are settled; `unsettled`: a map of those that are fixed or
 // moot and aren't, with why; `open`: every finding that isn't settled, as
-// [{ id, breaks }]. Left out, it is not known. `show` and `withText`: the two
+// [{ id, breaks }], with `unchecked` for what the review couldn't check. Left
+// out, it is not known. `named`: the names the ratings can be for, { scope,
+// reviewer }, a list each. `show` and `withText`: the two
 // steps for words.
 export function commitRecords(folder, options = {}) {
   if (isPlan(folder)) throw new Error(NOT_A_PLAN);
@@ -516,6 +519,7 @@ export function commitRecords(folder, options = {}) {
     settled = new Set(),
     unsettled = new Map(),
     open = null,
+    named = { scope: [], reviewer: [] },
     show = false,
     withText = false,
   } = options;
@@ -532,10 +536,16 @@ export function commitRecords(folder, options = {}) {
   }
   const stopped = inProgress(dir);
   if (stopped) throw new Error(`A merge, rebase or cherry-pick is in progress in this repository (${stopped}). Finish or abort it, then run this again. Nothing was changed.`);
-  const read = readRecords(dir, { targets, requirements, settled, unsettled, open, show, withText });
+  const read = readRecords(dir, { targets, requirements, settled, unsettled, open, named, show, withText });
   notes.push(...read.lines);
+  // Held words stay on disk in files git takes, so any commit of those files would put them in git.
+  const warn = () => {
+    const at = records.filter((r) => fs.existsSync(path.join(dir, r)) && !ignored(dir, r) && must(dir, ['status', '--porcelain', '--', r]).trim() !== '');
+    if (at.length && (read.lines.length || show)) notes.push(`NOTE what isn't committed is still in ${at.join(', ')}, and git takes those files: commit other work by naming its files, because \`git commit -a\` or \`git add -A\` would put the held words in git`);
+  };
   if (show) {
     read.keepWords();
+    warn();
     return { status: 'SHOWN', detail: read.detail, notes };
   }
   // A record that is gone from disk but still tracked counts: its deletion
@@ -573,6 +583,7 @@ export function commitRecords(folder, options = {}) {
 
   const sha = paths.length ? commitTexts(dir, Object.fromEntries(paths.map((file) => [file, file === '.gitignore' ? fs.readFileSync(path.join(dir, file), 'utf8') : read.texts[file]])), message) : null;
   read.finish();
+  warn();
   for (const key of read.moved) notes.push(`MOVED ${key} to ${PROVENANCE} (it's settled)`);
   return sha ? { status: 'COMMITTED', detail: `${sha} ${paths.join(' ')}`, notes } : { status: 'UNCHANGED', notes };
 }
@@ -587,13 +598,19 @@ async function packageNow(dir) {
     const { model } = adapter.load(path.resolve(dir));
     out.targets = adapter.targets(model);
     out.requirements = new Set(model.requirements.keys());
+    const { listReviewers, resolveReviewer } = await import('review-viewer/reviewer.mjs');
+    const who = resolveReviewer();
+    out.named = { scope: [model.name, path.basename(path.resolve(dir))], reviewer: [who.reviewer, ...listReviewers(who.root)].filter(Boolean) };
     if (!fs.existsSync(path.join(path.resolve(dir), 'review/findings.yaml'))) return out;
     const { findingStanding } = await import('./finding-standing.mjs');
     const { findings, broken } = await findingStanding(dir);
     if (broken.length) return out;
     out.settled = new Set(findings.filter((f) => f.settled).map((f) => f.id));
     out.unsettled = new Map(findings.filter((f) => f.unsettled).map((f) => [f.id, f.unsettled]));
-    out.open = findings.filter((f) => !f.settled).map(({ id, breaks }) => ({ id, breaks }));
+    out.open = [
+      ...findings.filter((f) => !f.settled).map(({ id, breaks }) => ({ id, breaks })),
+      ...model.findings.notChecked.flatMap(({ on }) => (on.length ? on : [null]).map((breaks) => ({ breaks, unchecked: true }))),
+    ];
   } catch {
     // what is missing says so
   }

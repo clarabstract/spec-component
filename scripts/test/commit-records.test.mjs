@@ -16,7 +16,7 @@ const TARGETS = {
   walkthrough: [{ at: 'limits' }, { at: 'findings' }],
   findings: ['open', 'closed', 'a'].map((finding) => ({ finding })),
 };
-const commitRecords = (dir, options) => commitWith(dir, { targets: TARGETS, ...options });
+const commitRecords = (dir, options) => commitWith(dir, { targets: TARGETS, named: { scope: ['rooms'], reviewer: ['tester'] }, ...options });
 const SUM = 'abcdefghijklmnop';
 const SHOWN = 'review/shown-words.yaml';
 const heldIn = (result) => result.notes.filter((n) => n.startsWith('HELD ')).join('\n');
@@ -362,16 +362,26 @@ test("the command works out for itself which findings are open, by the page's ru
     assert.equal(r.status, 0, r.stderr);
     return r.stdout;
   };
-  const review = (...findings) => write(dir, 'review/findings.yaml', stringify({ mode: 'spec', findings }));
+  let more = {};
+  const review = (...findings) => write(dir, 'review/findings.yaml', stringify({ mode: 'spec', reviewed: { commit: '4e1c9a7' }, findings, ...more }));
   review({ id: 'still-open', kind: 'spec', severity: 'low', text: 'It is.', cite: ['spec/workflow.yaml:1'], breaks: 'workflow.limits.cancelled' });
   answer(dir, { note: 'workflow.limits.cancelled', verdict: 'accept' }, { note: 'workflow.limits.asked', verdict: 'accept' }, { note: 'workflow.asks.keep-booking', verdict: 'accept', comment: 'Fine.', ...done });
   const out = run('--with-text');
   assert.match(out, /^HELD note: workflow\.limits\.cancelled/m);
   assert.match(out, /^HELD note: workflow\.asks\.keep-booking/m);
   assert.deepEqual(verdicts(dir), [{ note: 'workflow.limits.asked', verdict: 'accept' }]);
+  more = { 'not-checked': [{ what: 'The limit', on: ['workflow.limits.cancelled'], why: 'No program yet.' }] };
+  review();
+  const unchecked = run('--with-text');
+  assert.match(unchecked, /^HELD note: workflow\.limits\.cancelled \(an open finding, or something the review couldn't check, is about this\)/m);
+  assert.match(unchecked, /^HELD note: workflow\.asks\.keep-booking \(the review couldn't check everything/m);
+  more = { mode: undefined };
+  review();
+  assert.match(run('--with-text'), /^HELD note: workflow\.asks\.keep-booking \(it can't be told/m, 'a list of findings that names no review');
+  more = {};
   review();
   assert.match(run('--show-verdicts'), /comment: Fine\.[^]*\nSHOWN /);
-  assert.equal(verdicts(dir).length, 1);
+  assert.deepEqual(verdicts(dir).filter((v) => v.comment), []);
   assert.match(run('--with-text'), /^COMMITTED/m);
   assert.equal(verdicts(dir).length, 3);
 });
@@ -428,6 +438,30 @@ test('words in the other records are held like those in a verdict, and git keeps
   assert.match(heldIn(commitRecords(dir, READ)), /^HELD review\/attention\.json: A \(nobody/m);
   assert.doesNotMatch(inGit(dir), /SECRET (four|six|seven)/);
   assert.equal(inHead(dir, PROVENANCE), fs.readFileSync(path.join(dir, PROVENANCE), 'utf8').trim(), 'nothing held: as it is on disk');
+});
+
+test('ratings name only a package, a skill and a reviewer there are', () => {
+  const dir = folder();
+  const top = (more) => write(dir, 'review/attention.json', `${JSON.stringify({ version: 1, reviewer: 'tester', skill: 'spec-component', scope: 'rooms', rated: '2026-12-15T10:00:00+02:00', ...more, items: {} })}\n`);
+  top({});
+  assert.equal(heldIn(commitRecords(dir)), '');
+  for (const more of [{ scope: 'SECRET-hole' }, { skill: 'SECRET-hole' }, { reviewer: 'SECRET-hole' }]) {
+    top({ rated: '2026-12-15', ...more });
+    assert.match(heldIn(commitRecords(dir)), /^HELD review\/attention\.json: the top of the file \(it can't be told/m);
+    assert.doesNotMatch(inGit(dir), /SECRET/);
+  }
+});
+
+test('says that an ordinary commit would take in what is held, and only when something is', () => {
+  const dir = folder();
+  assert.doesNotMatch(commitRecords(dir).notes.join('\n'), /git commit -a/);
+  write(dir, PROVENANCE, 'A:\n  origin: own\n  added: SECRET\n');
+  for (const how of [{}, { open: [], show: true }]) {
+    const { notes } = commitRecords(dir, how);
+    assert.match(notes.join('\n'), /^NOTE what isn't committed is still in review\/provenance\.yaml, and git takes those files: .*`git commit -a`/m);
+  }
+  assert.equal(commitRecords(dir, READ).status, 'COMMITTED');
+  assert.doesNotMatch(commitRecords(dir, READ).notes.join('\n'), /git commit -a/);
 });
 
 test('ratings that are all held are no record yet', () => {

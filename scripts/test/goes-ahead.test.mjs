@@ -33,7 +33,7 @@ const CHOICE = 'workflow.limits.cancelled';
 const PLAIN = 'workflow.steps.read-replies';
 
 // The workflow fixture, everything rated Skip and its review finished, but for what is given.
-function folder({ rated = {}, unrated = [], findings = [], mode = 'spec', findingLevel = 'skip', answers = null, questions = null, reviewer = 'tester', reviewed = true, noted = true, after = null } = {}) {
+function folder({ rated = {}, unrated = [], findings = [], mode = 'spec', findingLevel = 'skip', answers = null, questions = null, reviewer = 'tester', reviewed = true, noted = true, notChecked = undefined, after = null } = {}) {
   const dir = path.join(temp(), 'release-rooms');
   cpSync(path.join(HERE, 'fixtures/workflow'), dir, { recursive: true });
   const put = (file, value) => writeFileSync(path.join(dir, 'review', file), value);
@@ -42,7 +42,7 @@ function folder({ rated = {}, unrated = [], findings = [], mode = 'spec', findin
   if (noted) beforeRating(dir);
   put('attention.json', of(Object.fromEntries(keys.map((k) => [k, rated[k] ?? rating('skip')]))));
   if (reviewed) {
-    const text = YAML.stringify({ package: 'release-rooms', mode, reviewed: { commit: '4e1c9a7', dirty: false, date: '2026-12-15' }, findings });
+    const text = YAML.stringify({ package: 'release-rooms', mode, reviewed: { commit: '4e1c9a7', dirty: false, date: '2026-12-15' }, ...(notChecked === undefined ? {} : { 'not-checked': notChecked }), findings });
     put('findings.yaml', text);
     put('findings-attention.json', of(Object.fromEntries(findings.map((f) => [`finding:${f.id}`, rating(findingLevel)])), { of: textSum(text) }));
   }
@@ -53,6 +53,13 @@ function folder({ rated = {}, unrated = [], findings = [], mode = 'spec', findin
 }
 const contract = (change) => (dir) => {
   const file = path.join(dir, 'spec/workflow.yaml');
+  const text = readFileSync(file, 'utf8');
+  assert.notEqual(change(text), text);
+  writeFileSync(file, change(text));
+};
+const STATEMENTS = 'spec/plan/room-booking/spec/requirements.yaml';
+const rewrite = (dir, rel, change) => {
+  const file = path.join(dir, rel);
   const text = readFileSync(file, 'utf8');
   assert.notEqual(change(text), text);
   writeFileSync(file, change(text));
@@ -89,7 +96,13 @@ const HELD = {
   'there is a finding on the plan': [{ after: (dir) => { mkdirSync(path.join(dir, 'findings')); writeFileSync(path.join(dir, 'findings/one.md'), 'SECRET'); } }, /findings\/ holds one\.md/],
   'a comment on the findings has no outcome': [{ findings: [FINDING], answers: [{ finding: 'too-many', outcome: 'Five now.', status: 'fixed' }, { at: 'findings', comment: 'What about the rest?' }] }, /findings: what the person wrote/],
   'the checker finds an error': [{ after: contract((text) => text.replace('    exit-code: 10', '    exit-code: 3')) }, /the checker refuses the contract: Layout: /],
-  'the contract changed after it was rated': [{ after: contract((text) => text.replace('at-most: 5\n', 'at-most: 50\n')) }, /the contract changed after it was rated/],
+  'the contract changed after it was rated': [{ after: contract((text) => text.replace('at-most: 5\n', 'at-most: 50\n')) }, /^the contract, a slice or a contract copied into it changed after it was rated/m],
+  'a slice changed after it was rated': [{ after: (dir) => rewrite(dir, STATEMENTS, (t) => `${t}\n# one more line\n`) }, /changed after it was rated/],
+  'a contract copied into it changed after it was rated': [{ after: (dir) => rewrite(dir, 'spec/contracts/room-booking-service/schema.graphql', (t) => `${t}\n# one more line\n`) }, /^the contract, a slice or a contract copied into it changed after it was rated/m],
+  'its review could not check something': [{ notChecked: [{ what: 'Whether two starts\n  can meet', why: 'No program yet.' }, { what: 'The no-gos', why: 'No plan-context.' }] }, /it couldn't check Whether two starts can meet \(No program yet\.\)\n.*it couldn't check The no-gos/],
+  'what its review could not check is not a list': [{ notChecked: 'nothing' }, /not-checked is a list/],
+  'something unchecked has no reason': [{ notChecked: [{ what: 'The no-gos' }] }, /not-checked 1: it says what wasn't checked and why/],
+  'the findings do not say what was reviewed': [{ after: (dir) => rewrite(dir, 'review/findings.yaml', () => 'findings: []\n') }, /doesn't say what was reviewed \(mode[^]*doesn't say which version was reviewed/],
   'nobody noted what was rated': [{ noted: false }, /can't be told whether the contract changed after it was rated/],
   'the change was noted, and not rated': [{ after: (dir) => { contract((text) => text.replace('at-most: 5\n', 'at-most: 50\n'))(dir); beforeRating(dir); } }, /noted for a rating that hasn't been made/],
   'an agent called a finding moot that was rated Look': [{ findings: [FINDING], findingLevel: 'review', answers: [{ finding: 'too-many', outcome: 'It no longer applies.', status: 'moot' }] }, /finding too-many: an agent called it moot, and it was rated Look/],
@@ -110,6 +123,44 @@ test('goes ahead with a finding rated Skip that turned out moot', { skip }, asyn
 test('approving a draft is no change to what was rated, and noting the same contract again asks for no new rating', { skip }, async () => {
   const draft = (dir, from, to) => renameSync(path.join(dir, 'spec', from), path.join(dir, 'spec', to));
   assert.deepEqual(await whyItWaits(folder({ after: (dir) => { draft(dir, 'workflow.yaml', 'workflow.draft.yaml'); beforeRating(dir); draft(dir, 'workflow.draft.yaml', 'workflow.yaml'); } })), []);
+});
+
+test('goes ahead when its review left nothing unchecked', { skip }, async () => {
+  assert.deepEqual(await whyItWaits(folder({ notChecked: [] })), []);
+});
+
+const ratingsIn = (dir) => JSON.parse(readFileSync(path.join(dir, 'review/attention.json'), 'utf8'));
+// Rates some items again: `change` is what the rater does to each one's entry.
+const rate = (dir, keys, change) => {
+  const r = ratingsIn(dir);
+  for (const k of keys) change(r.items[k], k);
+  writeFileSync(path.join(dir, 'review/attention.json'), JSON.stringify(r));
+};
+const otherWords = (entry) => { entry.factors.impact.why = 'Looked at again'; };
+
+test('an item that changed needs a rating of its own, whatever became of the others', { skip }, async () => {
+  const dir = folder({ after: contract((text) => text.replace('at-most: 5\n', 'at-most: 50\n')) });
+  const due = beforeRating(dir);
+  assert.deepEqual([...due.keys()], [CHOICE]);
+  rate(dir, [PLAIN], otherWords);
+  const why = await whyItWaits(dir);
+  assert.equal(why.length, 1, why.join('\n'));
+  assert.match(why[0], /^workflow\.limits\.cancelled: it changed, and its rating is still the one from before/);
+  assert.deepEqual([...beforeRating(dir)], [...due], 'noting it again changes nothing');
+  const same = readFileSync(path.join(dir, 'review/attention.json'), 'utf8');
+  rate(dir, [CHOICE], (entry) => { entry.of = due.get(CHOICE); });
+  assert.deepEqual(await whyItWaits(dir), [], 'the rater says it looked, and the rating is the same');
+  writeFileSync(path.join(dir, 'review/attention.json'), same);
+  rate(dir, [CHOICE], (entry) => { entry.of = 'of-another-text-'; delete entry.level; });
+  rate(dir, [CHOICE], (entry) => { entry.level = 'skip'; otherWords(entry); });
+  assert.deepEqual(await whyItWaits(dir), [], 'another rating');
+});
+
+test('a requirement that changed asks for a new rating of what serves it, and of nothing else', { skip }, async () => {
+  const dir = folder({ after: (d) => rewrite(d, STATEMENTS, (t) => t.replace(/(not-all-at-once: >?\s*)/, '$1At most a few. ')) });
+  const due = [...beforeRating(dir).keys()];
+  assert.ok(due.includes(CHOICE), due.join());
+  assert.ok(!due.includes(PLAIN), due.join());
 });
 
 // The example service, committed with rooms that belong to a tenant, then edited.
@@ -153,5 +204,7 @@ test('the command says which, and exits by it', { skip }, () => {
   assert.equal(waits.status, 3);
   assert.match(waits.stdout, /^WAITS\n  its review/);
   assert.equal(run().status, 2);
+  const changed = folder({ after: contract((text) => text.replace('at-most: 5\n', 'at-most: 50\n')) });
+  assert.match(run(changed, '--before-rating').stdout, /^NOTED .*\n  workflow\.limits\.cancelled \[of [\w-]{16}\]\n$/);
   assert.equal(run(path.join(temp(), 'nothing')).status, 1);
 });
