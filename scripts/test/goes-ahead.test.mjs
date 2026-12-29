@@ -7,10 +7,10 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
-import { textSum } from 'review-viewer/attention.mjs';
+import { textSum, toldEntry } from 'review-viewer/attention.mjs';
 import { stamp } from 'review-viewer/finding-records.mjs';
 import adapter from '../review-adapter.mjs';
-import { beforeRating, whyItWaits } from '../goes-ahead.mjs';
+import { beforeRating, sumsNow, whyItWaits } from '../goes-ahead.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RATER = [process.env.ATTENTION_RATER_DIR, path.resolve(HERE, '../../../attention-rater')].find((d) => d && existsSync(path.join(d, 'scripts/apply-rule.mjs')));
@@ -129,6 +129,27 @@ for (const [what, [options, says]] of Object.entries(HELD)) {
     assert.match((await whyItWaits(folder(options))).join('\n'), says);
   });
 }
+
+test('waits for the person on what a specialist handed back in part, until their half is recorded and marked', { skip }, async () => {
+  const half = { specialist: 'security', outcome: 'cant-decide', decision: 'It stops by itself.', why: 'How many is a product choice.', date: '2026-12-15' };
+  const record = (dir, change) => rewrite(dir, 'review/provenance.yaml', (t) => { const p = YAML.parse(t); p[CHOICE] = change(p[CHOICE]); return YAML.stringify(p); });
+  const handedBack = /^workflow\.limits\.cancelled: the security specialist handed it back in part, and it isn't marked as decided by the person since$/;
+  const mark = (dir) => spawnSync(process.execPath, [path.join(RATER, 'scripts/mark-decided.mjs'), path.join(dir, 'review/attention.json'), '--item', CHOICE, '--provenance', path.join(dir, 'review/provenance.yaml'), '--reviewers-root', PEOPLE, '--wording', sumsNow(dir).get(CHOICE)], { encoding: 'utf8' });
+  // rated again after it was handed back, or still as it was when it went to the specialist
+  for (const rated of [{ ...rating('review'), specialist: 'security', specialistReview: { specialist: 'security', outcome: 'cant-decide', why: half.why, date: half.date } }, rating('review', 'security')]) {
+    const dir = folder({ rated: { [CHOICE]: rated }, answers: [{ note: CHOICE, verdict: 'accept' }] });
+    const waits = async () => { const why = await whyItWaits(dir); assert.equal(why.length, 1, why.join('\n')); return why[0]; };
+    record(dir, () => ({ origin: 'own', added: 'five at most', 'specialist-review': half }));
+    assert.match(await waits(), handedBack, 'an accept may be from before it came back');
+    assert.equal(mark(dir).status, 1, 'nobody decided it yet');
+    record(dir, (entry) => { const { added: _added, ...told } = toldEntry(entry, { quote: 'Five is fine.', date: '2026-12-16' }).entry; return told; });
+    assert.match(await waits(), /^workflow\.limits\.cancelled: /, 'not marked yet');
+    record(dir, (entry) => ({ ...entry, 'specialist-review': { ...half, outcome: 'decided' } }));
+    const marked = mark(dir);
+    assert.equal(marked.status, 0, marked.stderr);
+    assert.deepEqual(await whyItWaits(dir), []);
+  }
+});
 
 test('goes ahead with a finding rated Skip that turned out moot', { skip }, async () => {
   assert.deepEqual(await whyItWaits(folder({ findings: [FINDING], answers: [{ finding: 'too-many', outcome: 'It no longer applies.', status: 'moot' }] })), []);

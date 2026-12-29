@@ -11,7 +11,7 @@
 // dealt with, none rated above Skip only because an agent called it fixed or
 // moot), nothing is in
 // findings/, that review left nothing unchecked, nothing waits for a
-// specialist, every item of the contract is
+// specialist or was handed back by one, every item of the contract is
 // recorded and rated as it is now, each one rated Look or Maybe has been
 // decided by the person, and no entity that belonged to a tenant becomes shared
 // by all of them (every-tenant), or data that all of them have (global), without
@@ -185,9 +185,12 @@ export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null
   for (const key of new Set([...items, ...model.provenance.keys()])) {
     if (key.startsWith('finding:')) continue;
     const rating = view[`on:${key}`];
-    const waiting = rating?.specialistState && !['decided', 'agreed'].includes(rating.specialistState.state);
+    const specialist = rating?.specialistState;
+    const waiting = specialist && !['decided', 'agreed'].includes(specialist.state);
     if (!rating) why.push(`${key}: not rated`);
-    else if (waiting) why.push(`${key}: waits for the ${rating.specialist} specialist's decision, or for it to be approved`);
+    // an accept on the page doesn't settle it: it may be from before it was handed back
+    else if (specialist?.state === 'cant-decide') why.push(`${key}: the ${specialist.specialist} specialist handed it back${specialist.decision ? ' in part' : ''}, and it isn't marked as decided by the person since`);
+    else if (waiting) why.push(`${key}: waits for the ${specialist.specialist} specialist's decision, or for it to be approved`);
     else if (rating.page !== 'low' && !settled(key)) why.push(`${key}: rated ${rating.page === 'high' ? 'Look' : 'Maybe'}, and the person hasn't decided it`);
   }
   // a finding's own answers are what findingsNow went by

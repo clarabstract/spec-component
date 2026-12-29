@@ -198,13 +198,17 @@ What the person decides, and when:
   not worth a look goes ahead without them, listed in the summary.
   @spec(partly: "spec-pipeline:requirements.review.questions-together")
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
-- `rated-by-another`: it never rates its own items or the findings on
-  them. It has the attention-rater skill do that as a separate agent,
-  on another model when there is one. What goes to a specialist that
-  decides alone is settled there, without the person. Two things are
-  added to the reviewer's log: each rating the person corrects, and
-  each mistake in an item, or left as it was after a finding, that a
-  low rating let through. An item that was right and was built wrong
+- `rated-by-another`: it never rates its own items or the findings
+  on them. It has the attention-rater skill do that as a separate
+  agent, on another model when there is one. What goes to a
+  specialist that decides alone is settled there, without the
+  person, but for a part that is always the person's: the specialist
+  hands that back, and only their own words settle it. An item
+  somebody decided is marked so instead of rated again, and listed
+  for the person with the words that rests on. Two things are added
+  to the reviewer's log: each rating the person corrects, and each
+  mistake in an item, or left as it was after a finding, that a low
+  rating let through. An item that was right and was built wrong
   isn't one.
   @spec(partly: "spec-pipeline:requirements.review.security-goes-to-specialist")
   @spec(partly: "spec-pipeline:requirements.review.ratings-learn")
