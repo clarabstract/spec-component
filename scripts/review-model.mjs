@@ -14,6 +14,7 @@ import { acceptHolds } from 'review-viewer/finding-records.mjs';
 import { hasTradeoff, readTradeoff, tradeoffProblems } from 'review-viewer/tradeoff.mjs';
 import { parseLibraryApi, traceHelpers } from './library-api.mjs';
 import { MARKDOWN_KINDS, findMarkdownContracts, parseMarkdownContract, readSkillFrontmatter } from './markdown-contract.mjs';
+import { OWED, markOf, readOwed, unlisted } from './owed-checks.mjs';
 import { findUiContract, parseUiContract } from './ui-contract.mjs';
 import { findWorkflowContract, parseWorkflowContract } from './workflow-contract.mjs';
 
@@ -50,7 +51,7 @@ export function contractFiles(reader) {
     }
   };
   walk('spec');
-  for (const rel of ['review/provenance.yaml', 'review/findings.yaml', 'review/attention.json', FINDING_RATINGS.file, 'spec-locations.yaml', 'package.json']) if (reader.exists(rel)) out.push(rel);
+  for (const rel of ['review/provenance.yaml', 'review/findings.yaml', OWED, 'review/attention.json', FINDING_RATINGS.file, 'spec-locations.yaml', 'package.json']) if (reader.exists(rel)) out.push(rel);
   if (kindOf(reader) === 'skill' && reader.exists('SKILL.md')) out.push('SKILL.md');
   return out;
 }
@@ -184,7 +185,9 @@ function readRequirements(reader, lines) {
 // null when there is no findings file. `broken`: why the list can't be read
 // whole, in words for the reviewer; nothing in it goes ahead then on its
 // rating. `notChecked`: what the review couldn't check, so it isn't finished
-// while there is any. `run`: the sum of the file, which each review run replaces. `level`: its rating (review, maybe or
+// while there is any, but for those with `owed`, the mark that owed-checks.mjs
+// left: they wait for something. `missing`: the review doesn't say what it is.
+// `owedBefore`: marks of what this review doesn't list. `run`: the sum of the file, which each review run replaces. `level`: its rating (review, maybe or
 // skip), null when nobody has rated the findings as they are now.
 const KINDS = ['code', 'spec', 'plan'];
 const SEVERITIES = ['high', 'medium', 'low'];
@@ -245,8 +248,15 @@ function readFindings(reader, lines, names) {
     else notChecked.push({ what: said(n.what), on: on.map(said), why: said(n.why) });
   }
   // written before either was asked for, or by someone who left it out: the findings hold, and the review isn't finished
-  if (isObject(read) && raw['not-checked'] === undefined) notChecked.push({ what: 'something it may not mention', on: [], why: 'it has no not-checked list, which is [] when there is nothing' });
-  if (isObject(read) && raw.package == null) notChecked.push({ what: 'that it is about this package', on: [], why: 'it names no package' });
+  if (isObject(read) && raw['not-checked'] === undefined) notChecked.push({ what: 'something it may not mention', on: [], why: 'it has no not-checked list, which is [] when there is nothing', missing: true });
+  if (isObject(read) && raw.package == null) notChecked.push({ what: 'that it is about this package', on: [], why: 'it names no package', missing: true });
+  let marks = [];
+  try {
+    marks = readOwed(reader);
+  } catch (e) {
+    lines.push(e.message);
+  }
+  for (const n of notChecked) n.owed = n.missing ? null : markOf(marks, n);
   return {
     broken,
     run: textSum(JSON.stringify(plain(raw))), // the run as it reads, however the file is laid out
@@ -256,6 +266,7 @@ function readFindings(reader, lines, names) {
     date: reviewed.date == null ? null : String(reviewed.date instanceof Date ? reviewed.date.toISOString().slice(0, 10) : reviewed.date),
     findings,
     notChecked,
+    owedBefore: unlisted(marks, notChecked),
   };
 }
 

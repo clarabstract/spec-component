@@ -49,6 +49,7 @@
 // A finding that was logged, left as it is on purpose, holds only what is said
 // on it. The rest is for the reader, who gets every logged finding with
 // --show-verdicts, and a bare verdict on the item it is about is read as well.
+// A check that is owed (owed-checks.mjs) holds nothing, and is read beside too.
 //
 // A decision on a finding is in a file git never gets while the finding is
 // open, review/findings-provenance.yaml. Once the finding is settled, this
@@ -167,6 +168,11 @@ function exclude(dir, lines) {
 function keepOut(dir, file) {
   if (!ignored(dir, file)) exclude(dir, [file]);
   if (!ignored(dir, file) || tracked(dir, file)) throw new Error(`git doesn't ignore ${file}, which is about words that may describe an open weakness. Nothing was written or committed.`);
+}
+
+/** Has git leave a file out, in a folder that is in a repository. */
+export function leaveOutOfGit(dir, file) {
+  if (git(dir, ['rev-parse', '--is-inside-work-tree']).code === 0) keepOut(dir, file);
 }
 
 // What every run leaves in place in a repository: git ignores all of review/
@@ -415,7 +421,7 @@ function rules({ settled, unsettled, open, targets, requirements, named }) {
   };
 }
 const BESIDE = 'logged findings they were shown with';
-const besideName = (f) => `${f.finding} ${f.of}`;
+const besideName = (f) => `${f.finding ?? 'not-checked'} ${f.of}`;
 const BY_READER = 'left out by a reader: it stays out until it changes, or until --show-verdicts --take-back "<name>" shows it again';
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : isObject(v) && !(v instanceof Date) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
 const entrySum = (v) => createHash('sha256').update(JSON.stringify(sorted(v))).digest('hex');
@@ -624,7 +630,8 @@ function readRecords(dir, options) {
 // moot and aren't, with why; `open`: every finding that isn't settled, as
 // [{ id, breaks }], with `logged` for one left as it is and `unchecked` for
 // what the review couldn't check. Left out, it is not known. `logged`: what this
-// review and earlier ones left as it is, as loggedIn has it. `named`: the names
+// review and earlier ones left as it is, as loggedIn has it, and the checks that
+// are owed, which have `not-checked` instead of `finding`. `named`: the names
 // the ratings can be for, { scope, reviewer }, a list each. `show` and
 // `withText`: the two steps for words, with `takeBack` the names that a reader
 // left out before and that are shown again at the first, and `leaveOut` those
@@ -750,11 +757,16 @@ async function packageNow(dir) {
     if (broken.length) return out;
     out.logged = loggedIn(path.resolve(dir));
     for (const f of findings.filter((x) => x.logged && !out.logged.some((l) => l.finding === x.id && l.of === x.of))) out.logged.push({ finding: f.id, said: [f.what, f.breaks], of: f.of });
+    const { cantWait } = await import('./owed-checks.mjs');
+    const { notChecked, owedBefore } = model.findings;
+    const owed = new Set(notChecked.filter((n) => n.owed && !cantWait(path.resolve(dir), model, n, n.owed)));
+    for (const n of owed) out.logged.push({ 'not-checked': n.what, on: n.on, why: n.why, 'waits-for': n.owed['waits-for'], of: n.owed.of });
+    for (const m of owedBefore) out.logged.push({ 'not-checked': m.what, 'waits-for': m['waits-for'], of: m.of });
     out.settled = new Set(findings.filter((f) => f.settled).map((f) => f.id));
     out.unsettled = new Map(findings.filter((f) => f.unsettled).map((f) => [f.id, f.unsettled]));
     out.open = [
       ...findings.filter((f) => !f.settled).map((f) => ({ id: f.id, breaks: f.breaks, logged: f.logged && f.does === 'done' })), // not while the person's comment on it has no answer
-      ...model.findings.notChecked.flatMap(({ on }) => (on.length ? on : [null]).map((breaks) => ({ breaks, unchecked: true }))),
+      ...notChecked.flatMap((n) => (n.on.length ? n.on : [null]).map((breaks) => ({ breaks, ...(owed.has(n) ? { logged: true } : { unchecked: true }) }))),
     ];
   } catch {
     // what is missing says so
@@ -797,7 +809,10 @@ export async function runCli(argv, options) {
       if (result.detail) {
         console.log(result.detail.trimEnd());
         if (result.again.length) console.log(`LEFT OUT BEFORE by a reader, and among the words above again. Look at these first:\n${result.again.map((l) => `  ${l}`).join('\n')}`);
-        if (now.logged?.length) console.log(`LOGGED what was found and left as it is. Leave out every entry above that describes one:\n${need('yaml').stringify(now.logged, { lineWidth: 0 }).trimEnd()}`);
+        for (const [says, list] of [
+          ['LOGGED what was found and left as it is. Leave out every entry above that describes one', now.logged?.filter((l) => l.finding)],
+          ["OWED what the review couldn't check yet. Leave out every entry above that says so, or that describes a weakness it could have found", now.logged?.filter((l) => !l.finding)],
+        ]) if (list?.length) console.log(`${says}:\n${need('yaml').stringify(list, { lineWidth: 0 }).trimEnd()}`);
       }
       console.log(result.detail ? `SHOWN ${SHOWN} (nothing was committed)` : 'SHOWN (no words to read: nothing was committed)');
       return 0;

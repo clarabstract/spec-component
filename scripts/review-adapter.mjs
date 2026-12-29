@@ -16,11 +16,12 @@ import { folderReader } from 'review-viewer/readers.mjs';
 import { contractDoc } from './review-doc.mjs';
 import { FINDING_RATINGS, SpecLoadError, checkTradeoffs, contractFiles, keptFiles, kindOf, loadContract } from './review-model.mjs';
 import { classifyChanges } from './breaking-changes.mjs';
+import { OWED } from './owed-checks.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILLS_DIR = path.resolve(SKILL_DIR, '..');
 const fwd = (p) => p.replace(/\\/g, '/');
-const STATE = /^(spec\/|review\/((provenance|findings|findings-provenance)\.yaml|(findings-)?attention\.json)$|spec-locations\.yaml$|package\.json$|SKILL\.md$)/;
+const STATE = /^(spec\/|review\/((provenance|findings|findings-provenance|owed-checks)\.yaml|(findings-)?attention\.json)$|spec-locations\.yaml$|package\.json$|SKILL\.md$)/;
 
 export default docAdapter({
   name: 'spec-component',
@@ -45,7 +46,7 @@ export default docAdapter({
   partOf: (model) => model.slices.map((s) => /^spec\/plan\/([^/]+)$/.exec(s.folder)?.[1]).filter(Boolean),
 
   files: {
-    watch: ['spec/**', 'review/provenance.yaml', 'review/findings.yaml', 'review/findings-provenance.yaml', 'review/attention.json', FINDING_RATINGS.file, 'spec-locations.yaml', 'package.json', 'SKILL.md'],
+    watch: ['spec/**', 'review/provenance.yaml', 'review/findings.yaml', 'review/findings-provenance.yaml', OWED, 'review/attention.json', FINDING_RATINGS.file, 'spec-locations.yaml', 'package.json', 'SKILL.md'],
     state: (rel) => STATE.test(rel),
     snapshot: (reader) => contractFiles(reader),
     kept: (reader) => keptFiles(reader),
@@ -62,7 +63,7 @@ export default docAdapter({
   doc: contractDoc,
   // breaking-change verdicts in the "what changed" view (breaking-changes.mjs)
   classify: (oldReader, newReader, dir) => classifyChanges(oldReader, newReader, dir).changes,
-  codeFiles: [new URL('./review-doc.mjs', import.meta.url), new URL('./review-model.mjs', import.meta.url), new URL('./lifecycle-diagram.mjs', import.meta.url), new URL('./library-api.mjs', import.meta.url), new URL('./markdown-contract.mjs', import.meta.url), new URL('./ui-contract.mjs', import.meta.url), new URL('./workflow-contract.mjs', import.meta.url), new URL('./contract-checks.mjs', import.meta.url), new URL('./breaking-changes.mjs', import.meta.url)],
+  codeFiles: [new URL('./review-doc.mjs', import.meta.url), new URL('./review-model.mjs', import.meta.url), new URL('./owed-checks.mjs', import.meta.url), new URL('./lifecycle-diagram.mjs', import.meta.url), new URL('./library-api.mjs', import.meta.url), new URL('./markdown-contract.mjs', import.meta.url), new URL('./ui-contract.mjs', import.meta.url), new URL('./workflow-contract.mjs', import.meta.url), new URL('./contract-checks.mjs', import.meta.url), new URL('./breaking-changes.mjs', import.meta.url)],
 
   answerer: {
     readFirst: (dir) => `You are a new session and know only what is on disk. Before answering, read the contract in ${fwd(path.join(dir, 'spec'))} (drafts shadow their finals), the provenance record ${fwd(path.join(dir, 'review', 'provenance.yaml'))}, for a question on a finding the decisions on open findings in ${fwd(path.join(dir, 'review', 'findings-provenance.yaml'))} if it's there, and ${fwd(path.join(SKILL_DIR, 'SKILL.md'))} with the reference for the component's kind in ${fwd(path.join(SKILL_DIR, 'references'))}.`,

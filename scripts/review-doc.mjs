@@ -9,6 +9,7 @@
 import { fieldsSaid } from 'review-viewer/review-doc.mjs';
 import { hasTradeoff, readTradeoff, tradeoffFields, tradeoffWording } from 'review-viewer/tradeoff.mjs';
 import { lifecycleDiagram } from './lifecycle-diagram.mjs';
+import { inWords } from './owed-checks.mjs';
 import { isMobileRule } from './ui-contract.mjs';
 import { SUPPORTING, within } from './workflow-contract.mjs';
 
@@ -978,6 +979,8 @@ function findingsSection(model, holders) {
   const r = model.findings;
   if (!r) return null;
   const list = [...r.findings].sort((a, b) => rankOf(a) - rankOf(b) || SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+  const unchecked = r.notChecked.filter((n) => !n.owed);
+  const owed = [...r.notChecked.map((n) => n.owed).filter(Boolean), ...r.owedBefore];
   const when = [r.mode === 'code' ? 'the code against the contract' : r.mode === 'spec' ? 'the contract against its slices' : null, r.commit ? `at \`${r.commit}\`${r.dirty ? ' with uncommitted changes' : ''}` : null, r.date].filter(Boolean).join(', ');
   return {
     key: 'findings',
@@ -989,7 +992,7 @@ function findingsSection(model, holders) {
       ? `spec-reviewer\u2019s findings can\u2019t all be read, so nothing here goes ahead on its rating until they are put right: ${r.broken.join('; ')}.`
       : list.length
       ? `spec-reviewer checked ${when || 'this component'}. Each finding is agreed unless you dismiss it: dismiss the ones that aren't problems, then tick List approved. ${list.some((f) => f.level) ? 'Those rated Skip go ahead without waiting for that. ' : ''}A comment on a finding gets an answer before anything else is done there.`
-      : `spec-reviewer checked ${when || 'this component'} and found nothing.`)}${r.broken.length || !r.notChecked.length ? '' : ` It isn\u2019t finished: it couldn\u2019t check ${r.notChecked.map((n) => `${n.what} (${n.why})`).join('; ')}.`}`,
+      : `spec-reviewer checked ${when || 'this component'} and found nothing.`)}${r.broken.length || !unchecked.length ? '' : ` It isn\u2019t finished: it couldn\u2019t check ${unchecked.map((n) => `${n.what} (${n.why})`).join('; ')}.`}${owed.length ? ` Still to be checked later: ${owed.map(inWords).join('; ')}.` : ''}`,
     blocks: GROUPS.map(([kind, text]) => [kind, text, list.filter((f) => f.kind === kind)]).filter(([, , fs]) => fs.length).map(([kind, text, fs]) => ({
       block: 'items', group: 'level', noun: 'findings', title: KIND_WHY[kind].title, text: text([...new Set(fs.map((f) => f.solution).filter(Boolean))]),
       items: fs.map((f) => findingItem(model, f, holders)),

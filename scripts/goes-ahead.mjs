@@ -10,7 +10,8 @@
 // (review/findings.yaml is from a review of the contract, and every finding is
 // dealt with, none rated above Skip only because an agent called it fixed or
 // moot), nothing is in
-// findings/, that review left nothing unchecked, nothing waits for a
+// findings/, that review left nothing unchecked but what is owed
+// (owed-checks.mjs), nothing waits for a
 // specialist, what one handed back whole was decided by the person since, and
 // where it decided its own half the rest was rated since, every item of the contract is
 // recorded and rated as it is now, each one rated Look or Maybe has been
@@ -33,7 +34,8 @@
 // It can't see whether a fix made since the review is due another one: that
 // is the "How many reviews" rule of project-orchestrator.
 //
-// Prints GOES AHEAD (exit 0), or WAITS and a line for each reason (exit 3).
+// Prints GOES AHEAD (exit 0), or WAITS and a line for each reason (exit 3),
+// and after either an OWED line for each check that is owed.
 // --before-rating prints NOTED, and a line for each item to be rated. --sums
 // prints a line for each item.
 // Exit 2 on a usage error, 1 when the package can't be read.
@@ -52,6 +54,7 @@ import { resolveReviewer } from 'review-viewer/reviewer.mjs';
 import { selectReview } from 'review-viewer/select-review.mjs';
 import { NOTED } from './commit-records.mjs';
 import { findingStanding } from './finding-standing.mjs';
+import { cantWait, inWords } from './owed-checks.mjs';
 import { isInContract, itemNames, itemSums, nextGone } from './item-sums.mjs';
 import adapter from './review-adapter.mjs';
 
@@ -181,7 +184,10 @@ export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null
   if (!model.findings) why.push('its review isn\'t finished: there is no review/findings.yaml');
   else {
     if (model.findings.mode !== 'spec') why.push('review/findings.yaml isn\'t from a review of the contract');
-    for (const n of model.findings.notChecked) why.push(`its review isn't finished: it couldn't check ${n.what} (${n.why})`);
+    for (const n of model.findings.notChecked) {
+      const held = n.owed && cantWait(dir, model, n, n.owed, { reviewersRoot, reviewer, env });
+      if (!n.owed || held) why.push(`its review isn't finished: it couldn't check ${n.what} (${n.why})${held ? `. It is marked as owed, but ${held}` : ''}`);
+    }
     const now = await findingStanding(dir, { reviewersRoot, reviewer, env });
     why.push(...now.broken, ...now.problems);
     for (const f of now.findings) if (!['done', 'dismissed'].includes(f.does) || f.unanswered) why.push(`finding ${f.id}: ${f.does === 'go' ? 'still to be worked on' : f.why}`);
@@ -230,6 +236,15 @@ export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null
   return [...new Set(why)];
 }
 
+/** The checks that are owed, a line each, without those that can't wait after all. */
+export function owedChecks(folder, options = {}) {
+  const dir = path.resolve(folder);
+  const { model } = adapter.load(dir);
+  if (!model.findings) return [];
+  const { notChecked, owedBefore } = model.findings;
+  return [...notChecked.filter((n) => n.owed && !cantWait(dir, model, n, n.owed, options)).map((n) => n.owed), ...owedBefore].map(inWords);
+}
+
 if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
   let parsed;
   try {
@@ -249,7 +264,7 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
       console.log([`NOTED what is about to be rated, in ${NOTED}`, ...listed(beforeRating(parsed.positionals[0]))].join('\n'));
     } else {
       const why = await whyItWaits(parsed.positionals[0], { modify, reviewersRoot, reviewer });
-      console.log(why.length ? `WAITS\n${why.map((w) => `  ${w}`).join('\n')}` : 'GOES AHEAD');
+      console.log([...(why.length ? ['WAITS', ...why.map((w) => `  ${w}`)] : ['GOES AHEAD']), ...owedChecks(parsed.positionals[0], { reviewersRoot, reviewer }).map((o) => `OWED ${o}`)].join('\n'));
       process.exitCode = why.length ? 3 : 0;
     }
   } catch (e) {

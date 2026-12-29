@@ -165,12 +165,17 @@ What the person decides, and when:
 - `goes-ahead-alone`: a contract doesn't wait when its checks pass,
   its review is finished with every finding settled and nothing left
   unchecked, everything in it is rated as not worth a look or was
-  decided by the person, and nothing waits for a specialist. An item
-  counts as rated only as it reads now. A slice or a copied contract
-  that changed since asks for a new look too. The person is told, and
-  can still object. Three things always wait for them: a question
-  without an answer, a break they haven't agreed to, and the first
-  time the contract would be published.
+  decided by the person, and nothing waits for a specialist. A check
+  that can't be made yet, such as one that needs a tool nobody built,
+  may be marked as owed, with what it waits for, when whoever runs
+  this skill says so. It then holds nothing up, and is listed until it
+  was made. One that touches who can see or do what, or that could
+  lose data, may be owed only when a specialist that decides alone or
+  the person agrees. An item counts as rated only as it reads now. A
+  slice or a copied contract that changed since asks for a new look
+  too. The person is told, and can still object. Three things always
+  wait for them: a question without an answer, a break they haven't
+  agreed to, and the first time the contract would be published.
   @spec(partly: "spec-pipeline:requirements.approve.before-next-stage")
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
 - `contract-comes-first`: asked for a new feature or for any other
@@ -198,20 +203,19 @@ What the person decides, and when:
   not worth a look goes ahead without them, listed in the summary.
   @spec(partly: "spec-pipeline:requirements.review.questions-together")
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
-- `rated-by-another`: it never rates its own items or the findings
-  on them. It has the attention-rater skill do that as a separate
-  agent, on another model when there is one. What goes to a
-  specialist that decides alone is settled there, without the
-  person, but for a part that is always the person's: the specialist
-  hands that back, and it is rated by itself, so the person is asked
-  only when it is worth a look. What a specialist hands back whole,
-  only the person's own words since then settle. An item
-  somebody decided is marked so instead of rated again, and listed
-  for the person with the words that rests on. Two things are added
-  to the reviewer's log: each rating the person corrects, and each
-  mistake in an item, or left as it was after a finding, that a low
-  rating let through. An item that was right and was built wrong
-  isn't one.
+- `rated-by-another`: it never rates its own items or the findings on
+  them. It has the attention-rater skill do that as a separate agent,
+  on another model when there is one. What goes to a specialist that
+  decides alone is settled there, without the person, but for a part
+  that is always the person's: the specialist hands that back, and it
+  is rated by itself, so the person is asked only when it is worth a
+  look. What a specialist hands back whole, only the person's own
+  words since then settle. An item somebody decided is marked so
+  instead of rated again, and listed for the person with the words
+  that rests on. Two things are added to the reviewer's log: each
+  rating the person corrects, and each mistake in an item, or left as
+  it was after a finding, that a low rating let through. An item that
+  was right and was built wrong isn't one.
   @spec(partly: "spec-pipeline:requirements.review.security-goes-to-specialist")
   @spec(partly: "spec-pipeline:requirements.review.ratings-learn")
 - `findings-that-go-ahead`: a reviewer's finding is worked on without
@@ -233,12 +237,12 @@ What the person decides, and when:
   history, beside the contract. What is written in words goes in once
   an agent has read it and found no weakness that is still there, and
   never while the last review has a finding open or something it
-  couldn't check. A small finding left on purpose holds back only what
-  is said on it. The rest, what is said on the item it is about
-  included, goes in once an agent that didn't write it has read it
-  beside the findings left that way, without the entries that describe
-  one. Until then it is only in
-  the package's folder, with no history. Nothing but
+  couldn't check that isn't owed. A small finding left on purpose
+  holds back only what is said on it. The rest, what is said on the
+  item it is about included, goes in once an agent that didn't write
+  it has read it beside the findings left that way and the checks that
+  are owed, without the entries that describe one. Until then it is
+  only in the package's folder, with no history. Nothing but
   `commit-records.mjs` below commits a file in `review/`, and whoever
   works in the package commits by naming files, never everything that
   changed. The block in the component's `CLAUDE.md` says that too, and
@@ -356,7 +360,8 @@ wherever the skill is, and works through a link to that folder too:
   in, for someone to read, and commits nothing. `--with-text` then
   commits those, if they still read the same. No words are among them
   while the last review has a finding open or something it couldn't
-  check, or when there is no finished review. A finding that was
+  check that isn't owed, or when there is no finished review. What is
+  owed is printed with the words, for the reader. A finding that was
   `logged` holds back only what is said on it. The script knows of no
   other weakness, so whoever reads the words names each entry that
   describes one that is still there with `--leave-out`. It stays out
