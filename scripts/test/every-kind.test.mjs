@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { folderReader } from 'review-viewer/readers.mjs';
 import { classifyChanges } from '../breaking-changes.mjs';
+import { sumsNow } from '../goes-ahead.mjs';
 import adapter from '../review-adapter.mjs';
 import { COMPONENT_KINDS, kindOf } from '../review-model.mjs';
 
@@ -86,6 +87,13 @@ const temp = () => {
 };
 
 // A copy of a kind's package with a finding on it and ratings for one item.
+function setRating(dir, key, change) {
+  const file = path.join(dir, 'review/attention.json');
+  const ratings = JSON.parse(readFileSync(file, 'utf8'));
+  Object.assign(ratings.items[key], change);
+  writeFileSync(file, JSON.stringify(ratings));
+}
+
 function packageOf(c) {
   const dir = path.join(temp(), 'pkg');
   cpSync(c.from, dir, { recursive: true });
@@ -101,6 +109,7 @@ function packageOf(c) {
     version: 1, reviewer: 'tester', skill: 'spec-component', scope: 'pkg', rated: '2026-12-14',
     items: { [c.choice]: { factors: { decided: factor('no'), uncertainty: factor('low'), impact: factor('low'), leverage: factor('low') }, specialist: null, level: 'skip', route: 'reviewer', step: 4 } },
   }));
+  setRating(dir, c.choice, { of: sumsNow(dir).get(c.choice) });
   return dir;
 }
 
@@ -172,7 +181,13 @@ for (const [kind, c] of Object.entries(CASES)) {
       assert.ok(html.includes(c.kicker));
       // rated like any other item, so the Review and Skip views filter it
       const escaped = c.choice.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      for (const at of ['on', 'note']) assert.match(html, new RegExp(`data-target="${at}:${escaped}"[^>]*data-attention="low"`));
+      const drawn = (page, level) => { for (const at of ['on', 'note']) assert.match(page, new RegExp(`data-target="${at}:${escaped}"[^>]*data-attention="${level}"`)); };
+      drawn(html, 'low');
+      // a Skip made of another text doesn't count, and a higher level stays
+      for (const [level, shown] of [['skip', 'normal'], ['review', 'high']]) {
+        setRating(dir, c.choice, { level, of: 'AAAAAAAAAAAAAAAA' });
+        drawn(adapter.render(adapter.load(dir).model, {}), shown);
+      }
       // the finding links to the item it breaks
       const item = targets.items.find((i) => i.on === c.choice);
       assert.match(html, new RegExp(`<dt>Affects</dt><dd><a class="ref" href="#${item.dom}">`));
