@@ -57,9 +57,12 @@ export async function findingStanding(folder, { reviewersRoot = null, reviewer =
   const view = rater ? attentionView(ratings, stored, { targetOf: att.targetOf, rate: rater.rate, provenance: findingDecisions(dir, att, judge), judge }) : {};
   const answers = markOutdated(targets, stored, view, dismissals);
   const breaks = new Map(model.findings.findings.map((f) => [f.id, f.breaks ?? null]));
+  const low = new Set(model.findings.findings.filter((f) => f.severity === 'low').map((f) => f.id));
   return {
     ...now,
-    findings: now.findings.map((f) => {
+    findings: now.findings.map((was) => {
+      // the outcome command refuses this, and answers.yaml can be written without it
+      const f = was.logged && !low.has(was.id) ? { ...was, finished: false, logged: false, does: 'wait', why: 'left as it is, which only a finding of low severity can be' } : was;
       const done = f.finished && !f.logged;
       const why = done ? unsettled(f.id, answers, view[`finding:${f.id}`]) : null;
       return { ...f, breaks: breaks.get(f.id) ?? null, settled: done && !why, unsettled: why };

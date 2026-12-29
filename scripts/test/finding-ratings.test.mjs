@@ -189,11 +189,11 @@ test('only a finding that counts as logged lets the other words in', () => {
   assert.match(kept, /words on its item/);
   assert.doesNotMatch(out, /small|rare/, 'nor what is said on the finding');
 
-  // the same finding, in other words or rated higher
+  // the same finding, in other words, rated higher or no small one
   const file = path.join(dir, 'review/provenance.yaml');
   writeFileSync(file, readFileSync(file, 'utf8').replace('words on no item', 'new words on no item'));
   assert.match(words(), /new words on no item/);
-  for (const next of [folder({ found: [f('small', 'spec', 'low', { text: 'It is worse.' }), f('done', 'spec', 'low')], rated: { small: 'skip', done: 'skip' } }), folder({ found: [f('small', 'spec', 'low'), f('done', 'spec', 'low')], rated: { small: 'look', done: 'skip' } })]) {
+  for (const next of [folder({ found: [f('small', 'spec', 'low', { text: 'It is worse.' }), f('done', 'spec', 'low')], rated: { small: 'skip', done: 'skip' } }), folder({ found: [f('small', 'spec', 'low'), f('done', 'spec', 'low')], rated: { small: 'look', done: 'skip' } }), folder({ found: [f('small', 'spec', 'high'), f('done', 'spec', 'low')], rated: { small: 'skip', done: 'skip' } })]) {
     for (const name of ['findings.yaml', 'findings-attention.json']) cpSync(path.join(next, 'review', name), path.join(dir, 'review', name));
     assert.doesNotMatch(words(), /words on/);
   }

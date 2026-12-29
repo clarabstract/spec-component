@@ -122,6 +122,7 @@ const HELD = {
   'an agent called a finding moot that was rated Look': [{ findings: [FINDING], findingLevel: 'review', answers: [{ finding: 'too-many', outcome: 'It no longer applies.', status: 'moot' }] }, /finding too-many: an agent called it moot, and it was rated Look/],
   'an agent called it moot after the person agreed with it': [{ findings: [FINDING], findingLevel: 'review', answers: [{ finding: 'too-many', verdict: 'accept', outcome: 'It no longer applies.', status: 'moot' }] }, /finding too-many: an agent called it moot/],
   'an agent fixed a finding rated Look that nobody agreed with': [{ findings: [FINDING], findingLevel: 'review', answers: [{ finding: 'too-many', outcome: 'It is five now.', status: 'fixed' }] }, /finding too-many: an agent called it fixed, and it was rated Look: the person agrees/],
+  'a finding that is not small was logged by hand': [{ findings: [{ ...FINDING, severity: 'high' }], answers: [{ finding: 'too-many', outcome: 'It can wait.', status: 'logged' }] }, /^finding too-many: left as it is, which only a finding of low severity can be$/],
   'it was rated for someone else': [{ reviewer: 'other' }, /made for other, and the reviewer is tester/],
 };
 for (const [what, [options, says]] of Object.entries(HELD)) {
@@ -179,6 +180,10 @@ test('goes ahead with what a specialist handed back whole once the person decide
   const since = { ...rating('review'), specialist: 'security', specialistReview: block };
   assert.deepEqual(await whyItWaits(answered('2026-12-15', { rated: since })), [], 'marked after it was rated as handed back');
   assert.match((await whyItWaits(answered('2026-12-16', { kept: null }))).join(), /waits for the security specialist's decision.*put its specialist-review block back in the record/);
+});
+
+test('goes ahead with a small finding that was logged', { skip }, async () => {
+  assert.deepEqual(await whyItWaits(folder({ findings: [FINDING], answers: [{ finding: 'too-many', outcome: 'It can wait.', status: 'logged' }] })), []);
 });
 
 test('goes ahead with a finding rated Skip that turned out moot', { skip }, async () => {
