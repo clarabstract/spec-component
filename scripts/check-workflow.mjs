@@ -14,8 +14,8 @@
 // access list with a role that may call it, and nothing is on the list that
 // no step uses, and nothing it may write is what runs workflows), Portable (nothing names a place on one computer), Repeat
 // (a step that changes something says why running it again is all right, and
-// what a later run needs isn't kept in a file), Limits (each such step has
-// one), Claude (what its answers may lead to, and whether others can have
+// what a later run needs isn't kept in a file), Limits (one is on a step
+// that changes something), Claude (what its answers may lead to, and whether others can have
 // written what it reads), Fails, Coverage, Nothing
 // extra, Slices, Findings, Width and Provenance.
 //
@@ -439,14 +439,11 @@ for (const step of of('step')) {
 
 // ---- What holds for the whole run --------------------------------------------------------
 
-const limited = new Set();
 for (const l of of('limit')) {
   for (const step of named(l.fields.of, `of of ${l.name}`, ['step'], 'a step')) {
-    limited.add(step.name);
     if (!changing.has(step.name)) error('Limits', `${l.name} limits ${step.name}, which changes nothing`, file, l.line);
   }
 }
-for (const name of changing) if (!limited.has(name)) error('Limits', `${name} changes something, and no limit says how much one run may change`, file, byName.get(name).line);
 
 const putIn = /** something is written there, so it has to be allowed */ (item, needs) => {
   for (const need of needs) {

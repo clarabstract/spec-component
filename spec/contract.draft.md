@@ -319,12 +319,13 @@ What a workflow's contract always says:
   does when something fails.
   @spec(partly: "spec-pipeline:requirements.workflows.failure-noticed")
   @spec(partly: "spec-pipeline:requirements.workflows.nothing-leaks")
-- `workflow-limits`: the most that one start may change, all its tries
-  together. A change that a later try makes again counts once. A run
-  about to go over changes nothing more and ends as `over-limit`. The
-  format names the two things a program can count on being given for
-  this, wherever it runs: when its start was due, and a file for the
-  start's count. A program without the one it needs changes nothing.
+- `workflow-limits`: a workflow needs no limit on how much a run may
+  change, and its contract doesn't ask for one. The agent may suggest
+  one, for a component of any kind, only where one bad input could do
+  real harm in bulk and stopping costs next to nothing. A workflow
+  that has one counts what each try changes by itself. A run about to
+  go over changes nothing more, ends as `over-limit`, and the person
+  is told.
   @spec(partly: "spec-pipeline:requirements.workflows.big-changes-stop")
 - `workflow-claude`: for each step where Claude judges something, all
   it is given, every answer it may give and what each leads to, and

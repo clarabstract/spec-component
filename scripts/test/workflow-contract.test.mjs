@@ -166,7 +166,6 @@ const REFUSED = {
   'a home folder': [[['what: Where the list of rooms is.', 'what: Where it is, such as ~/rooms.txt.']], /Portable: ~\/rooms\.txt\S* is a place/],
   "a file's own path": [[['at: needs.settings.ROOM_LIST', 'at: needs.secrets.BOOKING_KEY']], /References: at of .* names the setting that says where it is/],
   'a change with no word on a repeat': [[['    repeat:\n      is: accepted\n      because: >\n        A run that dies between sending and noting it asks once more.\n', '']], /Repeat: workflow\.steps\.ask-desk changes something, so repeat says why/],
-  'a change without a limit': [[['of: steps.ask-desk', 'of: steps.judge-reply']], /Limits: workflow\.steps\.ask-desk changes something, and no limit/],
   'a limit on a step that changes nothing': [[['of: steps.ask-desk', 'of: [steps.ask-desk, steps.read-replies]']], /Limits: workflow\.limits\.asked limits workflow\.steps\.read-replies, which changes nothing/],
   'progress kept in a file': [[['kept-in: needs.outside.desk-chat', 'kept-in: needs.files.room-list']], /Repeat: .* is kept in needs\.files\.room-list/],
   'nothing said of a bad answer': [[['      bad-answer:\n        does: >\n          The booking stays, and the next start reads the reply again.\n        run: carries-on\n', '']], /Fails: workflow\.steps\.judge-reply asks Claude, so fails says what the run does on a bad-answer/],
@@ -286,6 +285,12 @@ test('asks for a look at what it takes on the word of whoever wrote the contract
   assert.equal(asked.status, 0, asked.out);
   assert.match(asked.out, /Claude: .*not-needed waits for workflow\.asks\.keep-booking: check by hand that only the person can answer there, that the question is about deletes-for-good, and that what happens meanwhile doesn't do it already/);
   assert.doesNotMatch(check(['effects: tells-the-person', 'effects: tells-the-person\n          only-after: asks.keep-booking']).out, /waits for .*check by hand/);
+});
+
+test('no limit is asked for, whatever a step changes', () => {
+  const text = readFileSync(path.join(FIXTURE, 'spec/workflow.yaml'), 'utf8');
+  const limits = /^limits:\n(?: .*\n)+/m.exec(text)[0];
+  assert.doesNotMatch(check([limits, '']).out, /Limits:/);
 });
 
 test('what every workflow has to have needs no requirement of its own', () => {

@@ -4,7 +4,7 @@
 
 How [SKILL.md](../SKILL.md)'s flow applies to a component of kind `workflow`: work that starts by itself, with nobody there to see it fail. The contract is when it runs, what it may reach, what each step does and may change, what happens when it goes wrong, and what the person hears about. It's exact enough to run the workflow against fakes, normally, twice, killed halfway and with each failure, and say whether it does what it should.
 
-A workflow is an ordinary program that does its work and exits. The contract never names what runs it. It uses only what a scheduler on a computer and a cloud job runner both have: a schedule, a time limit, trying a whole run again, and settings. The three values a program may need about [the start it belongs to](#which-start-a-run-belongs-to) are the same everywhere, by name. Making up missed starts, running one again that was cut off, dropping a late one and skipping one that falls due during a run are the runner's work, and some runners can't do them, so the program has to stay correct without any of it.
+A workflow is an ordinary program that does its work and exits. The contract never names what runs it. It uses only what a scheduler on a computer and a cloud job runner both have: a schedule, a time limit, trying a whole run again, and settings. The two values a program may need about [the start it belongs to](#which-start-a-run-belongs-to) are the same everywhere, by name. Making up missed starts, running one again that was cut off, dropping a late one and skipping one that falls due during a run are the runner's work, and some runners can't do them, so the program has to stay correct without any of it.
 
 **Not in it, ever:** the runner's name or its configuration, a path or address on one computer, a credential, or how the program is built.
 
@@ -132,12 +132,6 @@ steps:
         does: The replies not reached are left for the next try.
         run: fails
     serves: room-booking:requirements.holds.released-by-reply
-limits:
-  cancelled:
-    counts: The bookings one run cancels.
-    at-most: 5
-    of: steps.judge-reply
-    serves: room-booking:requirements.run.not-all-at-once
 failures:
   no-replies:
     when: The mailbox or the bookings couldn't be read.
@@ -160,7 +154,7 @@ A **time** is a whole number and a unit: `90s`, `20m`, `6h`, `2d`. A **reference
 | `starts.begins-within` | With `once` or `retries` | How long after a start was due a try of it may still begin, whether the start was missed, cut off or failed. Later than that it's dropped |
 | `starts.input-good-for` | With `once` or `retries` | How long what a try has read may still be used by a later try of the same start: a time counted from when it was read, `always`, or `one-try`. While it's good, the later try [goes on](#going-on-or-starting-over) from there. Otherwise it starts over with fresh data |
 | `time-limit.at-most` | Yes | When one try is stopped, with everything it started. It then counts as failed |
-| `retries.times`, `retries.after` | With `retries` | How many more times a failed run is tried, whole, and how long after it ended. If the computer slept, went off or the runner was down in between, that time counts from when the runner is back. A run stopped by a limit on changes (`over-limit`) is never tried again |
+| `retries.times`, `retries.after` | With `retries` | How many more times a failed run is tried, whole, and how long after it ended. If the computer slept, went off or the runner was down in between, that time counts from when the runner is back. A run stopped by a [limit](#limits) (`over-limit`) is never tried again |
 | `finished-by.within` | Yes | How long after a start a run has to have finished. If none has, the person is told, even when the computer or the runner is off. A run that failed and was reported counts as finished. It counts from when the run was due, so it's at least `begins-within` plus `time-limit.at-most`, or the time limit alone without `begins-within`. A run of a later start ends the silence too, so with a time longer than the shortest one between two starts, nobody hears of a single start that was dropped or skipped |
 
 A start that falls due while an earlier one is under way, the waits between its tries included, is always skipped, so there's no field for it.
@@ -175,8 +169,8 @@ A start is **missed** when it fell due while the computer was off or asleep or t
 | Cut off | The start is run once more, as soon as the runner is back | It counts as a failure like any other: tried again when `retries` leaves a try, and otherwise the start has failed |
 
 - **The run after a cut-off is besides the tries.** It uses up none of `retries.times` and doesn't wait for `retries.after`. A start gets one at most: cut off again, that's a failure like any other.
-- **It's another try of the same start,** with the same [`WORKFLOW_START` and count file](#which-start-a-run-belongs-to). So what the cut-off run changed counts towards the limits, once.
-- **A later start takes over.** When `once` makes up a start that was missed since, that one run is for the earlier start too, which gets no other and ends as `interrupted`, or as its last try failed. The person isn't told of the earlier one, unless the later one fails too, and then the message is the later one's. The earlier start's count file is closed: the later one begins with an empty one and its limits in full.
+- **It's another try of the same start,** with the same [`WORKFLOW_START` and saved folder](#which-start-a-run-belongs-to).
+- **A later start takes over.** When `once` makes up a start that was missed since, that one run is for the earlier start too, which gets no other and ends as `interrupted`, or as its last try failed. The person isn't told of the earlier one, unless the later one fails too, and then the message is the later one's. The earlier start's saved folder is deleted, and the later one begins with an empty one.
 - **Nothing begins later than `begins-within`.** A missed start that's too old is dropped, and `finished-by` tells the person when that leaves a silence. A further try that would begin too late, after a cut-off or a failure, is dropped too: the start has then failed as its last try did, and the person is told.
 
 **`begins-within` is one field because it's one question:** how long after its time is this work still worth beginning? The answer doesn't depend on what held it up. There's no usual value. Take it from what the workflow is for: a morning reminder is pointless after an hour or two, and a nightly clean-up can run whenever the computer is back. Propose one with what it's for as the reason, and record it as your own. It's a question for the person only when it's a real choice: when either answer could be right and they'd notice which.
@@ -199,7 +193,6 @@ What an author makes sure of, with `once` or `retries`:
 
 - each `repeat` still holds as late as `begins-within`. A service that refuses the same key for an hour only makes a repeat safe for an hour;
 - a program that finds nothing saved, or something it can't use, starts over and is still right. Some runners can't keep the folder;
-- the lines in the count file name each change the same way in every try, so that one made again is counted once. A limit then needs no room for further tries, only for one line that was [cut short](#which-start-a-run-belongs-to);
 - with `once`, a run finishes what an earlier start that was cut off left half done. It's another start, with another `WORKFLOW_START`, so a key that names the start doesn't match what the earlier one did;
 - a step that looks back does so from `WORKFLOW_START`, not from the moment it runs, wherever a late run would otherwise miss or repeat something.
 
@@ -253,23 +246,16 @@ A program that has to be put on each computer is one more thing that can be miss
 
 ### Which start a run belongs to
 
-A run is one try of one start, and a start can have several: with `retries` a failed run is tried again, on some runners on another computer, and with `missed: once` one that was cut off is run once more. Whatever runs the workflow gives every try these three, as environment variables. They're in no contract, because every program can count on them, and no setting or secret has a name that starts with `WORKFLOW_`.
+A run is one try of one start, and a start can have several: with `retries` a failed run is tried again, on some runners on another computer, and with `missed: once` one that was cut off is run once more. Whatever runs the workflow gives every try these two, as environment variables. They're in no contract, because every program can count on them, and no setting or secret has a name that starts with `WORKFLOW_`.
 
 | Name | Holds |
 | --- | --- |
 | `WORKFLOW_START` | When the start was due, in UTC, such as `2027-01-04T05:30:00Z`. Every try of a start has the same one, and no two starts of a workflow do. For missed starts made up in one run it's when the last of them was due, and for one asked for by hand, when that was |
-| `WORKFLOW_COUNT_FILE` | The path of a file kept for this start alone. It's always there, empty for the first try, and a program only adds lines to it. Each later try finds every line the earlier ones added, as it was written, also when they were cut off and when they ran on another computer. It's gone once the start is over |
 | `WORKFLOW_SAVED_FOLDER` | The path of a folder kept for this start alone, for [going on](#going-on-or-starting-over) with what was read. It's always there, and empty for the first try. Each later try finds what the earlier ones saved, or an empty folder where the runner can't keep it. It's deleted once the start is over |
 
-- **A program with `limits` keeps its counts in that file.** Before each change it adds a line that names the change, and has it on disk by then. So a try cut off in between leaves the count one too high at most, and never too low. It counts what the lines say against the limit.
-- **A line names its change,** such as `cancelled` and the booking's ID: the same change has the same line in every try, and no two different ones share one. It holds an ID or a sum, never text others wrote.
-- **A change made again by a later try is counted once.** When a whole line of an earlier try names the change it's about to make, it adds no line. So limits need no room for further tries.
-- **A line that was cut short counts as one change.** The last line has no line end when a try was cut off while it wrote it. The program first ends it, with a mark that tells later tries it was cut short, so that its own line doesn't join it. Nobody can tell which change it named, so the change gets a line of its own when it's made. Each cut-off leaves one such line at most.
-- **It never rewrites, shortens or replaces the file.** A try cut off while rewriting it could leave it empty, and an empty file is the first try's, so the count would start from zero.
-- **The file is for that count and nothing else.** What a later start needs is in `remembers`.
 - **What is saved to go on with is whole and dated.** The program writes each piece under another name first and renames it once it's on disk, so a later try never takes half of one for all of it. With each it saves when the reading began that it was made from, the oldest where there are several, and `input-good-for` counts from that. A piece that's too old, or that can't be read, is deleted with all that was made from it. With `one-try` nothing is saved.
-- **Saved text is still others' text,** just as when it was first read, and no credential is ever saved. Nothing in the folder says whether a change was made: `repeat` and the count file do.
-- **A program that needs `WORKFLOW_START` or `WORKFLOW_COUNT_FILE` and doesn't have it stops before it does anything,** with exit code 1, and says in its log which is missing. That goes for a file that isn't there, or that holds a whole line it can't read, too: the count was lost, and starting from zero could go over the limit. Every program with `limits` needs the file. `WORKFLOW_START` is needed by one that does something with it, such as looking back from when the start was due, or naming the start in a key that a service refuses twice.
+- **Saved text is still others' text,** just as when it was first read, and no credential is ever saved. Nothing in the folder says whether a change was made: `repeat` answers for that. What a later start needs is in `remembers`.
+- **A program that needs `WORKFLOW_START` and doesn't have it stops before it does anything,** with exit code 1, and says so in its log. It's needed by one that does something with it, such as looking back from when the start was due, or naming the start in a key that a service refuses twice.
 
 ### Steps
 
@@ -322,11 +308,9 @@ Each answer:
 
 ### Limits
 
-Every step that changes something is covered by a limit, a Claude step whose answers do included. Each has `counts` (what's counted), `at-most` (a whole number) and `of` (the steps it covers).
+Most workflows have none, and none is asked for. A limit is worth suggesting, once and in a line, only where one bad input could do real harm in bulk, such as emptying a mailbox or messaging every customer, and where stopping is a single comparison before the first change. That goes for a component of any kind, not only a workflow. Where a requirement asks for one, or the person takes the suggestion, it has `counts` (what's counted), `at-most` (a whole number) and `of` (the steps it covers).
 
-`at-most` covers one start with all its tries: a later try counts what the earlier ones changed too, from the lines they added to [`WORKFLOW_COUNT_FILE`](#which-start-a-run-belongs-to). A change an earlier try has a line for counts once, however often it's made again, so the number is about what one start changes and doesn't grow with the tries.
-
-The run works out what it's about to change before the first change. If that's over a limit, it changes nothing, ends as `over-limit`, and the person is told. A step that can't know the whole beforehand stops before the change that would go over, and its `does` says so. Take the number from what a normal run does, with room for a busy day, not from what the system could stand.
+It counts what one try changes, each try by itself. The run works out what it's about to change before the first change. If that's over the limit, it changes nothing, ends as `over-limit`, and the person is told. A step that can't know the whole beforehand stops before the change that would go over, and its `does` says so. Take the number from what a normal run does, with room for a busy day.
 
 ### What later runs need
 
@@ -366,7 +350,7 @@ Read the callee's schema for each operation: its errors are what `fails` answers
 
 **What a missed or half-done run should lead to is the person's to say.** If the statements don't, ask, with the rest of your questions.
 
-Most numbers follow from no statement: the time limit, how late a try may still begin, how long what it read is good for, the latest finish and the limits on changes, and how many tries when a requirement only asks that a failure is got over. They're `own` in the provenance record. Propose them, and say what each costs in the person's terms: a late warning, or a morning's work not done.
+Most numbers follow from no statement: the time limit, how late a try may still begin, how long what it read is good for, the latest finish, and how many tries when a requirement only asks that a failure is got over. They're `own` in the provenance record. Propose them, and say what each costs in the person's terms: a late warning, or a morning's work not done.
 
 A workflow that seems to need business rules of its own is a breakdown problem. Write a finding: the rules belong in a service or library. One that isn't right unless its progress was saved, or that needs a queue that outlives a start, needs more than this kind has: that's a finding too.
 
@@ -389,7 +373,7 @@ Run `npm ci` once in `scripts/`, then `node <skill>/scripts/check-workflow.mjs <
 - every operation called is on the access list and allows the role, everything on the list is used, nothing has write access that no step needs, and nothing is written where the access only reads;
 - every service, outside system, file and program has the setting that says where it is, a program's has no default with a path or arguments, and a step that uses a program says what a missing one does;
 - nothing names a path, a computer or an address on one computer or its own network. The path of an API call starts with `/v1/`, `/api/` or its method (`POST /messages/send`);
-- a step that changes something has `changes`, `repeat` and a limit, and nothing a later run needs is kept in a file;
+- a step that changes something has `changes` and `repeat`, a limit is on a step that changes something, and nothing a later run needs is kept in a file;
 - a Claude step has no access of its own and says what a bad answer does, `reads-outside-text` is `true` unless every source it's given, through any number of steps, says `others-can-write: false`, and nothing says it that this workflow writes others' text to, or whose own contract marks text `untrusted` or lets everyone add. A step that hands Claude something says where it has it from. A later step that changes something names the answers it acts on and does no more than they say, the person's go-ahead isn't read from where others can write, an answer calling an operation that removes records says so, and none of the four grave effects rests on Claude's answer alone;
 - no program it starts is one that starts things later, and nothing it may write, no `extra-access` and no `changes` names a workflow's program or schedule, a folder of programs or something of the runner's. Each file it may write is a note for whoever schedules it, and each program is a note to look at by hand;
 - everything that can fail has an `otherwise`, and no two failures share an exit code. An error named like a type that no operation it calls declares is a note;
@@ -398,7 +382,7 @@ Run `npm ci` once in `scripts/`, then `node <skill>/scripts/check-workflow.mjs <
 Check by hand, because the script can't:
 
 - Each `because` holds for all three cases: twice, twice at once, and after dying halfway, and for a run that begins as late as `begins-within`, going on with input as old as `input-good-for` allows and starting over with other input.
-- `begins-within` fits what the workflow is for, and `input-good-for` what it reads: nothing any step reads goes out of date sooner. Each limit is about what one start changes, with room for one line cut short and none for further tries.
+- `begins-within` fits what the workflow is for, and `input-good-for` what it reads: nothing any step reads goes out of date sooner.
 - For each of `programs`: what can it reach by itself, such as the network, files or other programs? Is any of that missing from `needs`? What is it handed, and can text others wrote be in its arguments or be run? Does anything it starts go on after the run? A shell, an interpreter or a tool that fetches whatever address it's given is refused or has everything it's used for in `needs`.
 - Each `others-can-write: false` is true, of what the thing was made from too: which programs and people write there, and where did they get it? Each is a note.
 - Each `builds-on` leaves out only steps whose results it really doesn't use. Each `nothing` is a note.
@@ -420,7 +404,7 @@ A contract says what a workflow may reach. Only the place it runs can hold it to
 - a start that falls due while an earlier one is under way is skipped;
 - the time limit ends a try with everything it started, and nothing a try started goes on after it;
 - the person is told when no run has finished within `finished-by`, also while the computer or the runner is off, so something elsewhere has to notice;
-- every try gets `WORKFLOW_START`, `WORKFLOW_COUNT_FILE` and `WORKFLOW_SAVED_FOLDER` as [above](#which-start-a-run-belongs-to). Each line is kept from the moment the program has written it, not copied out when the try ends, because a try that is killed never gets that far. Where the next try can be on another computer, or begins with an empty disk, that means the file itself is on storage outside both. The saved folder may be empty there instead. No other workflow can open it, and it's deleted once the start is over;
+- every try gets `WORKFLOW_START` and `WORKFLOW_SAVED_FOLDER` as [above](#which-start-a-run-belongs-to). Where the next try can be on another computer, or begins with an empty disk, the saved folder may be empty. No other workflow can open it, and it's deleted once the start is over;
 - two tries of one start never run at once: the next begins only when nothing of the last is left running, also after a cut-off. A runner or a scheduler that can deliver one start twice has the second dropped;
 - it starts with nobody signed in, and after a restart of the computer;
 - what runs workflows has neither full rights over the computer, nor a special right that could lead to them, nor use of the person's own sign-ins;
@@ -432,4 +416,4 @@ If one of these can't be made so, the workflow stays off the schedule.
 
 ## Fake
 
-Nothing calls a workflow, so nobody needs a fake of it. Its tests and its review run it against fakes of what it needs: services built from `spec/contracts/`, and the outside systems and Claude, whose answers the test picks, one that isn't on the list included. The settings point the program at them, and the test sets `WORKFLOW_START`, `WORKFLOW_COUNT_FILE` and `WORKFLOW_SAVED_FOLDER` as a runner would: the same three for a second try, with what the first left in them. So everything it gets from outside is in `needs`.
+Nothing calls a workflow, so nobody needs a fake of it. Its tests and its review run it against fakes of what it needs: services built from `spec/contracts/`, and the outside systems and Claude, whose answers the test picks, one that isn't on the list included. The settings point the program at them, and the test sets `WORKFLOW_START` and `WORKFLOW_SAVED_FOLDER` as a runner would: the same two for a second try, with what the first left in the folder. So everything it gets from outside is in `needs`.

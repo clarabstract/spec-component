@@ -797,7 +797,7 @@ function workflowDoc(model) {
     'time-limit': (f) => `A run is stopped after ${f['at-most']}, with everything it started, and counts as failed.`,
     retries: (f) => `A run that fails is tried again, up to ${plural(f.times, 'time')}, ${f.after} after it ended.`,
     'finished-by': (f) => `The person is told when no run has finished within ${f.within} of a start, even if the computer is off.`,
-    limit: (f) => `At most ${f['at-most']} for one start, all its tries together: ${asProse(f.counts ?? '')} A run about to go over stops before changing anything more, and the person is told.`,
+    limit: (f) => `At most ${f['at-most']} in one try: ${asProse(f.counts ?? '')} A run about to go over stops before changing anything more, and the person is told.`,
     failure: (f) => `${asProse(f.when ?? '')} The run ends with exit code ${f['exit-code']}.`,
   };
   const said = (i) => {
@@ -906,7 +906,7 @@ function workflowDoc(model) {
         ...(s.fields.claude ? { text: 'Claude picks one of the answers below. Any other answer changes nothing.' } : {}),
         blocks: [{ block: 'items', items: model.items.filter((i) => i === s || i.step === s.plain).map(card) }],
       })),
-      section('limits', 'How much one run may change', ['limit']),
+      section('limits', 'The most one run may change', ['limit']),
       section('asks', 'What it asks', ['ask']),
       section('tells', 'What it tells', ['tell']),
       section('remembers', 'What it keeps for later runs', ['remembered']),
