@@ -404,7 +404,7 @@ A contract says what a workflow may reach. Only the place it runs can hold it to
 - two tries of one start never run at once: the next begins only when nothing of the last is left running, also after a cut-off. A runner or a scheduler that can deliver one start twice has the second dropped;
 - it starts with nobody signed in, and after a restart of the computer;
 - what runs workflows has neither full rights over the computer, nor a special right that could lead to them, nor use of the person's own sign-ins;
-- the account a workflow runs under can't write any workflow's program, what those programs load, any contract or schedule, or the runner's program, settings and records of runs, and can't start or change what the computer starts by itself. Nor can it open where any workflow's credentials and settings are stored, its own included, or the key that sends the person messages;
+- the account a workflow runs under can't write any workflow's program, what those programs load, any contract or schedule, or the runner's program, settings and records of runs, and can't change what the computer starts by itself, nor use it to run something of its own. Nor can it open where any workflow's credentials and settings are stored, its own included, or the key that sends the person messages;
 - the settings that say where a file it may write is point away from all of those;
 - the person knows what isn't walled off. A workflow that is broken into may be able to use files given to the others there, disturb them and take their credentials while they run, use whatever asks for no sign-in, and leave something harmful where it may write. A program that runs as the person isn't held back by any of this.
 
