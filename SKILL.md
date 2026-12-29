@@ -53,7 +53,7 @@ If the component's folder or its key is missing, ask for them before reading any
 
 2. **Check it applies.** The kind must be one of the six above. Then decide the action:
    - **`build`:** no contract exists yet. If one does, the component should have been `modify`: stop and say so.
-   - **`modify`:** a contract exists. Read it in full. It must link to this version of the kind's reference, otherwise stop and say so. The tag in the reference's own link, or any later one, counts as this version: a contract hasn't had to change since. The checker notes an older one. Follow [Changing a contract](#changing-a-contract) in place of steps 3 to 7.
+   - **`modify`:** a contract exists. Read it in full. It must link to this version of the kind's reference, otherwise stop and say so. The tag in the reference's own link, or any later one, counts as this version: a contract hasn't had to change since. A workflow is the exception: it links exactly the reference's own tag, and the checker and the scheduler refuse any other. The checker notes an older one. Follow [Changing a contract](#changing-a-contract) in place of steps 3 to 7.
 
 3. **Find what the contract needs** for every slice at once, the way the kind's reference describes. Each requirement belongs to one solution. One solution never adds requirements to another solution's slice. If two slices can't both be served, that's a [finding](#findings) against the solution whose slice arrived later.
 
@@ -118,7 +118,7 @@ If the component's folder or its key is missing, ask for them before reading any
      node scripts/owed-checks.mjs <package> --owe "<what>" --waits-for "<what it waits for>" --harmless "<why>"
      ```
 
-     `--harmless` is only for a check that touches neither who can see or do what, nor anything that could lose data. For one that does, the security specialist decides whether it can wait (the person, if their profile has none or it hands that back): give `--agreed-by <specialist|person> --decision "<their words>"` instead, and never guess it. An owed check holds up nothing here, and is listed until it was made, on the review page and as an `OWED` line of `goes-ahead.mjs`: pass those on in your report. Once a review has made it, take it out with `--made "<what>"`. If the next review lists it in other words, it has to be marked again.
+     `--harmless` is only for a check that touches neither who can see or do what, nor anything that could lose data. For one that does, the security specialist decides whether it can wait (the person, if their profile has none or it hands that back): give `--agreed-by <specialist|person> --decision "<their words>"` instead, and never guess it. Mark a check only once the contract is rated: `--harmless` is refused before. An owed check holds up nothing here, and is listed until it was made, on the review page and as an `OWED` line of `goes-ahead.mjs`: pass those on in your report. Once a review has made it, take it out with `--made "<what>"`. If the next review lists it in other words, it has to be marked again.
 
    It speaks for this contract only. What the person approved about another component, or about the plan, never counts here, and this contract going ahead approves nothing else. Three things always wait for them, whatever it prints: a question you asked that has no answer yet, a break of the contract's callers they haven't agreed to, and the first publication in a public repository ([Review records](#review-records)).
 

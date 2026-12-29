@@ -979,8 +979,8 @@ function findingsSection(model, holders) {
   const r = model.findings;
   if (!r) return null;
   const list = [...r.findings].sort((a, b) => rankOf(a) - rankOf(b) || SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
-  const unchecked = r.notChecked.filter((n) => !n.owed);
-  const owed = [...r.notChecked.map((n) => n.owed).filter(Boolean), ...r.owedBefore];
+  const unchecked = r.notChecked.filter((n) => !n.owed || n.refused);
+  const owed = [...r.notChecked.filter((n) => !n.refused).map((n) => n.owed).filter(Boolean), ...r.owedBefore];
   const when = [r.mode === 'code' ? 'the code against the contract' : r.mode === 'spec' ? 'the contract against its slices' : null, r.commit ? `at \`${r.commit}\`${r.dirty ? ' with uncommitted changes' : ''}` : null, r.date].filter(Boolean).join(', ');
   return {
     key: 'findings',

@@ -15,8 +15,10 @@
 // see or do what, or that could leave a loss of data unseen, may wait only when a
 // specialist that decides alone says so, or the person. --harmless is for any
 // other, and says why it's none of those. It is refused where what the check is
-// about has anything to do with a specialist, by the records and the ratings. A
-// check that names no item is about all of them.
+// about has anything to do with a specialist, by the records and the ratings, or
+// has an item without a rating, which may still go to one. Else it is the word of
+// the agent that marked it, and every list gives that with its reason. A check
+// that names no item is about all of them.
 //
 // Without options it lists what the last review left unchecked, and what is
 // owed. A mark counts for the check as that review wrote it: when a later one
@@ -91,17 +93,19 @@ export function cantWait(dir, model, check, mark, { reviewersRoot = null, review
   const named = check.on.filter((on) => [...keys].some((key) => about(on, key)));
   // one that names nothing, or something that is no item, may be about any
   const all = !named.length || named.length < check.on.length;
-  for (const key of keys) {
-    if (!all && !named.some((on) => about(on, key))) continue;
+  if (!Object.keys(items).some((key) => !key.startsWith('finding:'))) return 'nothing in the contract is rated yet, so nothing says whether a specialist has to agree';
+  const meant = [...keys].filter((key) => all || named.some((on) => about(on, key)));
+  for (const key of meant) {
     const [entry, item] = [record[key] ?? {}, items[key] ?? {}];
     const specialist = (entry.origin === 'specialist' && entry.specialist) || entry['specialist-review']?.specialist || item.specialist || item.specialistReview?.specialist || (item.factors?.decided?.origin === 'specialist' && 'a');
     if (specialist) return `it may be about ${key}, which ${specialist === 'a' ? 'a' : `the ${specialist}`} specialist decides on: have that specialist say whether the check can wait, and mark it with --agreed-by`;
   }
-  return null;
+  const unrated = meant.find((key) => !items[key]);
+  return unrated ? `it may be about ${unrated}, which isn't rated yet, so nothing says whether a specialist has to agree` : null;
 }
 
 /** A mark in words, for whoever reads a list. */
-export const inWords = (m) => `${m.what} (waits for ${m['waits-for']})`;
+export const inWords = (m) => `${m.what} (waits for ${m['waits-for']}; ${said(m['agreed-by']) ? `agreed by ${specialistKey(m['agreed-by']) === PERSON ? 'the person' : `the ${m['agreed-by']} specialist`}` : `harmless, on the agent's word: ${m.harmless}`})`;
 
 function today() {
   const d = new Date();

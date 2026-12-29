@@ -17,7 +17,7 @@ import { contractDoc } from './review-doc.mjs';
 import { FINDING_RATINGS, SpecLoadError, checkTradeoffs, contractFiles, keptFiles, kindOf, loadContract } from './review-model.mjs';
 import { classifyChanges } from './breaking-changes.mjs';
 import { outdatedRatings } from './item-sums.mjs';
-import { OWED } from './owed-checks.mjs';
+import { OWED, cantWait } from './owed-checks.mjs';
 import { NOTED } from './record-files.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -64,6 +64,8 @@ export default docAdapter({
   load: (dir, reader = folderReader(dir)) => {
     const loaded = loadContract(dir, reader);
     checkTradeoffs(reader, loaded.model, docTargets(contractDoc(loaded.model)).notes, loaded.lines);
+    // a mark that doesn't hold (any more) leaves the check as unchecked, as goes-ahead.mjs has it
+    for (const n of loaded.model.findings?.notChecked ?? []) n.refused = n.owed ? cantWait(dir, loaded.model, n, n.owed) : null;
     outdatedIn.set(loaded.model, outdatedRatings(dir, loaded.model, reader));
     return loaded;
   },

@@ -9,6 +9,7 @@ import os from 'node:os';
 import { lifecycleDiagram } from '../lifecycle-diagram.mjs';
 import { documentIn } from 'review-viewer/document-data.mjs';
 import { filesReader, folderReader } from 'review-viewer/readers.mjs';
+import { sumsNow } from '../goes-ahead.mjs';
 import adapter from '../review-adapter.mjs';
 
 const EXAMPLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../references/example/room-booking-service');
@@ -60,6 +61,10 @@ test('attention ratings: a rated item takes its level from review/attention.json
       reviewer: 'test', skill: 'spec-component', scope: 'room-booking-service',
       items: { 'entities.booking.rules.no-overlap': rating('review'), 'schema.Mutation.confirmBooking': rating('skip') },
     }));
+    const file = path.join(dir, 'review', 'attention.json');
+    const ratings = JSON.parse(readFileSync(file, 'utf8'));
+    ratings.items['schema.Mutation.confirmBooking'].of = sumsNow(dir).get('schema.Mutation.confirmBooking'); // a Skip counts only of the text it was made of
+    writeFileSync(file, JSON.stringify(ratings));
     const html = adapter.render(adapter.load(dir).model, {});
     assert.match(html, /data-target="on:entities\.booking\.rules\.no-overlap"[^>]*data-attention="high"/);
     assert.match(html, /data-target="on:schema\.Mutation\.confirmBooking"[^>]*data-attention="low"/);

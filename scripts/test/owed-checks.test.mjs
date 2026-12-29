@@ -26,11 +26,18 @@ function folder(notChecked = [LIMIT], record = null) {
   const dir = path.join(temp(), 'release-rooms');
   cpSync(path.join(HERE, 'fixtures/workflow'), dir, { recursive: true });
   review(dir, notChecked);
+  rate(dir);
   if (record) {
     const file = path.join(dir, 'review/provenance.yaml');
     writeFileSync(file, YAML.stringify({ ...YAML.parse(readFileSync(file, 'utf8')), ...record }));
   }
   return dir;
+}
+const factor = (value) => ({ value, why: 'For the test.' });
+function rate(dir, leave = []) {
+  const keys = Object.keys(YAML.parse(readFileSync(path.join(dir, 'review/provenance.yaml'), 'utf8'))).filter((k) => !leave.includes(k));
+  const item = { factors: { decided: factor('no'), uncertainty: factor('low'), impact: factor('low'), leverage: factor('low') }, specialist: null, level: 'skip', route: 'reviewer', step: 4 };
+  writeFileSync(path.join(dir, 'review/attention.json'), JSON.stringify({ version: 1, reviewer: 'tester', skill: 'spec-component', scope: 'release-rooms', rated: '2026-12-15', items: Object.fromEntries(keys.map((k) => [k, item])) }));
 }
 const review = (dir, notChecked, more = {}) => writeFileSync(path.join(dir, 'review/findings.yaml'), YAML.stringify({ package: 'release-rooms', mode: 'spec', reviewed: { commit: '4e1c9a7', date: '2026-12-15' }, 'not-checked': notChecked, findings: [], ...more }));
 const run = (script, dir, ...args) => spawnSync(process.execPath, [path.join(HERE, '..', script), dir, ...args], { encoding: 'utf8' });
@@ -45,12 +52,12 @@ test('a check that is owed holds nothing, and stays in sight until it was made',
   assert.match(run('owed-checks.mjs', dir).stdout, /^UNCHECKED Whether the limit holds \(It needs[^]*\nUNCHECKED Anything/);
   const r = owe(dir, LIMIT, ...HARMLESS);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^OWED Whether the limit holds \(waits for the stand-in\)\nUNCHECKED Anything/);
+  assert.match(r.stdout, /^OWED Whether the limit holds \(waits for the stand-in; harmless, on the agent's word: It only counts\.\)\nUNCHECKED Anything/);
   const why = await unfinished(dir);
   assert.equal(why.length, 1);
   assert.match(why[0], /couldn't check Anything/);
-  assert.match(run('goes-ahead.mjs', dir).stdout, /^WAITS\n[^]*\nOWED Whether the limit holds \(waits for the stand-in\)$/m);
-  assert.match(page(dir), /couldn\u2019t check Anything a run would have shown \(.*Still to be checked later: Whether the limit holds \(waits for the stand-in\)\./);
+  assert.match(run('goes-ahead.mjs', dir).stdout, /^WAITS\n[^]*\nOWED Whether the limit holds \(waits for the stand-in; harmless, on the agent's word: It only counts\.\)$/m);
+  assert.match(page(dir), /couldn\u2019t check Anything a run would have shown \(.*Still to be checked later: Whether the limit holds \(waits for the stand-in; harmless, on the agent's word: It only counts\.\)\./);
 
   // a later review that says nothing of it, and one that says it in other words
   review(dir, []);
@@ -86,6 +93,19 @@ test('what a specialist decides on waits for that specialist, or the person', as
   writeFileSync(file, YAML.stringify({ ...YAML.parse(readFileSync(file, 'utf8')), ...theirs }));
   assert.match((await unfinished(dir)).join(), /marked as owed, but it may be about workflow\.limits\.cancelled/);
   assert.doesNotMatch(run('goes-ahead.mjs', dir).stdout, /^OWED/m);
+  assert.match(page(dir), /couldn\u2019t check Whether the limit holds/);
+  assert.doesNotMatch(page(dir), /Still to be checked later/);
+});
+
+test('without a rating nothing says whether a specialist has to agree, so only one that does or the person can', () => {
+  const dir = folder([LIMIT, ANY]);
+  rate(dir, ['workflow.starts']);
+  assert.equal(owe(dir, LIMIT, ...HARMLESS).status, 0, 'its own item is rated');
+  assert.match(owe(dir, ANY, ...HARMLESS).stderr, /may be about workflow\.starts, which isn't rated yet/);
+  rmSync(path.join(dir, 'review/attention.json'));
+  assert.match(owe(dir, LIMIT, ...HARMLESS).stderr, /nothing in the contract is rated yet/);
+  const r = owe(dir, ANY, '--agreed-by', 'security', '--decision', 'It can wait.');
+  assert.match(r.stdout, /OWED Anything .*waits for the stand-in; agreed by the security specialist\)/);
 });
 
 test('refuses a mark that leaves something out, and one on what no review listed', async () => {

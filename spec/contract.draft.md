@@ -171,7 +171,11 @@ What the person decides, and when:
   this skill says so. It then holds nothing up, and is listed until it
   was made. One that touches who can see or do what, or that could
   lose data, may be owed only when a specialist that decides alone or
-  the person agrees. An item counts as rated only as it reads now. A
+  the person agrees. The script refuses a mark without that only where
+  the records or ratings show a specialist on an item the check may be
+  about, or an item has no rating yet. Otherwise it is the word of the
+  agent that marked it, which the `OWED` line gives with its reason.
+  An item counts as rated only as it reads now. A
   slice or a copied contract that changed since asks for a new look
   too. The person is told, and can still object. Three things always
   wait for them: a question without an answer, a break they haven't
@@ -368,6 +372,9 @@ wherever the skill is, and works through a link to that folder too:
   until it changes, or until `--take-back` has it shown again, and the
   next reader is told that it was left out before. That holds in this
   folder: another clone doesn't know of it, nor has the words.
+  Deleting the ignored files in `review/`, as `git clean -X` does,
+  loses the list while the words stay: the next reader is shown them
+  as new.
 
   The last line on stdout starts with one of these, and it exits 0:
 
