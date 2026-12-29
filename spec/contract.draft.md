@@ -232,9 +232,10 @@ What the person decides, and when:
   an agent has read it and found no weakness that is still there, and
   never while the last review has a finding open or something it
   couldn't check. A small finding left on purpose holds back only what
-  is said on it and on the item it is about. The rest goes in once an
-  agent that didn't write it has read it beside the findings left that
-  way, without the entries that describe one. Until then it is only in
+  is said on it. The rest, what is said on the item it is about
+  included, goes in once an agent that didn't write it has read it
+  beside the findings left that way, without the entries that describe
+  one. Until then it is only in
   the package's folder, with no history. Nothing but
   `commit-records.mjs` below commits a file in `review/`, and whoever
   works in the package commits by naming files, never everything that
@@ -340,7 +341,8 @@ wherever the skill is, and works through a link to that folder too:
 
   ```
   commit-records.mjs <package> [-m "<message>"]
-      [--show-verdicts | --with-text [--leave-out "<name>"]...]
+      [--show-verdicts [--take-back "<name>"]...
+       | --with-text [--leave-out "<name>"]...]
   ```
 
   The plain command commits nothing written in words, only values and
@@ -349,10 +351,12 @@ wherever the skill is, and works through a link to that folder too:
   commits those, if they still read the same. No words are among them
   while the last review has a finding open or something it couldn't
   check, or when there is no finished review. A finding that was
-  `logged` holds back only what is said on it and on its item. The
-  script knows of no other weakness, so whoever reads the words names
-  each entry that describes one that is still there with
-  `--leave-out`, and it stays out.
+  `logged` holds back only what is said on it. The script knows of no
+  other weakness, so whoever reads the words names each entry that
+  describes one that is still there with `--leave-out`. It stays out
+  until it changes, or until `--take-back` has it shown again, and the
+  next reader is told that it was left out before. That holds in this
+  folder: another clone doesn't know of it, nor has the words.
 
   The last line on stdout starts with one of these, and it exits 0:
 

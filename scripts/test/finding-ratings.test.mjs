@@ -184,9 +184,9 @@ test('only a finding that counts as logged lets the other words in', () => {
   assert.doesNotMatch(words(), /words on/, 'still to be worked on');
   run('outcome', dir, '--finding', 'small', '--status', 'logged', '--text', 'It is rare.');
   assert.match(words(), /words on no item[^]*\nLOGGED [^]*finding: small[^]*It is rare\./);
-  assert.doesNotMatch(words(), /words on its item/);
+  assert.match(words(), /words on its item[^]*\nLOGGED /, 'to be read beside the finding');
   const { out, kept } = commit(dir, '--with-text');
-  assert.doesNotMatch(kept, /words on its item/);
+  assert.match(kept, /words on its item/);
   assert.doesNotMatch(out, /small|rare/, 'nor what is said on the finding');
 
   // the same finding, in other words or rated higher
