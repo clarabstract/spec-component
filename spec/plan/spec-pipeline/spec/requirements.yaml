@@ -2,12 +2,17 @@
 # statement script prints them. Statements only, never cases.
 approve:
   before-next-stage: >
-    No component is specified from a plan that isn't approved, or
-    built from a contract that still holds something the reviewer
-    has to decide. A contract with nothing for them to look at goes
-    ahead, and they are told, once its review is finished and
-    nothing in it waits for a specialist. One component's approval
-    never counts for another.
+    No component is specified from a plan whose first version isn't
+    approved. After that, only something rated as needing the
+    reviewer's look holds work back until they settle it. In a
+    change to an approved plan, no new work starts on what the
+    change touches or what relies on that. In a contract, nothing is
+    built from it. Any other change or contract goes ahead once its
+    review is finished, everything in it is rated, and nothing in it
+    waits for a specialist or for an answer a specialist needs from
+    the reviewer. They are told, and what is only maybe worth a look
+    stays open: turning it down is a new change. One component's
+    approval never counts for another.
   behaviour-through-contract: >
     Behaviour a user or a caller could notice is never added to code
     before the contract says it, whoever asks for it.
@@ -160,15 +165,19 @@ workflows:
     where its contract says a repeat is acceptable. Nothing a later
     run needs is lost if the computer it ran on is.
   silence-noticed: >
-    The person is told when a workflow hasn't finished a run by the
-    time its contract allows, even if the computer or what runs
-    workflows is off. A run that failed and was reported counts as
-    finished. About workflows, the outside service that notices
-    learns only their names, when they are due and when they ran. It
-    knows where to email the person but holds no key to their
-    messenger or other accounts, so a break-in there could send
-    false messages or hide a silence, but not read their messages or
-    change a workflow.
+    The person is told of every start that got no run and wasn't
+    made up by a later one, and of a workflow that hasn't finished a
+    run by the time its contract allows, even if the computer or
+    what runs workflows is off. Starts missed together share one
+    message, but a later miss is never held back as a repeat. A run
+    that failed and was reported counts as finished. None of this
+    comes by email. About workflows, the outside service that
+    notices while the computer is off learns only their names, when
+    they are due and when they ran. It can post in one channel that
+    only the person reads, and holds no key to anything else in
+    their messenger or to their other accounts. So a break-in there
+    could send false messages or hide a silence, but not read their
+    messages or change a workflow.
   starts-when-promised: >
     A workflow starts when its contract says, with nobody signed in
     and after a restart of the computer. Starts missed while the

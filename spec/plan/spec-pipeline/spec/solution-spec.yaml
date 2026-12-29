@@ -73,6 +73,7 @@ connections:
     uses:
       - write or change a contract
       - say which findings go ahead
+      - say whether a contract goes ahead
       - commit review records
     contract-owner: components.spec-component
   contracts-use-agents:
