@@ -57,7 +57,7 @@ that git already has is an uncommitted edit instead.
   @spec(partly: "spec-pipeline:requirements.contracts.callers-need-nothing-else")
 - `spec/workflow.yaml`: when a workflow runs, what it may reach and
   do, and how it fails. Format:
-  https://github.com/clarabstract/spec-component/blob/v0.9/references/workflow.md
+  https://github.com/clarabstract/spec-component/blob/v0.10/references/workflow.md
   @spec(partly: "spec-pipeline:requirements.contracts.callers-need-nothing-else")
   @spec(partly: "spec-pipeline:requirements.integrations.workflow-in-service")
 - `spec/contract.md`: how a skill is invoked, the files it writes and
@@ -220,7 +220,7 @@ What the person decides, and when:
   any thread follows that works on a review's findings, a build's
   included: how they are rated, worked on, answered, and reported, and
   when that thread logs the ratings the person corrected. It is at
-  https://github.com/clarabstract/spec-component/blob/v0.9/SKILL.md#a-reviewers-findings
+  https://github.com/clarabstract/spec-component/blob/v0.10/SKILL.md#a-reviewers-findings
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
 - `keeps-decisions`: where each item came from, its ratings, and the
   person's verdicts, comments and ticks are kept in the package's git
@@ -255,6 +255,23 @@ What a workflow's contract always says:
   @spec(partly: "spec-pipeline:requirements.workflows.starts-when-promised")
   @spec(partly: "spec-pipeline:requirements.workflows.stops-on-time")
   @spec(partly: "spec-pipeline:requirements.workflows.silence-noticed")
+- `workflow-cut-off`: with `missed: once`, a start that was cut off
+  because the computer or what runs workflows stopped is run once
+  more.
+  @spec(partly: "spec-pipeline:requirements.workflows.starts-when-promised")
+- `workflow-latest-try`: a workflow that makes up missed starts or
+  tries a failed one again says how long after a start was due a run
+  for it may still begin, in `begins-within`. No limit holds for every
+  workflow. The agent proposes one from what the workflow is for, and
+  asks the person only when it is a real choice. A further try that
+  would begin later is dropped, the start has failed, and the format
+  has whatever runs the workflow tell the person.
+  @spec(partly: "spec-pipeline:requirements.workflows.starts-when-promised")
+  @spec(partly: "spec-pipeline:requirements.workflows.failure-noticed")
+- `workflow-programs`: every other program it starts that isn't part
+  of its own package, with the setting that says which one. What the
+  program is made to reach is listed like anything else.
+  @spec(partly: "spec-pipeline:requirements.workflows.limited-reach")
 - `workflow-access`: every service operation, outside system, file,
   setting and credential it may use, and any extra access that comes
   with them. Where each service and outside system is, the one that
@@ -436,7 +453,7 @@ wherever the skill is, and works through a link to that folder too:
   - `parseWorkflowContract(text)`:
     `{ format, title, description, items, problems }`. `format` is
     `{ link, version, reads }`: the format link as written, the
-    version it names, such as `v0.9`, and the version this module
+    version it names, such as `v0.10`, and the version this module
     reads. A contract in another version has a problem that says so.
     `title` is the workflow's name. A problem is
     `{ check, message, line }`. With any, don't use the rest
@@ -444,8 +461,9 @@ wherever the skill is, and works through a link to that folder too:
     `name` is its whole reference, such as
     `workflow.needs.secrets.API_KEY`, and `plain` the last part.
     `kind` is `starts`, `time-limit`, `retries`, `finished-by`,
-    `service`, `outside`, `file`, `setting`, `secret`, `step`,
-    `answer`, `limit`, `remembered`, `ask`, `tell` or `failure`.
+    `service`, `outside`, `file`, `program`, `setting`, `secret`,
+    `step`, `answer`, `limit`, `remembered`, `ask`, `tell` or
+    `failure`.
     `step` is the step that an answer belongs to. `fields` has the
     format's names: `schedule` is a list of texts, a count is a
     number, a time is text such as `20m`, and references are a list of
