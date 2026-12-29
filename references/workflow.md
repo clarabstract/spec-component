@@ -155,7 +155,7 @@ A **time** is a whole number and a unit: `90s`, `20m`, `6h`, `2d`. A **reference
 | `starts.input-good-for` | With `once` or `retries` | How long what a try has read may still be used by a later try of the same start: a time counted from when it was read, `always`, or `one-try`. While it's good, the later try [goes on](#going-on-or-starting-over) from there. Otherwise it starts over with fresh data |
 | `time-limit.at-most` | Yes | When one try is stopped, with everything it started. It then counts as failed |
 | `retries.times`, `retries.after` | With `retries` | How many more times a failed run is tried, whole, and how long after it ended. If the computer slept, went off or the runner was down in between, that time counts from when the runner is back. A run stopped by a [limit](#limits) (`over-limit`) is never tried again |
-| `finished-by.within` | Yes | How long after a start a run has to have finished. If none has, the person is told, even when the computer or the runner is off. A run that failed and was reported counts as finished. It counts from when the run was due, so it's at least `begins-within` plus `time-limit.at-most`, or the time limit alone without `begins-within`. A run of a later start ends the silence too, so with a time longer than the shortest one between two starts, nobody hears of a single start that was dropped or skipped |
+| `finished-by.within` | Yes | How long after a start a run has to have finished. If none has, the person is told, even when the computer or the runner is off. A run that failed and was reported counts as finished. It counts from when the run was due, so it's at least `begins-within` plus `time-limit.at-most`, or the time limit alone without `begins-within`. A run of a later start ends the silence too, so it doesn't tell of a single start that was dropped or skipped: `not-run` does |
 
 A start that falls due while an earlier one is under way, the waits between its tries included, is always skipped, so there's no field for it.
 
@@ -331,8 +331,9 @@ It counts what one try changes, each try by itself. The run works out what it's 
 | `timed-out` | The runner stopped it |
 | `interrupted` | It died with the computer or the runner, or the computer went to sleep while it ran |
 | `not-finished` | No run finished in time (`finished-by`) |
+| `not-run` | A start was missed, dropped or skipped, and no run made up for it |
 
-Exit code 0 is a run that finished. A failure message holds the workflow's `name`, the time and the failure's name, and nothing else: no credential, no personal details, nothing the workflow read. So a failure's name says what kind of thing failed ("no-replies"), never which record or whose. Whatever is needed to look into it goes in the run's own log. The message goes out the first time a failure happens, not each time it repeats. Where it's sent, and how a repeat is held back, belong to what runs the workflow.
+Exit code 0 is a run that finished. A failure message holds the workflow's `name`, the time and the failure's name, and nothing else: no credential, no personal details, nothing the workflow read. So a failure's name says what kind of thing failed ("no-replies"), never which record or whose. Whatever is needed to look into it goes in the run's own log. The message goes out the first time a failure happens, not each time it repeats, but for `not-run`: the person hears of every start that got no run, with several at once in one message. Where it's sent, and how a repeat is held back, belong to what runs the workflow.
 
 ### Everything has its own `serves`
 
@@ -404,6 +405,7 @@ A contract says what a workflow may reach. Only the place it runs can hold it to
 - a start that falls due while an earlier one is under way is skipped;
 - the time limit ends a try with everything it started, and nothing a try started goes on after it;
 - the person is told when no run has finished within `finished-by`, also while the computer or the runner is off, so something elsewhere has to notice;
+- the person is told of each start that got no run and that none made up for, as soon as the runner is there to say so;
 - every try gets `WORKFLOW_START` and `WORKFLOW_SAVED_FOLDER` as [above](#which-start-a-run-belongs-to). Where the next try can be on another computer, or begins with an empty disk, the saved folder may be empty. No other workflow can open it, and it's deleted once the start is over;
 - two tries of one start never run at once: the next begins only when nothing of the last is left running, also after a cut-off. A runner or a scheduler that can deliver one start twice has the second dropped;
 - it starts with nobody signed in, and after a restart of the computer;

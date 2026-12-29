@@ -911,7 +911,7 @@ function workflowDoc(model) {
       section('tells', 'What it tells', ['tell']),
       section('remembers', 'What it keeps for later runs', ['remembered']),
       section('needs', 'What it may reach', ['service', 'outside', 'file', 'program', 'setting', 'secret'], 'Everything it is given access to, and nothing else.'),
-      section('failures', 'Ways it can fail', ['failure'], 'A failure message gives the workflow, the time and one of these names. A run can also end as failed, over the limit, out of time, interrupted or not finished.'),
+      section('failures', 'Ways it can fail', ['failure'], 'A failure message gives the workflow, the time and one of these names. A run can also end as failed, over the limit, out of time, interrupted, not finished or not run.'),
       requirementsSection(model, servedBy),
     ].filter(Boolean),
     aliases: new Map(),

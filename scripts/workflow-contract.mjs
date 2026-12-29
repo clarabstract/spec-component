@@ -24,7 +24,7 @@ const VARIABLE = /^[A-Z][A-Z0-9_]*$/;
 /** Names references start with. An item called one would be found in place of what the reference means. */
 const TAKEN = ['contracts', 'workflow', 'needs', 'steps', 'limits', 'asks', 'tells', 'failures', 'remembers'];
 /** The kinds of failure every workflow has, without listing them: what a program ends with, and what only its runner can see. */
-export const BUILT_IN_FAILURES = { failed: 1, 'over-limit': 3, 'timed-out': null, interrupted: null, 'not-finished': null };
+export const BUILT_IN_FAILURES = { failed: 1, 'over-limit': 3, 'timed-out': null, interrupted: null, 'not-finished': null, 'not-run': null };
 const FIRST_EXIT_CODE = 10;
 const LAST_EXIT_CODE = 99;
 
