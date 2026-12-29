@@ -8,6 +8,7 @@ starts:
   time-zone: Europe/Paris
   missed: once
   begins-within: 4h
+  input-good-for: 1h
   serves: room-booking:requirements.holds.released-by-reply
 time-limit:
   at-most: 15m

@@ -140,6 +140,9 @@ const REFUSED = {
   'a time without a unit': [[['at-most: 15m', 'at-most: "15"']], /Layout: at-most of workflow\.time-limit/],
   'an unknown rule for missed starts': [[['missed: once', 'missed: all']], /Layout: missed of workflow\.starts is once or none/],
   'missed starts made up however late': [[['  begins-within: 4h\n', '']], /Times: missed starts are made up, so begins-within says how late/],
+  'nothing said of what another try may go on with': [[['  input-good-for: 1h\n', '']], /Times: a start can get another try, so input-good-for says how long/],
+  'input that is good for a word nobody knows': [[['input-good-for: 1h', 'input-good-for: fresh']], /Layout: input-good-for of workflow\.starts is a time such as 20m or 6h, always, or one-try/],
+  'how long input is good, with no other try': [[['missed: once', 'missed: none'], ['  begins-within: 4h\n', ''], ['retries:\n  times: 2\n  after: 10m\n  serves: room-booking:requirements.holds.released-by-reply\n', '']], /Times: no start gets another try, so nothing goes on/],
   'how late, with none made up': [[['missed: once', 'missed: none'], ['retries:\n  times: 2\n  after: 10m\n  serves: room-booking:requirements.holds.released-by-reply\n', '']], /Times: missed starts aren't made up and a failed run isn't tried again/],
   'a failed run tried again however late': [[['missed: once', 'missed: none'], ['  begins-within: 4h\n', '']], /Times: a failed run is tried again, so begins-within says how late/],
   'tries that would all be too late': [[['begins-within: 4h', 'begins-within: 19m']], /Times: the last of 2 more tries can't begin before 20 minutes after the start was due, and begins-within drops it after 19m/],
@@ -286,7 +289,7 @@ test('asks for a look at what it takes on the word of whoever wrote the contract
 });
 
 test('what every workflow has to have needs no requirement of its own', () => {
-  const { out } = check(['  begins-within: 4h\n  serves: room-booking:requirements.holds.released-by-reply\n', '  begins-within: 4h\n'], ['    of: steps.judge-reply\n    serves: room-booking:requirements.run.not-all-at-once\n', '    of: steps.judge-reply\n']);
+  const { out } = check(['  input-good-for: 1h\n  serves: room-booking:requirements.holds.released-by-reply\n', '  input-good-for: 1h\n'], ['    of: steps.judge-reply\n    serves: room-booking:requirements.run.not-all-at-once\n', '    of: steps.judge-reply\n']);
   assert.doesNotMatch(out, /Nothing extra/);
   assert.match(check(['  after: 10m\n  serves: room-booking:requirements.holds.released-by-reply\n', '  after: 10m\n']).out, /Nothing extra: workflow\.retries/);
 });
@@ -355,6 +358,13 @@ test('says when the last try only just fits, and when the tries reach into the n
   assert.match(quiet.out, /Times: finished-by is 2d, longer than the 1440 minutes between its closest starts: .*nobody hears/);
 });
 
+test('input may be good for one try, always, or a time that is worth giving', () => {
+  for (const good of ['one-try', 'always', '3h']) assert.doesNotMatch(check(['input-good-for: 1h', `input-good-for: ${good}`]).out, /Times:|Layout:/);
+  const long = check(['input-good-for: 1h', 'input-good-for: 4h']);
+  assert.equal(long.status, 0, long.out);
+  assert.match(long.out, /Times: input-good-for is 4h, .*comes to the same as always/);
+});
+
 test('points out every program to look at by hand', () => {
   assert.match(check().out, /Reach: workflow\.needs\.programs\.text-converter: check by hand what it can reach by itself, that text others wrote never gets into its arguments/);
 });
@@ -369,9 +379,10 @@ test('the page shows when it runs, each step with the answers Claude may give, a
   assert.deepEqual(answer.fields.find((f) => f.label === 'Can lead to').value, ['changes records']);
   assert.equal(section('needs').count, 15);
   assert.match(section('runs').blocks[0].items[0].body, /30 6 \* \* 1-5.*Europe\/Paris/);
-  const [missed, late] = section('runs').blocks[0].items[0].fields;
+  const [missed, late, good] = section('runs').blocks[0].items[0].fields;
   assert.match(missed.value, /made up with one run.*cut off is run once more/);
   assert.match(late.value, /^4h after a start was due/);
+  assert.match(good.value, /goes on with what was read less than 1h ago/);
 });
 
 test('the page says what a step acts on, and does not guess whether Claude reads text from others', () => {
@@ -413,6 +424,7 @@ const CHANGED = [
   ['a tighter limit', [['at-most: 5\n', 'at-most: 2\n']], 'workflow.limits.cancelled', 'check'],
   ['another program', [['  programs:\n', '  programs:\n    spare:\n      what: Another one.\n      at: needs.settings.TEXT_CONVERTER\n']], 'workflow.needs.programs.spare', 'major'],
   ["a program's output others no longer write", [['      at: needs.settings.TEXT_CONVERTER\n', '      at: needs.settings.TEXT_CONVERTER\n      others-can-write: false\n']], 'workflow.needs.programs.text-converter', 'check'],
+  ['input that is good for longer', [['input-good-for: 1h', 'input-good-for: 2h']], 'workflow.starts', 'check'],
   ['a later last try', [['begins-within: 4h', 'begins-within: 5h']], 'workflow.starts', 'check'],
   ['another start', [['"30 6 * * 1-5"', '"30 7 * * 1-5"']], 'workflow.starts', 'check'],
   ['another exit code', [['exit-code: 10', 'exit-code: 11']], 'workflow.failures.no-replies', 'major'],

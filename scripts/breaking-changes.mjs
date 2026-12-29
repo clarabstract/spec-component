@@ -375,7 +375,7 @@ function uiChanges(before, after) {
 const NEW_ACCESS = ['major', 'it needs something new: it has to be given before the next run, and agreed to'];
 const LESS_ACCESS = ['minor', 'it no longer needs this: take the access back'];
 const WORKFLOW_RULES = {
-  starts: [['major', 'it no longer says when it starts'], ['check', 'it now says when it starts'], ['check', 'when it starts, what becomes of a missed or cut-off start, or how late a try may begin changed: major if something counts on it being done by then, or a step isn\u2019t safe to repeat that late']],
+  starts: [['major', 'it no longer says when it starts'], ['check', 'it now says when it starts'], ['check', 'when it starts, what becomes of a missed or cut-off start, how late a try may begin, or how long what was read may be used changed: major if something counts on it being done by then, or a step isn\u2019t safe to repeat that late']],
   'time-limit': [['major', 'its time limit was removed'], ['check', 'it now has a time limit'], ['check', 'its time limit changed: shorter can stop a run that used to finish']],
   retries: [['check', 'a failed run is no longer tried again'], ['check', 'a failed run is now tried again: major if the steps weren\u2019t safe to repeat'], ['check', 'how often a failed run is tried again changed']],
   'finished-by': [['major', 'nobody is told any more when it goes silent'], ['minor', 'the person is now told when it goes silent'], ['check', 'when the person is told of a silence changed: later is major if they counted on it']],

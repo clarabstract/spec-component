@@ -210,16 +210,17 @@ What the person decides, and when:
 - `rated-by-another`: it never rates its own items or the findings on
   them. It has the attention-rater skill do that as a separate agent,
   on another model when there is one. What goes to a specialist that
-  decides alone is settled there, without the person, but for a part
-  that is always the person's: the specialist hands that back, and it
-  is rated by itself, so the person is asked only when it is worth a
-  look. What a specialist hands back whole, only the person's own
-  words since then settle. An item somebody decided is marked so
-  instead of rated again, and listed for the person with the words
-  that rests on. Two things are added to the reviewer's log: each
-  rating the person corrects, and each mistake in an item, or left as
-  it was after a finding, that a low rating let through. An item that
-  was right and was built wrong isn't one.
+  decides alone is settled there, without the person, but for a change
+  made for security that people would notice, which waits for the
+  person's yes, and for a part that is always the person's: the
+  specialist hands that back, and it is rated by itself, so the person
+  is asked only when it is worth a look. What a specialist hands back
+  whole, only the person's own words since then settle. An item
+  somebody decided is marked so instead of rated again, and listed for
+  the person with the words that rests on. Two things are added to the
+  reviewer's log: each rating the person corrects, and each mistake in
+  an item, or left as it was after a finding, that a low rating let
+  through. An item that was right and was built wrong isn't one.
   @spec(partly: "spec-pipeline:requirements.review.security-goes-to-specialist")
   @spec(partly: "spec-pipeline:requirements.review.ratings-learn")
 - `findings-that-go-ahead`: a reviewer's finding is worked on without
@@ -273,14 +274,22 @@ What a workflow's contract always says:
 - `workflow-cut-off`: with `missed: once`, a start that was cut off
   because the computer went off or to sleep, or what runs workflows
   stopped, is run once more. A run never carries on after a sleep.
+  Each workflow that makes up missed starts or tries a failed one
+  again says in `input-good-for` how long another try may go on with
+  what the last one read: a time, always, or not at all. Past that it
+  starts over with fresh data. A new start always reads for itself.
+  Whatever runs the workflow keeps what a try saved until the start is
+  over, and then deletes it. The agent proposes the time from what the
+  steps read, and asks the person only when it is a real choice.
   @spec(partly: "spec-pipeline:requirements.workflows.starts-when-promised")
 - `workflow-latest-try`: a workflow that makes up missed starts or
   tries a failed one again says how long after a start was due a run
-  for it may still begin, in `begins-within`. No limit holds for every
-  workflow. The agent proposes one from what the workflow is for, and
-  asks the person only when it is a real choice. A further try that
-  would begin later is dropped, the start has failed, and the format
-  has whatever runs the workflow tell the person.
+  for it may still begin, in `begins-within`: how late what comes out
+  of it is still of use. No limit holds for every workflow. The agent
+  proposes one from what the workflow is for, and asks the person only
+  when it is a real choice. A further try that would begin later is
+  dropped, the start has failed, and the format has whatever runs the
+  workflow tell the person.
   @spec(partly: "spec-pipeline:requirements.workflows.starts-when-promised")
   @spec(partly: "spec-pipeline:requirements.workflows.failure-noticed")
 - `workflow-programs`: every other program it starts that isn't part

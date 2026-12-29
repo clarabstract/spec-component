@@ -86,6 +86,8 @@ If the component's folder or its key is missing, ask for them before reading any
       ```
 
       The root is the one you gave the rater, and the script refuses without it. The sum is that of the item as it reads now: marked without it, the item counts as not rated. `node scripts/goes-ahead.mjs <package> --sums` prints it for every item, also for one that didn't change, which `--before-rating` leaves out.
+
+      A security decision that changes what people can do or notice, however small, isn't settled by that. Record it as a `specialist-review` block with `outcome: needs-approval` and its `decision`, don't mark it, and ask the person, as "Is the fix worth it" in the attention-rater skill words the question.
    7. **Record what it handed back** as a `specialist-review` block with `outcome: cant-decide` on the item's own entry. When part of an item is always the person's (the profile says what is), the specialist decides only its own part: the block then has what it decided in `decision` and what is left in `why`. Never record that as `origin: specialist` or `outcome: decided`, which would settle the person's part too. Splitting the item in two avoids it.
    8. **Have these rated again, once, all together:** what a specialist handed back, whole or in part, an item that now says more than was decided, and one changed by a specialist that doesn't decide alone. Do it before you ask the person about any, even if you could ask at once. Nothing else is rated again.
    9. **Say what the choices trade.** When the ratings are settled, write what each `own` or `built-on` item the person will be asked about trades (see [Provenance record](#provenance-record)), have the same rater check those entries, and correct what it reports: that changes no rating.

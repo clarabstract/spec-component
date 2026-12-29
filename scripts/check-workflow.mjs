@@ -124,10 +124,14 @@ const lastTry = (each) => {
   return Math.min((times ?? 0) * (each + (seconds(after) ?? 0)), seconds(starts?.fields['begins-within']) ?? Infinity);
 };
 if (starts) {
-  const { missed, 'begins-within': late, schedule = [], 'time-zone': zone } = starts.fields;
+  const { missed, 'begins-within': late, 'input-good-for': good, schedule = [], 'time-zone': zone } = starts.fields;
   if (missed === 'once' && !late) error('Times', 'missed starts are made up, so begins-within says how late one is still worth beginning', file, starts.line);
   else if (retries && !late) error('Times', 'a failed run is tried again, so begins-within says how late a try is still worth beginning', file, starts.line);
   if (missed === 'none' && !retries && late) error('Times', "missed starts aren't made up and a failed run isn't tried again, so nothing begins late and there is no begins-within", file, starts.line);
+  const triedAgain = missed === 'once' || Boolean(retries);
+  if (triedAgain && !good) error('Times', 'a start can get another try, so input-good-for says how long that one may go on with what the last one read: a time, always, or one-try', file, starts.line);
+  else if (!triedAgain && good) error('Times', 'no start gets another try, so nothing goes on with what an earlier one read and there is no input-good-for', file, starts.line);
+  else if (late && seconds(good) >= seconds(late)) note('Times', `input-good-for is ${good}, and no try begins later than ${late} after its start was due, so it comes to the same as always`, file, starts.line);
   const read = schedule.map(readSchedule).filter((s) => !s.problem);
   if (read.length === schedule.length && read.length && limit) {
     const gap = shortestGap(read);

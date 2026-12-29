@@ -42,7 +42,7 @@ const FIELDS = {
     asks: ['items', false], tells: ['items', false], failures: ['items', false],
   },
   needs: { services: ['items', false], outside: ['items', false], files: ['items', false], programs: ['items', false], settings: ['items', false], secrets: ['items', false] },
-  starts: { schedule: ['schedules', true], 'time-zone': ['zone', true], missed: ['choice', true, ['once', 'none']], 'begins-within': ['duration', false], serves: ['serves', false] },
+  starts: { schedule: ['schedules', true], 'time-zone': ['zone', true], missed: ['choice', true, ['once', 'none']], 'begins-within': ['duration', false], 'input-good-for': ['good-for', false], serves: ['serves', false] },
   'time-limit': { 'at-most': ['duration', true], serves: ['serves', false] },
   retries: { times: ['count', true], after: ['duration', true], serves: ['serves', false] },
   'finished-by': { within: ['duration', true], serves: ['serves', false] },
@@ -227,6 +227,7 @@ export function parseWorkflowContract(source) {
     flag: (node, where, line) => (isScalar(node) && typeof node.value === 'boolean' ? node.value : problem(`${where} is true or false`, line) ?? null),
     count: (node, where, line) => (isScalar(node) && Number.isInteger(node.value) && /^[1-9]\d*$/.test(node.source) ? node.value : problem(`${where} is a whole number above 0, in plain digits`, line) ?? null),
     duration: (node, where, line) => (seconds(textOf(node)) ? textOf(node) : problem(`${where} is a time such as 90s, 20m, 6h or 2d`, line) ?? null),
+    'good-for': (node, where, line) => (['always', 'one-try'].includes(textOf(node)) || seconds(textOf(node)) ? textOf(node) : problem(`${where} is a time such as 20m or 6h, always, or one-try`, line) ?? null),
     zone: (node, where, line) => (isTimeZone(textOf(node)) ? textOf(node) : problem(`${where} is a place's time zone, such as Europe/Paris, spelled as the time zone list has it, or UTC`, line) ?? null),
     schedules(node, where, line) {
       const all = texts(node);

@@ -773,6 +773,7 @@ const EFFECT_WORDS = {
   'sends-to-others': 'sends something to someone else',
 };
 const MISSED_WORDS = { once: 'made up with one run, however many were missed. A start that was cut off is run once more', none: 'not made up. A start that was cut off has failed, unless it has a try left' };
+const GOOD_FOR_WORDS = { always: 'The next one goes on with what was read', 'one-try': 'The next one starts over with fresh data' };
 
 function workflowDoc(model) {
   const file = model.contract.replace(/^spec\//, '');
@@ -807,6 +808,7 @@ function workflowDoc(model) {
       fields: [
         i.kind === 'starts' && field('Missed starts', MISSED_WORDS[f.missed] ?? f.missed),
         i.kind === 'starts' && field('Too late to begin', f['begins-within'] && `${f['begins-within']} after a start was due. No run for it begins after that, a further try included`),
+        i.kind === 'starts' && field('After a try that didn’t finish', GOOD_FOR_WORDS[f['input-good-for']] ?? (f['input-good-for'] && `The next one goes on with what was read less than ${f['input-good-for']} ago. Past that, it starts over with fresh data`)),
         i.kind === 'step' && prose('When', f.when),
         i.kind === 'tell' && prose('When', f.when),
         field('Signs in as', f.role && `\`${f.role}\``),
