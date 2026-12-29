@@ -227,20 +227,23 @@ What the person decides, and when:
   history, beside the contract. What is written in words goes in once
   an agent has read it and found no weakness that is still there, and
   never while the last review has a finding open or something it
-  couldn't check. Until then it is only in the package's folder, with
-  no history. Nothing but `commit-records.mjs` below commits a file in
-  `review/`, and whoever works in the package commits by naming files,
-  never everything that changed. The block in the component's
-  `CLAUDE.md` says that too, and a git hook refuses any other commit
-  that adds or changes one of this package's records. It lets through
-  what a commit on a branch or a tag already has and, while a merge,
-  cherry-pick, revert or rebase is being finished, entries that are as
-  one of the two sides has them. A new clone has no hook until
-  `commit-records.mjs` has run there for the package.
-  `git commit --no-verify` gets past it, and a repository that has its
-  own hooks doesn't get it, which a `NOTE` says each time. To take it
-  out, delete the `pre-commit` file that it names when it refuses. The
-  next run of the script puts it back.
+  couldn't check. A small finding left on purpose holds back only what
+  is said on it and on the item it is about. The rest goes in once an
+  agent that didn't write it has read it beside the findings left that
+  way, without the entries that describe one. Until then it is only in
+  the package's folder, with no history. Nothing but
+  `commit-records.mjs` below commits a file in `review/`, and whoever
+  works in the package commits by naming files, never everything that
+  changed. The block in the component's `CLAUDE.md` says that too, and
+  a git hook refuses any other commit that adds or changes one of this
+  package's records. It lets through what a commit on a branch or a
+  tag already has and, while a merge, cherry-pick, revert or rebase is
+  being finished, entries that are as one of the two sides has them. A
+  new clone has no hook until `commit-records.mjs` has run there for
+  the package. `git commit --no-verify` gets past it, and a repository
+  that has its own hooks doesn't get it, which a `NOTE` says each
+  time. To take it out, delete the `pre-commit` file that it names
+  when it refuses. The next run of the script puts it back.
   @spec(partly: "spec-pipeline:requirements.review.decisions-kept")
 
 What a workflow's contract always says:
@@ -316,7 +319,7 @@ wherever the skill is, and works through a link to that folder too:
 
   ```
   commit-records.mjs <package> [-m "<message>"]
-      [--show-verdicts | --with-text]
+      [--show-verdicts | --with-text [--leave-out "<name>"]...]
   ```
 
   The plain command commits nothing written in words, only values and
@@ -324,9 +327,11 @@ wherever the skill is, and works through a link to that folder too:
   in, for someone to read, and commits nothing. `--with-text` then
   commits those, if they still read the same. No words are among them
   while the last review has a finding open or something it couldn't
-  check, or when there is no finished review. It knows of no other
-  weakness, so whoever reads them doesn't run `--with-text` when they
-  describe one that is still there.
+  check, or when there is no finished review. A finding that was
+  `logged` holds back only what is said on it and on its item. The
+  script knows of no other weakness, so whoever reads the words names
+  each entry that describes one that is still there with
+  `--leave-out`, and it stays out.
 
   The last line on stdout starts with one of these, and it exits 0:
 
