@@ -360,7 +360,7 @@ test('says when the last try only just fits, and when the tries reach into the n
   assert.doesNotMatch(check().out, /Times:/);
   const quiet = check(['within: 6h', 'within: 2d']);
   assert.equal(quiet.status, 0, quiet.out);
-  assert.match(quiet.out, /Times: finished-by is 2d, longer than the 1440 minutes between its closest starts: .*nobody hears/);
+  assert.match(quiet.out, /Times: finished-by is 2d, longer than the 1440 minutes between its closest starts: .*not-run does/);
 });
 
 test('input may be good for one try, always, or a time that is worth giving', () => {

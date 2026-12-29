@@ -162,7 +162,7 @@ if (limit && finished) {
   const longest = late + once;
   const due = seconds(finished.fields.within);
   if (once && due && due < longest) error('Times', `${late ? `begun up to ${starts.fields['begins-within']} late, ` : ''}a run can end ${Math.ceil(longest / 60)} minutes after it was due, so finished-by can't be ${finished.fields.within}: the person would be told of a silence while it still runs`, file, finished.line);
-  else if (due && betweenStarts && due > betweenStarts) note('Times', `finished-by is ${finished.fields.within}, longer than the ${betweenStarts / 60} minutes between its closest starts: a run of the next start ends the silence, so nobody hears of one that was dropped or skipped`, file, finished.line);
+  else if (due && betweenStarts && due > betweenStarts) note('Times', `finished-by is ${finished.fields.within}, longer than the ${betweenStarts / 60} minutes between its closest starts: a run of the next start ends the silence, so it doesn't tell of one that was dropped or skipped: not-run does`, file, finished.line);
 }
 if (retries && limit && starts?.fields['begins-within']) {
   const { times, after } = retries.fields;

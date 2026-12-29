@@ -319,7 +319,8 @@ What a workflow's contract always says:
   @spec(partly: "spec-pipeline:requirements.workflows.safe-to-repeat")
 - `workflow-failures`: each kind of failure, by a name and an exit
   code that give away nothing the workflow read, and what each step
-  does when something fails.
+  does when something fails. The format has whatever runs it tell the
+  person of every start that got no run.
   @spec(partly: "spec-pipeline:requirements.workflows.failure-noticed")
   @spec(partly: "spec-pipeline:requirements.workflows.nothing-leaks")
 - `workflow-limits`: a workflow needs no limit on how much a run may
