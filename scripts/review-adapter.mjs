@@ -16,12 +16,16 @@ import { folderReader } from 'review-viewer/readers.mjs';
 import { contractDoc } from './review-doc.mjs';
 import { FINDING_RATINGS, SpecLoadError, checkTradeoffs, contractFiles, keptFiles, kindOf, loadContract } from './review-model.mjs';
 import { classifyChanges } from './breaking-changes.mjs';
+import { outdatedRatings } from './item-sums.mjs';
 import { OWED } from './owed-checks.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILLS_DIR = path.resolve(SKILL_DIR, '..');
 const fwd = (p) => p.replace(/\\/g, '/');
 const STATE = /^(spec\/|review\/((provenance|findings|findings-provenance|owed-checks)\.yaml|(findings-)?attention\.json)$|spec-locations\.yaml$|package\.json$|SKILL\.md$)/;
+
+// model -> which of its ratings were made of another text (item-sums.mjs)
+const outdatedIn = new WeakMap();
 
 export default docAdapter({
   name: 'spec-component',
@@ -35,6 +39,8 @@ export default docAdapter({
   attention: {
     file: ['review/attention.json', FINDING_RATINGS],
     targetOf: (ref) => (ref.startsWith('finding:') ? ref : [`on:${ref}`, `note:${ref}`]),
+    // a Skip of an item that reads otherwise now is drawn as Maybe; the findings' file says itself what it was made of
+    outdated: (model, ref) => !ref.startsWith('finding:') && outdatedIn.get(model)?.(ref) === true,
     rater: () => loadRater([process.env.ATTENTION_RATER_DIR, path.join(SKILLS_DIR, 'attention-rater')]),
   },
   words: { agent: 'spec agent', work: 'contract' },
@@ -57,13 +63,14 @@ export default docAdapter({
   load: (dir, reader = folderReader(dir)) => {
     const loaded = loadContract(dir, reader);
     checkTradeoffs(reader, loaded.model, docTargets(contractDoc(loaded.model)).notes, loaded.lines);
+    outdatedIn.set(loaded.model, outdatedRatings(dir, loaded.model, reader));
     return loaded;
   },
   isLoadError: (e) => e instanceof SpecLoadError,
   doc: contractDoc,
   // breaking-change verdicts in the "what changed" view (breaking-changes.mjs)
   classify: (oldReader, newReader, dir) => classifyChanges(oldReader, newReader, dir).changes,
-  codeFiles: [new URL('./review-doc.mjs', import.meta.url), new URL('./review-model.mjs', import.meta.url), new URL('./owed-checks.mjs', import.meta.url), new URL('./lifecycle-diagram.mjs', import.meta.url), new URL('./library-api.mjs', import.meta.url), new URL('./markdown-contract.mjs', import.meta.url), new URL('./ui-contract.mjs', import.meta.url), new URL('./workflow-contract.mjs', import.meta.url), new URL('./contract-checks.mjs', import.meta.url), new URL('./breaking-changes.mjs', import.meta.url)],
+  codeFiles: [new URL('./review-doc.mjs', import.meta.url), new URL('./review-model.mjs', import.meta.url), new URL('./item-sums.mjs', import.meta.url), new URL('./owed-checks.mjs', import.meta.url), new URL('./lifecycle-diagram.mjs', import.meta.url), new URL('./library-api.mjs', import.meta.url), new URL('./markdown-contract.mjs', import.meta.url), new URL('./ui-contract.mjs', import.meta.url), new URL('./workflow-contract.mjs', import.meta.url), new URL('./contract-checks.mjs', import.meta.url), new URL('./breaking-changes.mjs', import.meta.url)],
 
   answerer: {
     readFirst: (dir) => `You are a new session and know only what is on disk. Before answering, read the contract in ${fwd(path.join(dir, 'spec'))} (drafts shadow their finals), the provenance record ${fwd(path.join(dir, 'review', 'provenance.yaml'))}, for a question on a finding the decisions on open findings in ${fwd(path.join(dir, 'review', 'findings-provenance.yaml'))} if it's there, and ${fwd(path.join(SKILL_DIR, 'SKILL.md'))} with the reference for the component's kind in ${fwd(path.join(SKILL_DIR, 'references'))}.`,

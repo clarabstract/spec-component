@@ -55,7 +55,7 @@ import { selectReview } from 'review-viewer/select-review.mjs';
 import { NOTED } from './commit-records.mjs';
 import { findingStanding } from './finding-standing.mjs';
 import { cantWait, inWords } from './owed-checks.mjs';
-import { isInContract, itemNames, itemSums, nextGone } from './item-sums.mjs';
+import { itemNames, nowSums } from './item-sums.mjs';
 import adapter from './review-adapter.mjs';
 
 const RATINGS = 'review/attention.json';
@@ -67,16 +67,6 @@ const jsonIn = (dir, rel) => {
   }
 };
 const ratingsIn = (dir) => jsonIn(dir, RATINGS)?.items ?? {};
-// The sum of each item, and `gone`, the sum of those taken out since any were noted.
-// Where nothing was noted, the ratings say which there were.
-function nowSums(dir, model) {
-  const was = jsonIn(dir, NOTED);
-  const names = itemNames(model);
-  const before = was?.names ?? Object.keys(ratingsIn(dir)).filter((key) => !key.startsWith('finding:') && !isInContract(model, folderReader(dir), key));
-  const gone = nextGone(typeof was?.gone === 'string' ? was.gone : null, before.filter((name) => !names.includes(name)));
-  return { gone, sums: itemSums(dir, model, gone) };
-}
-
 /** The sum of every item as it reads now, by key. */
 export function sumsNow(folder) {
   const dir = path.resolve(folder);

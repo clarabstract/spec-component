@@ -362,7 +362,8 @@ function rules({ settled, unsettled, open, targets, requirements, named }) {
     return open.filter((f) => !f.logged).every((f) => f.unchecked) ? "the review couldn't check everything, and the words may describe what it didn't" : 'a finding is open, and the words may describe it';
   };
   return {
-    verdict: (e) => {
+    // `changed`: the reviewer's words changed since the outcome that is there
+    verdict: (e, changed = false) => {
       const wrong = misaddressed(e)
         ?? (Object.keys(e).some((k) => ![...ADDRESS, ...KEPT].includes(k)) ? "it has a field the review page doesn't write" : null)
         ?? (e.verdict != null && !GIVEN.includes(e.verdict) ? "its verdict isn't one the review page gives" : null)
@@ -375,7 +376,8 @@ function rules({ settled, unsettled, open, targets, requirements, named }) {
       // a bare one says something too beside a finding that was left as it is
       const worded = said || (item !== '' && Boolean(open?.some((f) => f.logged && onItem(item)(f))));
       const why = heldBack({ item, finding: e.finding ?? null, at: e.at, worded, bare: true })
-        ?? (said && e.outcome == null ? 'it has no outcome yet, so what it describes may still be so' : null);
+        ?? (said && e.outcome == null ? 'it has no outcome yet, so what it describes may still be so' : null)
+        ?? (changed ? 'its words changed after its outcome, so nobody may have dealt with them: write a new outcome' : null);
       return { why, worded };
     },
     mapping: (key, value) => {
@@ -554,7 +556,9 @@ function readRecords(dir, options) {
   (answersText === null ? [] : listIn(answersText, ANSWERS, 'answers')).forEach((e, i) => {
     if (!isObject(e) || !SAID.some((k) => e[k] != null)) return;
     const entry = Object.fromEntries([...ADDRESS, ...KEPT].filter((k) => e[k] != null).map((k) => [k, e[k]]));
-    if (nameOf(entry)) answers.set(nameOf(entry), { entry, place: `entry ${i + 1} of ${ANSWERS}` });
+    // `words-of` says which words the outcome answers, and isn't kept, so it is checked here
+    const changed = e.outcome != null && e['words-of'] != null && ![null, e['words-of']].includes(need('review-viewer/review-files.mjs').wordsSum(e));
+    if (nameOf(entry)) answers.set(nameOf(entry), { entry, changed, place: `entry ${i + 1} of ${ANSWERS}` });
   });
   const verdicts = new Map(committed);
   const waiting = new Map(); // on disk only here, and held: it stays there
@@ -565,9 +569,9 @@ function readRecords(dir, options) {
     ...answers,
   ]);
   const kept = {}; // shown before, held now, and nowhere else
-  for (const [name, { entry, place, from }] of candidates) {
+  for (const [name, { entry, place, from, changed = false }] of candidates) {
     if (same(committed.get(name), entry)) continue;
-    if (passes(VERDICTS, name, entry, why.verdict(entry), place)) verdicts.set(name, entry);
+    if (passes(VERDICTS, name, entry, why.verdict(entry, changed), place)) verdicts.set(name, entry);
     else if (from === 'shown' && !leaveOut.includes(name)) kept[name] = entry;
     else if ((from === 'file' || from === 'shown') && !words[VERDICTS]?.[name]) waiting.set(name, entry); // one left out isn't kept as shown
   }

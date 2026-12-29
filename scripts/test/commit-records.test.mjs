@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, stringify } from 'yaml';
-import { updateTicks } from 'review-viewer/review-files.mjs';
+import { updateTicks, wordsSum } from 'review-viewer/review-files.mjs';
 import { commitRecords as commitWith, IGNORE_LINES, RECORDS } from '../commit-records.mjs';
 
 // What the page would have: the items and findings these tests name.
@@ -339,6 +339,19 @@ test('words nothing has come of yet are held, whatever is open', () => {
   assert.match(commitRecords(dir, { ...READ, show: true }).notes.join('\n'), /HELD note: B .*no outcome/);
   commitRecords(dir, READ);
   assert.doesNotMatch(inGit(dir), /SECRET/);
+});
+
+test('words changed after their outcome are held until a new outcome answers them', () => {
+  const dir = folder();
+  const entry = (answered) => ({ note: 'B', comment: 'SECRET: the token is never checked.', outcome: 'Done.', 'words-of': wordsSum({ comment: answered }) });
+  answer(dir, entry('Fine as it is?'));
+  assert.match(commitRecords(dir, { ...READ, show: true }).notes.join('\n'), /HELD note: B .*changed after its outcome/);
+  commitRecords(dir, READ);
+  assert.doesNotMatch(inGit(dir), /SECRET/);
+  answer(dir, entry('SECRET: the token is never checked.'));
+  commitRecords(dir, { ...READ, show: true });
+  commitRecords(dir, READ);
+  assert.deepEqual(verdicts(dir), [{ note: 'B', comment: 'SECRET: the token is never checked.', outcome: 'Done.' }]);
 });
 
 test('while it is not known whether a finding is open, nothing the reviewer wrote is committed', () => {

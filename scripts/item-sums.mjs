@@ -11,6 +11,7 @@ import { parse as parseGraphql, print, visit } from 'graphql';
 import YAML from 'yaml';
 import { folderReader } from 'review-viewer/readers.mjs';
 import { contentHash } from 'review-viewer/review-files.mjs';
+import { NOTED } from './commit-records.mjs';
 import { keptFiles } from './review-model.mjs';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -131,8 +132,8 @@ function unserved(text, slice, served) {
  * folder is now. A part of an item has that part's words, and a key that is in
  * no item only what is no item's. `gone`: what nextGone made of the items taken out.
  */
-export function itemSums(dir, model, gone = null) {
-  const files = keptFiles(folderReader(dir));
+export function itemSums(dir, model, gone = null, reader = folderReader(dir)) {
+  const files = keptFiles(reader);
   const { items, rest, own } = parts(model, files);
   const said = (key) => {
     if (items.has(key)) return items.get(key);
@@ -159,3 +160,38 @@ const finalOfDraft = (rel, files) => !rel.includes('.draft.') && rel.replace(/(\
 
 /** The sum that stands for every item taken out so far: `gone`, from before, and the names of those that went since. */
 export const nextGone = (gone, names) => (names.length ? contentHash(JSON.stringify([gone, [...names].sort()])) : gone);
+
+const jsonIn = (reader, rel) => {
+  try {
+    return JSON.parse(reader.read(rel));
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The sum of each item, and `gone`, the sum of those taken out since any were
+ * noted. Where nothing was noted, the ratings say which there were.
+ */
+export function nowSums(dir, model, reader = folderReader(dir)) {
+  const was = jsonIn(reader, NOTED);
+  const names = itemNames(model);
+  const before = was?.names ?? Object.keys(jsonIn(reader, 'review/attention.json')?.items ?? {}).filter((key) => !key.startsWith('finding:') && !isInContract(model, reader, key));
+  const gone = nextGone(typeof was?.gone === 'string' ? was.gone : null, before.filter((name) => !names.includes(name)));
+  return { gone, sums: itemSums(dir, model, gone, reader) };
+}
+
+/**
+ * Which ratings were made of another text than the contract has now, as
+ * (key) => boolean. Where that can't be worked out, all of them.
+ */
+export function outdatedRatings(dir, model, reader = folderReader(dir)) {
+  let sums;
+  try {
+    ({ sums } = nowSums(dir, model, reader));
+  } catch {
+    return () => true;
+  }
+  const rated = jsonIn(reader, 'review/attention.json')?.items ?? {};
+  return (key) => sums.has(key) && rated[key]?.of !== sums.get(key);
+}
