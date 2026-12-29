@@ -52,7 +52,7 @@ import { folderReader } from 'review-viewer/readers.mjs';
 import { readAnswers, readQuestions } from 'review-viewer/review-files.mjs';
 import { resolveReviewer } from 'review-viewer/reviewer.mjs';
 import { selectReview } from 'review-viewer/select-review.mjs';
-import { NOTED } from './commit-records.mjs';
+import { NOTED } from './record-files.mjs';
 import { findingStanding } from './finding-standing.mjs';
 import { cantWait, inWords } from './owed-checks.mjs';
 import { itemNames, nowSums } from './item-sums.mjs';

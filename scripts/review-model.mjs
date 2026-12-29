@@ -15,6 +15,7 @@ import { hasTradeoff, readTradeoff, tradeoffProblems } from 'review-viewer/trade
 import { parseLibraryApi, traceHelpers } from './library-api.mjs';
 import { MARKDOWN_KINDS, findMarkdownContracts, parseMarkdownContract, readSkillFrontmatter } from './markdown-contract.mjs';
 import { OWED, markOf, readOwed, unlisted } from './owed-checks.mjs';
+import { NOTED } from './record-files.mjs';
 import { findUiContract, parseUiContract } from './ui-contract.mjs';
 import { findWorkflowContract, parseWorkflowContract } from './workflow-contract.mjs';
 
@@ -51,7 +52,7 @@ export function contractFiles(reader) {
     }
   };
   walk('spec');
-  for (const rel of ['review/provenance.yaml', 'review/findings.yaml', OWED, 'review/attention.json', FINDING_RATINGS.file, 'spec-locations.yaml', 'package.json']) if (reader.exists(rel)) out.push(rel);
+  for (const rel of ['review/provenance.yaml', 'review/findings.yaml', OWED, 'review/attention.json', NOTED, FINDING_RATINGS.file, 'spec-locations.yaml', 'package.json']) if (reader.exists(rel)) out.push(rel);
   if (kindOf(reader) === 'skill' && reader.exists('SKILL.md')) out.push('SKILL.md');
   return out;
 }

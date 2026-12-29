@@ -88,6 +88,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { NOTED } from './record-files.mjs';
 import { OURS, putHook } from './record-hook.mjs';
 
 // To add a record file, add it here and nowhere else: the package's
@@ -98,7 +99,6 @@ export const TICKS = 'review/ticks.yaml';
 export const VERDICTS = 'review/verdicts.yaml';
 // NOTED is what goes-ahead.mjs keeps of the items there were, without which a
 // clone couldn't tell that one was taken out.
-export const NOTED = 'review/rated-contract.json';
 export const RECORDS = ['review/provenance.yaml', 'review/attention.json', VERDICTS, TICKS, NOTED];
 
 // `review/*` and not `review/`, or the records could not be re-included.

@@ -18,11 +18,12 @@ import { FINDING_RATINGS, SpecLoadError, checkTradeoffs, contractFiles, keptFile
 import { classifyChanges } from './breaking-changes.mjs';
 import { outdatedRatings } from './item-sums.mjs';
 import { OWED } from './owed-checks.mjs';
+import { NOTED } from './record-files.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILLS_DIR = path.resolve(SKILL_DIR, '..');
 const fwd = (p) => p.replace(/\\/g, '/');
-const STATE = /^(spec\/|review\/((provenance|findings|findings-provenance|owed-checks)\.yaml|(findings-)?attention\.json)$|spec-locations\.yaml$|package\.json$|SKILL\.md$)/;
+const STATE = /^(spec\/|review\/((provenance|findings|findings-provenance|owed-checks)\.yaml|((findings-)?attention|rated-contract)\.json)$|spec-locations\.yaml$|package\.json$|SKILL\.md$)/;
 
 // model -> which of its ratings were made of another text (item-sums.mjs)
 const outdatedIn = new WeakMap();
@@ -52,7 +53,7 @@ export default docAdapter({
   partOf: (model) => model.slices.map((s) => /^spec\/plan\/([^/]+)$/.exec(s.folder)?.[1]).filter(Boolean),
 
   files: {
-    watch: ['spec/**', 'review/provenance.yaml', 'review/findings.yaml', 'review/findings-provenance.yaml', OWED, 'review/attention.json', FINDING_RATINGS.file, 'spec-locations.yaml', 'package.json', 'SKILL.md'],
+    watch: ['spec/**', 'review/provenance.yaml', 'review/findings.yaml', 'review/findings-provenance.yaml', OWED, 'review/attention.json', NOTED, FINDING_RATINGS.file, 'spec-locations.yaml', 'package.json', 'SKILL.md'],
     state: (rel) => STATE.test(rel),
     snapshot: (reader) => contractFiles(reader),
     kept: (reader) => keptFiles(reader),

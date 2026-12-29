@@ -11,7 +11,7 @@ import { parse as parseGraphql, print, visit } from 'graphql';
 import YAML from 'yaml';
 import { folderReader } from 'review-viewer/readers.mjs';
 import { contentHash } from 'review-viewer/review-files.mjs';
-import { NOTED } from './commit-records.mjs';
+import { NOTED } from './record-files.mjs';
 import { keptFiles } from './review-model.mjs';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);

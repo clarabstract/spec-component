@@ -145,7 +145,7 @@ test('waits for the person on what a specialist handed back in part, until their
     assert.equal(mark(dir).status, 1, 'nobody decided it yet');
     record(dir, (entry) => { const { added: _added, ...told } = toldEntry(entry, { quote: 'Five is fine.', date: '2026-12-16' }).entry; return told; });
     assert.match(await waits(), /^workflow\.limits\.cancelled: /, 'not marked yet');
-    record(dir, (entry) => ({ ...entry, 'specialist-review': { ...half, outcome: 'decided' } }));
+    assert.equal(YAML.parse(readFileSync(path.join(dir, 'review/provenance.yaml'), 'utf8'))[CHOICE]['specialist-review'].outcome, 'decided', 'the page keeps the half');
     const marked = mark(dir);
     assert.equal(marked.status, 0, marked.stderr);
     assert.deepEqual(await whyItWaits(dir), []);
