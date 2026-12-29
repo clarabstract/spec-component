@@ -9,8 +9,8 @@
 // against every slice in spec/plan/<solution>/.
 //
 // Checks: Format link, Parses, Layout, References (each resolves, and to
-// the right kind of thing), Times (the time limit, tries, latest finish and
-// schedule fit together, and no start falls when the clocks change), Reach (every operation a step calls is on the
+// the right kind of thing), Times (the time limit, tries, how late one may begin,
+// latest finish and schedule fit together, and no start falls when the clocks change), Reach (every operation a step calls is on the
 // access list with a role that may call it, and nothing is on the list that
 // no step uses, and nothing it may write is what runs workflows), Portable (nothing names a place on one computer), Repeat
 // (a step that changes something says why running it again is all right, and
@@ -117,14 +117,22 @@ const [starts] = of('starts');
 const [limit] = of('time-limit');
 const [retries] = of('retries');
 const [finished] = of('finished-by');
+/** How long after a start that was on time its last try begins, when each try takes this long: never later than begins-within. */
+const lastTry = (each) => {
+  const { times = 0, after } = retries?.fields ?? {};
+  return Math.min((times ?? 0) * (each + (seconds(after) ?? 0)), seconds(starts?.fields['begins-within']) ?? Infinity);
+};
 if (starts) {
-  const { missed, 'made-up-within': late, schedule = [], 'time-zone': zone } = starts.fields;
-  if (missed === 'once' && !late) error('Times', 'missed starts are made up, so made-up-within says how late one is still worth making up', file, starts.line);
-  if (missed === 'none' && late) error('Times', "missed starts aren't made up, so there is no made-up-within", file, starts.line);
+  const { missed, 'begins-within': late, schedule = [], 'time-zone': zone } = starts.fields;
+  if (missed === 'once' && !late) error('Times', 'missed starts are made up, so begins-within says how late one is still worth beginning', file, starts.line);
+  else if (retries && !late) error('Times', 'a failed run is tried again, so begins-within says how late a try is still worth beginning', file, starts.line);
+  if (missed === 'none' && !retries && late) error('Times', "missed starts aren't made up and a failed run isn't tried again, so nothing begins late and there is no begins-within", file, starts.line);
   const read = schedule.map(readSchedule).filter((s) => !s.problem);
   if (read.length === schedule.length && read.length && limit) {
     const gap = shortestGap(read);
-    if (seconds(limit.fields['at-most']) > gap) note('Times', `a run can take ${limit.fields['at-most']}, longer than the ${gap / 60} minutes between its closest starts: a start that falls due meanwhile is skipped`, file, starts.line);
+    const once = seconds(limit.fields['at-most']);
+    if (once > gap) note('Times', `a run can take ${limit.fields['at-most']}, longer than the ${gap / 60} minutes between its closest starts: a start that falls due meanwhile is skipped`, file, starts.line);
+    else if (once && lastTry(once) + once > gap) note('Times', `with every try, a start can take ${Math.ceil((lastTry(once) + once) / 60)} minutes, longer than the ${gap / 60} between its closest starts: one that falls due meanwhile is skipped`, file, starts.line);
   }
   const changes = zone && read.length ? clockChanges(zone, new Date(), YEARS_AHEAD) : [];
   for (const s of read) {
@@ -143,18 +151,25 @@ if (starts) {
 }
 if (limit && finished) {
   const once = seconds(limit.fields['at-most']);
-  const { times = 0, after } = retries?.fields ?? {};
-  // it counts from when the run was due, and a missed one can start late
-  const late = seconds(starts?.fields['made-up-within']) ?? 0;
-  const longest = late + once + times * (once + (seconds(after) ?? 0));
+  // it counts from when the run was due, and no try begins later than this
+  const late = seconds(starts?.fields['begins-within']) ?? 0;
+  const longest = late + once;
   const due = seconds(finished.fields.within);
-  if (once && due && due < longest) error('Times', `${late ? `started up to ${starts.fields['made-up-within']} late and ` : ''}with every try, a run can end ${Math.ceil(longest / 60)} minutes after it was due, so finished-by can't be ${finished.fields.within}: the person would be told of a silence while it still runs`, file, finished.line);
+  if (once && due && due < longest) error('Times', `${late ? `begun up to ${starts.fields['begins-within']} late, ` : ''}a run can end ${Math.ceil(longest / 60)} minutes after it was due, so finished-by can't be ${finished.fields.within}: the person would be told of a silence while it still runs`, file, finished.line);
+}
+if (retries && limit && starts?.fields['begins-within']) {
+  const { times, after } = retries.fields;
+  const { 'begins-within': late } = starts.fields;
+  const waits = times * seconds(after);
+  const full = times * (seconds(after) + seconds(limit.fields['at-most']));
+  if (waits > seconds(late)) error('Times', `the last of ${times} more tries can't begin before ${Math.ceil(waits / 60)} minutes after the start was due, and begins-within drops it after ${late}`, file, retries.line);
+  else if (full > seconds(late)) note('Times', `the last of ${times} more tries is dropped when the ones before it take their whole time: it would begin ${Math.ceil(full / 60)} minutes after the start was due, and begins-within is ${late}`, file, retries.line);
 }
 
 // ---- What it may reach --------------------------------------------------------------
 
 const used = new Set();
-const NEED_KINDS = ['service', 'outside', 'file', 'setting', 'secret'];
+const NEED_KINDS = ['service', 'outside', 'file', 'program', 'setting', 'secret'];
 const use = (found) => { for (const i of found) used.add(i.name); return found; };
 const allowed = new Map(); // operation -> the service that lists it
 for (const service of of('service')) {
@@ -183,7 +198,7 @@ function calls(item) {
   }).map(({ reference }) => reference);
 }
 
-for (const f of ['service', 'outside', 'file'].flatMap(of)) use(named(f.fields.at, `at of ${f.name}`, ['setting'], 'the setting that says where it is'));
+for (const f of ['service', 'outside', 'file', 'program'].flatMap(of)) use(named(f.fields.at, `at of ${f.name}`, ['setting'], 'the setting that says where it is'));
 const secrets = of('secret').map((s) => [s, named(s.fields.for, `for of ${s.name}`, ['service', 'outside'], 'the service or outside system it is for')]);
 
 /** The needs questions and messages to the person go to. */
@@ -264,7 +279,7 @@ for (const service of of('service').filter((s) => !othersCanWrite(s))) {
     if (where) error('Claude', `${service.name} says only the person can have written what is in it, and its contract says others write ${where}`, file, service.line);
   }
 }
-for (const need of items.filter((i) => ['service', 'file', 'setting'].includes(i.kind) && !othersCanWrite(i))) note('Claude', `${need.name}: check by hand that nobody but the person can have written what is in it, nor anything it was made from`, file, need.line);
+for (const need of items.filter((i) => ['service', 'file', 'program', 'setting'].includes(i.kind) && !othersCanWrite(i))) note('Claude', `${need.name}: check by hand that nobody but the person can have written what ${need.kind === 'program' ? 'it gives back' : 'is in it'}, nor anything it was made from`, file, need.line);
 // What the run itself writes there counts too.
 function writtenTo(needs, step, by) {
   if (!fromOthers(step).size) return;
@@ -288,6 +303,14 @@ for (const need of of('file').concat(of('outside'), of('service')).filter(mayWri
   if (need.kind === 'file') note('Reach', `${need.name}: whoever schedules the workflow keeps programs and the runner's files out of the place it may write`, file, need.line);
 }
 for (const need of of('file').concat(of('outside'), of('service')).filter((i) => !mayWrite(i))) runsWorkflows(need, 'gets more access than it uses', [need.fields['extra-access']]);
+// These start things after the run is over, with nobody holding them to its contract.
+const STARTS_LATER = /\b(?:task schedulers?|service managers?|container engines?|schtasks|crontab|systemctl|launchctl|docker|podman)\b/i;
+for (const program of of('program')) {
+  const says = [program.fields.what, ...list(program, 'at').flatMap((r) => Object.values(byName.get(within(r.reference))?.fields ?? {}))].filter((t) => typeof t === 'string');
+  runsWorkflows(program, 'is started', says);
+  const later = says.map((t) => STARTS_LATER.exec(t)).find(Boolean);
+  if (later) error('Reach', `${program.name} is started, and "${later[0]}" can start things that go on after the run, or without it`, file, program.line);
+}
 for (const step of steps) runsWorkflows(step, 'changes something', [step.fields.changes]);
 
 // ---- Steps -----------------------------------------------------------------------------
@@ -301,7 +324,7 @@ const spelled = /** what a run does when something fails */ (item, f) => {
 };
 for (const step of of('step')) {
   const { claude, changes, repeat, fails = [] } = step.fields;
-  const uses = (named(step.fields.uses, `uses of ${step.name}`, ['outside', 'file', 'setting', 'secret'], 'an outside system, a file, a setting or a secret in needs'));
+  const uses = (named(step.fields.uses, `uses of ${step.name}`, ['outside', 'file', 'program', 'setting', 'secret'], 'an outside system, a file, a program, a setting or a secret in needs'));
   use(uses.filter((i) => i.kind !== 'secret')); // a secret is used when what it opens is
   const operations = calls(step);
   for (const i of named(step.fields['builds-on'], `builds-on of ${step.name}`, ['step'], 'an earlier step')) {
@@ -327,7 +350,7 @@ for (const step of of('step')) {
     if (outside === false && source) {
       const all = [...fromOthers(source)];
       const first = all.includes(source) ? source : all[0];
-      const unsaid = ['service', 'file', 'setting'].includes(first.kind) && first.fields['others-can-write'] !== true;
+      const unsaid = ['service', 'file', 'program', 'setting'].includes(first.kind) && first.fields['others-can-write'] !== true;
       const byDefault = source.kind === 'step' && !source.fields.claude && !source.fields['builds-on'] && !reads(source).some((i) => fromOthers(i).size);
       error('Claude', `${step.name} is given something from ${source.name}${first === source ? '' : `, which has it from ${first.name}`}, so it reads text from outside${unsaid ? `: nothing says only the person can have written ${first.name}` : ''}${byDefault ? `: if ${source.name} uses nothing of that, its builds-on says which steps it does use` : ''}`, file, step.line);
     }
@@ -398,7 +421,7 @@ for (const step of of('step')) {
     if (!repeat) error('Repeat', `${step.name} changes something, so repeat says why running it again is all right`, file, step.line);
   } else if (repeat) error('Repeat', `${step.name} changes nothing, so it has no repeat`, file, step.line);
 
-  if ((claude || operations.length || uses.some((i) => ['outside', 'file'].includes(i.kind))) && !fails.some((f) => f.error === 'otherwise')) error('Fails', `${step.name} relies on something that can fail, so fails says what the run does otherwise`, file, step.line);
+  if ((claude || operations.length || uses.some((i) => ['outside', 'file', 'program'].includes(i.kind))) && !fails.some((f) => f.error === 'otherwise')) error('Fails', `${step.name} relies on something that can fail, so fails says what the run does otherwise`, file, step.line);
   for (const f of fails) spelled(step, f);
 }
 

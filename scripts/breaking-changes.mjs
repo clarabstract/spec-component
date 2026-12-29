@@ -375,13 +375,14 @@ function uiChanges(before, after) {
 const NEW_ACCESS = ['major', 'it needs something new: it has to be given before the next run, and agreed to'];
 const LESS_ACCESS = ['minor', 'it no longer needs this: take the access back'];
 const WORKFLOW_RULES = {
-  starts: [['major', 'it no longer says when it starts'], ['check', 'it now says when it starts'], ['check', 'when it starts, or what becomes of a missed start, changed: major if something counts on it being done by then']],
+  starts: [['major', 'it no longer says when it starts'], ['check', 'it now says when it starts'], ['check', 'when it starts, what becomes of a missed or cut-off start, or how late a try may begin changed: major if something counts on it being done by then, or a step isn\u2019t safe to repeat that late']],
   'time-limit': [['major', 'its time limit was removed'], ['check', 'it now has a time limit'], ['check', 'its time limit changed: shorter can stop a run that used to finish']],
   retries: [['check', 'a failed run is no longer tried again'], ['check', 'a failed run is now tried again: major if the steps weren\u2019t safe to repeat'], ['check', 'how often a failed run is tried again changed']],
   'finished-by': [['major', 'nobody is told any more when it goes silent'], ['minor', 'the person is now told when it goes silent'], ['check', 'when the person is told of a silence changed: later is major if they counted on it']],
   service: [LESS_ACCESS, NEW_ACCESS, ['check', 'what it may do in the service changed']],
   outside: [LESS_ACCESS, NEW_ACCESS, ['check', 'what it uses the outside system for changed: sending it more is major']],
   file: [LESS_ACCESS, NEW_ACCESS, ['check', 'what it uses the file for changed: needing it in another form is major']],
+  program: [LESS_ACCESS, ['major', 'it starts another program: that has to be there before the next run, and agreed to'], ['check', 'what it starts the program for changed: needing another one, or a newer version, is major']],
   setting: [['minor', 'the setting was removed'], ['major', 'a new setting without a default, which has to be given'], ['check', 'the setting changed: a value that was fine and no longer is is major']],
   secret: [LESS_ACCESS, NEW_ACCESS, ['check', 'the secret is for something else now']],
   step: [['check', 'the step was removed: major if something counted on what it did'], ['check', 'a new step: does it do anything the person hasn\u2019t agreed to?'], ['check', 'what the step does changed']],
@@ -413,7 +414,7 @@ function workflowItemChange({ kind, fields: a }, { fields: b }) {
     else if (!b['extra-access']) out.push(['minor', 'it no longer gets more access than it uses']);
     else out.push(['major', `the access it gets beyond what it uses changed: ${plain(b['extra-access'])}`]);
   }
-  if (['service', 'file', 'setting'].includes(kind)) {
+  if (['service', 'file', 'program', 'setting'].includes(kind)) {
     const [was, is] = [a, b].map((fields) => othersCanWrite({ kind, fields }));
     if (was !== is) out.push(is ? ['major', 'others can now have written what is in it'] : ['check', 'what is in it is now said to be the person\u2019s own: is it?']);
   }

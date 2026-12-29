@@ -751,6 +751,7 @@ const WORKFLOW_WORDS = {
   service: ['service', 'a service it uses'],
   outside: ['outside-system', 'an outside system it uses'],
   file: ['file', 'a file it uses'],
+  program: ['program', 'another program it starts'],
   setting: ['setting', 'a setting'],
   secret: ['secret', 'a secret'],
   step: ['step', 'a step'],
@@ -770,7 +771,7 @@ const EFFECT_WORDS = {
   'gives-access': 'gives someone access',
   'sends-to-others': 'sends something to someone else',
 };
-const MISSED_WORDS = { once: 'made up with one run, however many were missed', none: 'not made up' };
+const MISSED_WORDS = { once: 'made up with one run, however many were missed. A start that was cut off is run once more', none: 'not made up. A start that was cut off has failed, unless it has a try left' };
 
 function workflowDoc(model) {
   const file = model.contract.replace(/^spec\//, '');
@@ -803,7 +804,8 @@ function workflowDoc(model) {
     return {
       body: BODY[i.kind]?.(f) ?? asProse(f.does ?? f.means ?? f.question ?? f.what ?? ''),
       fields: [
-        i.kind === 'starts' && field('Missed starts', `${MISSED_WORDS[f.missed] ?? f.missed}${f['made-up-within'] ? `, if it is less than ${f['made-up-within']} late` : ''}`),
+        i.kind === 'starts' && field('Missed starts', MISSED_WORDS[f.missed] ?? f.missed),
+        i.kind === 'starts' && field('Too late to begin', f['begins-within'] && `${f['begins-within']} after a start was due. No run for it begins after that, a further try included`),
         i.kind === 'step' && prose('When', f.when),
         i.kind === 'tell' && prose('When', f.when),
         field('Signs in as', f.role && `\`${f.role}\``),
@@ -812,7 +814,7 @@ function workflowDoc(model) {
         prose('Is sent', f.sends),
         prose('Its limits', f.limits),
         prose('Also gets', f['extra-access']),
-        ['service', 'outside', 'file', 'setting'].includes(i.kind) && field('Others can write what is in it', i.kind === 'outside' ? 'yes: someone else runs it' : { true: 'yes', false: 'no, only the person can' }[f['others-can-write']] ?? 'not said, so yes'),
+        ['service', 'outside', 'file', 'program', 'setting'].includes(i.kind) && field(i.kind === 'program' ? 'Others can have written what it gives back' : 'Others can write what is in it', i.kind === 'outside' ? 'yes: someone else runs it' : { true: 'yes', false: 'no, only the person can' }[f['others-can-write']] ?? 'not said, so yes'),
         prose('Default', f.default),
         field('Where', links(f.at ?? f.where)),
         field('For', links(f.for)),
@@ -905,7 +907,7 @@ function workflowDoc(model) {
       section('asks', 'What it asks', ['ask']),
       section('tells', 'What it tells', ['tell']),
       section('remembers', 'What it keeps for later runs', ['remembered']),
-      section('needs', 'What it may reach', ['service', 'outside', 'file', 'setting', 'secret'], 'Everything it is given access to, and nothing else.'),
+      section('needs', 'What it may reach', ['service', 'outside', 'file', 'program', 'setting', 'secret'], 'Everything it is given access to, and nothing else.'),
       section('failures', 'Ways it can fail', ['failure'], 'A failure message gives the workflow, the time and one of these names. A run can also end as failed, over the limit, out of time, interrupted or not finished.'),
       requirementsSection(model, servedBy),
     ].filter(Boolean),

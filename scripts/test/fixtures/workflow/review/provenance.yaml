@@ -16,6 +16,10 @@ workflow.needs.outside.desk-chat:
   origin: own
 workflow.needs.files.room-list:
   origin: own
+workflow.needs.programs.text-converter:
+  origin: own
+workflow.needs.settings.TEXT_CONVERTER:
+  origin: own
 workflow.needs.settings.BOOKING_ADDRESS:
   origin: own
 workflow.needs.settings.MAILBOX_ADDRESS:

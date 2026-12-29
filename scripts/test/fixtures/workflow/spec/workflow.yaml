@@ -1,4 +1,4 @@
-format: https://github.com/clarabstract/spec-component/blob/v0.9/references/workflow.md
+format: https://github.com/clarabstract/spec-component/blob/v0.10/references/workflow.md
 name: release-rooms
 description: >
   Each working morning, cancels the bookings whose holders replied
@@ -7,7 +7,7 @@ starts:
   schedule: "30 6 * * 1-5"
   time-zone: Europe/Paris
   missed: once
-  made-up-within: 4h
+  begins-within: 4h
   serves: room-booking:requirements.holds.released-by-reply
 time-limit:
   at-most: 15m
@@ -58,6 +58,12 @@ needs:
       access: read
       others-can-write: false
       at: needs.settings.ROOM_LIST
+  programs:
+    text-converter:
+      what: >
+        The system's converter, version 2 or later, which turns a
+        reply's HTML into plain text.
+      at: needs.settings.TEXT_CONVERTER
   settings:
     BOOKING_ADDRESS:
       what: Where the booking service is.
@@ -72,6 +78,9 @@ needs:
       default: https://chat.example.com
     ROOM_LIST:
       what: Where the list of rooms is.
+    TEXT_CONVERTER:
+      what: Which program turns HTML into text.
+      default: html2text
   secrets:
     BOOKING_KEY:
       what: What it signs in to the booking service with.
@@ -90,7 +99,10 @@ steps:
       It leaves out one whose sender isn't who that reminder went to,
       and one about a booking that has started or is cancelled. Of
       several about one booking it takes only the latest.
-    uses: [needs.outside.mailbox, needs.files.room-list]
+    uses:
+      - needs.outside.mailbox
+      - needs.files.room-list
+      - needs.programs.text-converter
     calls: contracts.room-booking-service.schema.Query.bookings
     fails:
       no-such-booking:

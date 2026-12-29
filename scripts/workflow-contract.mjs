@@ -13,7 +13,7 @@ import { withoutByteOrderMark } from 'spec-links';
 export const WORKFLOW_FILES = ['workflow.draft.yaml', 'workflow.yaml'];
 export const WORKFLOW_REFERENCE = 'workflow.md';
 /** The version of the format this reads: the one in the reference's own link. */
-export const WORKFLOW_VERSION = 'v0.9';
+export const WORKFLOW_VERSION = 'v0.10';
 const FORMAT_LINK = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/blob\/(v\d+(?:\.\d+)*)\/references\/workflow\.md$/;
 
 /** The workflow contract in a spec folder, a draft shadowing its final, or null. */
@@ -41,14 +41,15 @@ const FIELDS = {
     needs: ['groups', false], steps: ['items', true], limits: ['items', false], remembers: ['items', false],
     asks: ['items', false], tells: ['items', false], failures: ['items', false],
   },
-  needs: { services: ['items', false], outside: ['items', false], files: ['items', false], settings: ['items', false], secrets: ['items', false] },
-  starts: { schedule: ['schedules', true], 'time-zone': ['zone', true], missed: ['choice', true, ['once', 'none']], 'made-up-within': ['duration', false], serves: ['serves', false] },
+  needs: { services: ['items', false], outside: ['items', false], files: ['items', false], programs: ['items', false], settings: ['items', false], secrets: ['items', false] },
+  starts: { schedule: ['schedules', true], 'time-zone': ['zone', true], missed: ['choice', true, ['once', 'none']], 'begins-within': ['duration', false], serves: ['serves', false] },
   'time-limit': { 'at-most': ['duration', true], serves: ['serves', false] },
   retries: { times: ['count', true], after: ['duration', true], serves: ['serves', false] },
   'finished-by': { within: ['duration', true], serves: ['serves', false] },
   service: { at: ['ref', true], role: ['text', true], operations: ['refs', true], 'others-can-write': ['flag', false], 'extra-access': ['text', false], serves: ['serves', false] },
   outside: { what: ['text', true], at: ['ref', true], access: ['choice', true, ['read', 'read-write']], sends: ['text', true], limits: ['text', true], 'extra-access': ['text', false], serves: ['serves', false] },
   file: { what: ['text', true], access: ['choice', true, ['read', 'write', 'read-write']], at: ['ref', true], 'others-can-write': ['flag', false], 'extra-access': ['text', false], serves: ['serves', false] },
+  program: { what: ['text', true], at: ['ref', true], 'others-can-write': ['flag', false], serves: ['serves', false] },
   setting: { what: ['text', true], default: ['text', false], 'others-can-write': ['flag', false], serves: ['serves', false] },
   secret: { what: ['text', true], for: ['refs', true], serves: ['serves', false] },
   step: { does: ['text', true], when: ['text', false], 'acts-on': ['answers', false], 'builds-on': ['answers', false], uses: ['refs', false], calls: ['refs', false], claude: ['claude', false], changes: ['text', false], repeat: ['repeat', false], fails: ['fails', false], serves: ['serves', false] },
@@ -63,7 +64,7 @@ const FIELDS = {
   tell: { what: ['text', true], when: ['text', true], where: ['refs', true], serves: ['serves', false] },
   failure: { when: ['text', true], 'exit-code': ['count', true], serves: ['serves', false] },
 };
-const NEEDS = { services: 'service', outside: 'outside', files: 'file', settings: 'setting', secrets: 'secret' };
+const NEEDS = { services: 'service', outside: 'outside', files: 'file', programs: 'program', settings: 'setting', secrets: 'secret' };
 const LISTS = { limits: 'limit', remembers: 'remembered', asks: 'ask', tells: 'tell', failures: 'failure' };
 const SINGLE = ['starts', 'time-limit', 'retries', 'finished-by'];
 /** Items that need no `serves`: those that serve whatever the steps that use them do, and those every contract has to have, whose numbers follow from no statement. */
@@ -191,7 +192,7 @@ const textOf = (node) => (isScalar(node) && typeof node.value === 'string' && no
  *   title     the workflow's `name`
  *   items     [{ name, kind, plain, step, line, markers, fields }], in the
  *             order written. `kind` is starts, time-limit, retries,
- *             finished-by, service, outside, file, setting, secret, step,
+ *             finished-by, service, outside, file, program, setting, secret, step,
  *             answer, limit, remembered, ask, tell or failure; `step` the
  *             step an answer belongs to, or null; `markers` the requirements
  *             it serves, [{ reference, partly, line }], an answer's own or
