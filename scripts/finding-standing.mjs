@@ -11,6 +11,7 @@ import { attentionConfig, attentionView, findingDecisions, readAllRatings } from
 import { findingJudge, markOutdated } from 'review-viewer/finding-records.mjs';
 import { folderReader } from 'review-viewer/readers.mjs';
 import { readAnswers, readDismissals } from 'review-viewer/review-files.mjs';
+import { decidedPart } from 'review-viewer/select-review.mjs';
 import { findingsNow } from 'review-viewer/review-server.mjs';
 import { decidesAlone, readProfile, resolveReviewer } from 'review-viewer/reviewer.mjs';
 import adapter from './review-adapter.mjs';
@@ -22,6 +23,11 @@ const tryTo = (read, otherwise) => {
     return otherwise;
   }
 };
+
+// Rated Maybe with nothing else in doubt: once it is fixed, the contract doesn't
+// wait for the person's word on it, though what was written about it isn't settled by that.
+const isMaybe = (rating) => Boolean(rating) && !rating.holds && rating.page === 'normal'
+  && (!['waiting', 'needs-approval', 'cant-decide'].includes(rating.specialistState?.state) || decidedPart(rating.specialistState));
 
 /** Why a fixed or moot finding isn't settled, or null when it is. */
 function unsettled(id, answers, rating) {
@@ -38,7 +44,9 @@ function unsettled(id, answers, rating) {
 
 // The findings of a package's review as the page has them, as
 // { findings, broken, problems }: each finding as findingsNow gives it, with
-// `breaks`, `settled`, and `unsettled`, why a fixed or moot one isn't.
+// `breaks`, `settled`, `unsettled`, why a fixed or moot one isn't, and `holds`,
+// whether that keeps the contract waiting: not for a fixed one rated Maybe, but
+// for a moot one, since then nothing was done about what the reviewer found.
 // Throws when there is no review.
 export async function findingStanding(folder, { reviewersRoot = null, reviewer = null, env = process.env } = {}) {
   const dir = path.resolve(folder);
@@ -65,7 +73,8 @@ export async function findingStanding(folder, { reviewersRoot = null, reviewer =
       const f = was.logged && !low.has(was.id) ? { ...was, finished: false, logged: false, does: 'wait', why: 'left as it is, which only a finding of low severity can be' } : was;
       const done = f.finished && !f.logged;
       const why = done ? unsettled(f.id, answers, view[`finding:${f.id}`]) : null;
-      return { ...f, breaks: breaks.get(f.id) ?? null, settled: done && !why, unsettled: why };
+      const fixedMaybe = f.why === 'fixed' && isMaybe(view[`finding:${f.id}`]);
+      return { ...f, breaks: breaks.get(f.id) ?? null, settled: done && !why, unsettled: why, holds: Boolean(why) && !fixedMaybe };
     }),
   };
 }

@@ -86,7 +86,7 @@ that git already has is an uncommitted edit instead.
 - `review/logged-findings.yaml`: small findings that were left as they
   are, each with why. An `offered: <date>` that a caller adds to an
   entry stays. Git ignores the file. Format:
-  https://github.com/clarabstract/review-viewer/blob/v0.43.0/docs/server.md#findings-what-goes-ahead
+  https://github.com/clarabstract/review-viewer/blob/v0.45.0/docs/server.md#findings-what-goes-ahead
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
 
 ## Calls
@@ -164,25 +164,25 @@ What the person decides, and when:
   @spec(partly: "spec-pipeline:requirements.approve.before-next-stage")
 - `goes-ahead-alone`: a contract doesn't wait when its checks pass,
   its review is finished with every finding settled and nothing left
-  unchecked, everything in it is rated as not worth a look or was
-  decided by the person, and nothing waits for a specialist. A check
-  that can't be made yet, such as one that needs a tool nobody built,
-  may be marked as owed, with what it waits for, when whoever runs
-  this skill says so. It then holds nothing up, and is listed until it
-  was made. So may one that no safe test can make at all, such as a
-  payment that really goes out. It says what was tried, waits for the
-  first real use, and the person is told of it, not asked to accept
-  it. One that touches who can see or do what, or that could lose
-  data, may be owed only when a specialist that decides alone or the
-  person agrees. The script refuses a mark without that only where the
-  records or ratings show a specialist on an item the check may be
-  about, or an item has no rating yet. Otherwise it is the word of the
-  agent that marked it, which the `OWED` line gives with its reason.
-  An item counts as rated only as it reads now. A slice or a copied
-  contract that changed since asks for a new look too. The person is
-  told, and can still object. Three things always wait for them: a
-  question without an answer, a break they haven't agreed to, and the
-  first time the contract would be published.
+  unchecked, everything in it is rated, what is rated as worth a look
+  was decided by the person, and nothing waits for a specialist. A
+  check that can't be made yet, such as one that needs a tool nobody
+  built, may be marked as owed, with what it waits for, when whoever
+  runs this skill says so. It then holds nothing up, and is listed
+  until it was made. So may one that no safe test can make at all,
+  such as a payment that really goes out. It says what was tried,
+  waits for the first real use, and the person is told of it, not
+  asked to accept it. One that touches who can see or do what, or that
+  could lose data, may be owed only when a specialist that decides
+  alone or the person agrees. The script refuses a mark without that
+  only where the records or ratings show a specialist on an item the
+  check may be about, or an item has no rating yet. Otherwise it is
+  the word of the agent that marked it, which the `OWED` line gives
+  with its reason. An item counts as rated only as it reads now. A
+  slice or a copied contract that changed since asks for a new look
+  too. The person is told, and can still object. Three things always
+  wait for them: a question without an answer, a break they haven't
+  agreed to, and the first time the contract would be published.
   @spec(partly: "spec-pipeline:requirements.approve.before-next-stage")
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
 - `contract-comes-first`: asked for a new feature or for any other
@@ -206,8 +206,8 @@ What the person decides, and when:
   them. Where a common standard gives the answer, or little is at
   stake and it is fairly sure, it drafts that answer instead, recorded
   as a choice of its own and rated like any other. The person decides
-  one rated as worth a look, or as maybe worth one. Only one rated as
-  not worth a look goes ahead without them, listed in the summary.
+  one rated as worth a look. Any other goes ahead without them, listed
+  in the summary.
   @spec(partly: "spec-pipeline:requirements.review.questions-together")
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
 - `rated-by-another`: it never rates its own items or the findings on
@@ -227,11 +227,12 @@ What the person decides, and when:
   @spec(partly: "spec-pipeline:requirements.review.security-goes-to-specialist")
   @spec(partly: "spec-pipeline:requirements.review.ratings-learn")
 - `findings-that-go-ahead`: a reviewer's finding is worked on without
-  the person when it is rated as not worth a look, or a specialist
-  that decides alone decided it. Any other waits until the person
-  agrees. One they dismissed is left alone, and a question or comment
-  of theirs is answered first. Their word counts for the finding as it
-  read then. The `findings` command below applies this rule.
+  the person when it is rated, not as worth a look, and doesn't wait
+  for a specialist, or when a specialist that decides alone decided
+  it. Any other waits until the person agrees. One they dismissed is
+  left alone, and a question or comment of theirs is answered first.
+  Their word counts for the finding as it read then. The `findings`
+  command below applies this rule.
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
   @spec(partly: "spec-pipeline:requirements.review.security-goes-to-specialist")
 - `reviewers-findings`: the section of SKILL.md of that name is what
@@ -477,7 +478,7 @@ wherever the skill is, and works through a link to that folder too:
 
   What each does in full is review-viewer's to say, at the version
   this skill installs:
-  https://github.com/clarabstract/review-viewer/blob/v0.43.0/docs/server.md
+  https://github.com/clarabstract/review-viewer/blob/v0.45.0/docs/server.md
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
   @spec(partly: "spec-pipeline:requirements.review.origin-shown")
   @spec(partly: "spec-pipeline:requirements.review.decisions-kept")

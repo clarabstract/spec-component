@@ -26,6 +26,7 @@ Object.assign(process.env, { REVIEWERS_ROOT: PEOPLE, REVIEWER: 'tester' });
 const factor = (value) => ({ value, why: 'For the test' });
 const FACTORS = {
   review: { decided: { ...factor('no'), origin: 'own' }, uncertainty: factor('high'), impact: factor('high'), leverage: factor('high') },
+  maybe: { decided: { ...factor('no'), origin: 'own' }, uncertainty: factor('medium'), impact: factor('low'), leverage: factor('medium') },
   skip: { decided: { ...factor('no'), origin: 'own' }, uncertainty: factor('low'), impact: factor('low'), leverage: factor('low') },
 };
 const rating = (level, specialist = null) => ({ factors: FACTORS[level], specialist, level, route: specialist ? `specialist:${specialist}` : 'reviewer', step: 4 });
@@ -69,6 +70,20 @@ const FINDING = { id: 'too-many', kind: 'spec', severity: 'low', text: 'It is to
 
 test('goes ahead when everything is rated Skip and the review found nothing', { skip }, async () => {
   assert.deepEqual(await whyItWaits(folder()), []);
+});
+
+// what the page shows of a choice that is still the person's to make
+const SAYS = { title: 'Five at most', gets: 'A mistake cancels few', costs: 'A long list takes days', alternative: { text: 'No limit', gets: 'One run', costs: 'A mistake cancels all' } };
+const says = (dir) => rewrite(dir, 'review/provenance.yaml', (t) => { const p = YAML.parse(t); Object.assign(p[CHOICE], SAYS); return YAML.stringify(p); });
+
+test('goes ahead with what is rated Maybe, and with a finding rated Maybe once it is fixed, not once an agent calls it moot', { skip }, async () => {
+  assert.deepEqual(await whyItWaits(folder({ rated: { [CHOICE]: rating('maybe') }, after: says })), []);
+  assert.match((await whyItWaits(folder({ rated: { [CHOICE]: rating('review') }, after: says }))).join(), /rated Look, and the person hasn't decided it$/);
+  const finding = (status, findingLevel) => whyItWaits(folder({ findings: [FINDING], findingLevel, answers: status ? [{ finding: 'too-many', outcome: 'x', status }] : null }));
+  assert.match((await finding(null, 'maybe')).join(), /^finding too-many: still to be worked on$/);
+  assert.deepEqual(await finding('fixed', 'maybe'), []);
+  assert.match((await finding('moot', 'maybe')).join(), /an agent called it moot, and it was rated Maybe/);
+  assert.match((await finding('fixed', 'review')).join(), /an agent called it fixed, and it was rated Look/);
 });
 
 test('goes ahead once the person decided what was rated Look', { skip }, async () => {
@@ -156,9 +171,10 @@ test("goes by the rating of the person's half once a specialist decided its own"
   const half = { specialist: 'security', outcome: 'cant-decide', decision: 'It stops by itself.', why: 'How many is a product choice.', date: '2026-12-15' };
   const held = async (level, block, seen = block) => {
     const { decision: _decision, ...copied } = seen ?? {};
-    return whyItWaits(folder({ rated: { [CHOICE]: { ...rating(level), specialist: 'security', ...(seen ? { specialistReview: copied } : {}) } }, after: (dir) => rewrite(dir, 'review/provenance.yaml', (t) => { const p = YAML.parse(t); p[CHOICE] = { origin: 'own', added: 'five at most', 'specialist-review': block }; return YAML.stringify(p); }) }));
+    return whyItWaits(folder({ rated: { [CHOICE]: { ...rating(level), specialist: 'security', ...(seen ? { specialistReview: copied } : {}) } }, after: (dir) => rewrite(dir, 'review/provenance.yaml', (t) => { const p = YAML.parse(t); p[CHOICE] = { ...SAYS, origin: 'own', added: 'five at most', 'specialist-review': block }; return YAML.stringify(p); }) }));
   };
   assert.deepEqual(await held('skip', half), []);
+  assert.deepEqual(await held('maybe', half), []);
   assert.match((await held('review', half)).join(), /handed it back in part, and it isn't marked/);
   assert.match((await held('skip', half, null)).join(), /decided its own half: have the rest rated$/, 'rated before it came back');
   assert.match((await held('skip', half, { ...half, date: '2026-12-01' })).join(), /decided its own half: have the rest rated$/, 'rated on an earlier hand-back');

@@ -8,13 +8,13 @@
 //
 // It goes ahead when its checker finds no error, its review is finished
 // (review/findings.yaml is from a review of the contract, and every finding is
-// dealt with, none rated above Skip only because an agent called it fixed or
+// dealt with, none rated Look only because an agent called it fixed or
 // moot), nothing is in
 // findings/, that review left nothing unchecked but what is owed
 // (owed-checks.mjs), nothing waits for a
 // specialist, what one handed back whole was decided by the person since, and
 // where it decided its own half the rest was rated since, every item of the contract is
-// recorded and rated as it is now, each one rated Look or Maybe has been
+// recorded and rated as it is now, each one rated Look has been
 // decided by the person, and no entity that belonged to a tenant becomes shared
 // by all of them (every-tenant), or data that all of them have (global), without
 // the person's yes, recorded as told since the last
@@ -155,10 +155,13 @@ function handedBack(entry, item, view) {
     }
   } else if (decision) {
     if (!seen || dayOf(seen.date) !== dayOf(block?.date ?? seen.date)) return `the ${specialist} specialist decided its own half: have the rest rated`;
-    if (view.page === 'low') return null;
+    if (AHEAD.includes(view.page)) return null;
   }
   return `the ${specialist} specialist handed it back${decision ? ' in part' : ''}, and it isn't marked as decided by the person since`;
 }
+
+// the levels that wait for nobody: Skip and Maybe
+const AHEAD = ['low', 'normal'];
 
 /** Why the contract waits, a line each; none when it goes ahead. */
 export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null, env = process.env, modify = false } = {}) {
@@ -182,7 +185,7 @@ export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null
     why.push(...now.broken, ...now.problems);
     for (const f of now.findings) if (!['done', 'dismissed'].includes(f.does) || f.unanswered) why.push(`finding ${f.id}: ${f.does === 'go' ? 'still to be worked on' : f.why}`);
     // the agent that would fix a finding doesn't get to say alone that it is dealt with
-    for (const f of now.findings) if (f.unsettled) why.push(`finding ${f.id}: ${f.unsettled}`);
+    for (const f of now.findings) if (f.holds) why.push(`finding ${f.id}: ${f.unsettled}`);
   }
 
   const att = attentionConfig(adapter);
@@ -215,7 +218,7 @@ export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null
       const held = handedBack(record[key], raw[key] ?? {}, rating);
       if (held) why.push(`${key}: ${held}`);
     } else if (waiting) why.push(`${key}: waits for the ${specialist.specialist} specialist's decision, or for it to be approved${record[key]?.origin === 'told' ? '. If it handed this back before the person decided it, put its specialist-review block back in the record' : ''}`);
-    else if (rating.page !== 'low' && !settled(key)) why.push(`${key}: rated ${rating.page === 'high' ? 'Look' : 'Maybe'}, and the person hasn't decided it`);
+    else if (!AHEAD.includes(rating.page) && !settled(key)) why.push(`${key}: rated Look, and the person hasn't decided it`);
   }
   // a finding's own answers are what findingsNow went by
   for (const a of stored) {
