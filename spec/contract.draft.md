@@ -169,17 +169,20 @@ What the person decides, and when:
   that can't be made yet, such as one that needs a tool nobody built,
   may be marked as owed, with what it waits for, when whoever runs
   this skill says so. It then holds nothing up, and is listed until it
-  was made. One that touches who can see or do what, or that could
-  lose data, may be owed only when a specialist that decides alone or
-  the person agrees. The script refuses a mark without that only where
-  the records or ratings show a specialist on an item the check may be
+  was made. So may one that no safe test can make at all, such as a
+  payment that really goes out. It says what was tried, waits for the
+  first real use, and the person is told of it, not asked to accept
+  it. One that touches who can see or do what, or that could lose
+  data, may be owed only when a specialist that decides alone or the
+  person agrees. The script refuses a mark without that only where the
+  records or ratings show a specialist on an item the check may be
   about, or an item has no rating yet. Otherwise it is the word of the
   agent that marked it, which the `OWED` line gives with its reason.
-  An item counts as rated only as it reads now. A
-  slice or a copied contract that changed since asks for a new look
-  too. The person is told, and can still object. Three things always
-  wait for them: a question without an answer, a break they haven't
-  agreed to, and the first time the contract would be published.
+  An item counts as rated only as it reads now. A slice or a copied
+  contract that changed since asks for a new look too. The person is
+  told, and can still object. Three things always wait for them: a
+  question without an answer, a break they haven't agreed to, and the
+  first time the contract would be published.
   @spec(partly: "spec-pipeline:requirements.approve.before-next-stage")
   @spec(partly: "spec-pipeline:requirements.review.waits-only-where-needed")
 - `contract-comes-first`: asked for a new feature or for any other

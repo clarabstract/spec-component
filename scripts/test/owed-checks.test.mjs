@@ -72,6 +72,17 @@ test('a check that is owed holds nothing, and stays in sight until it was made',
   assert.equal(existsSync(path.join(dir, 'review/owed-checks.yaml')), false);
 });
 
+test('what no safe test can show waits for its first real use, and nobody has to accept it', async () => {
+  const dir = folder([LIMIT]);
+  const r = owe(dir, LIMIT, '--only-in-use', 'No stand-in, sandbox or fake account can receive it.');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^OWED Whether the limit holds \(waits for the stand-in; no safe test, so only real use will show it: No stand-in/);
+  assert.deepEqual(await unfinished(dir), []);
+  const theirs = { 'workflow.limits.cancelled': { origin: 'specialist', specialist: 'security', decision: 'Five.', why: 'w', date: '2026-12-15' } };
+  assert.equal(owe(folder([LIMIT], theirs), LIMIT, '--only-in-use', 'Nothing works.').status, 1, 'that specialist says whether it can wait');
+  assert.equal(owe(folder([LIMIT]), LIMIT, '--only-in-use', 'x', ...HARMLESS).status, 2);
+});
+
 test('what a specialist decides on waits for that specialist, or the person', async () => {
   const theirs = { 'workflow.limits.cancelled': { origin: 'specialist', specialist: 'security', decision: 'Five.', why: 'w', date: '2026-12-15' } };
   for (const check of [LIMIT, ANY, { ...LIMIT, on: ['workflow.limits'] }, { ...LIMIT, on: ['workflow.starts', 'no such item'] }]) {

@@ -7,7 +7,7 @@
 //
 //   node owed-checks.mjs <package>
 //   node owed-checks.mjs <package> --owe "<what>" --waits-for "<what it waits for>"
-//        (--harmless "<why>" | --agreed-by <specialist|person> --decision "<their words>")
+//        (--harmless "<why>" | --only-in-use "<what was tried>" | --agreed-by <specialist|person> --decision "<their words>")
 //   node owed-checks.mjs <package> --made "<what>"
 //
 // Mark one only when the orchestrator says so or, without one, the person, and
@@ -19,6 +19,11 @@
 // has an item without a rating, which may still go to one. Else it is the word of
 // the agent that marked it, and every list gives that with its reason. A check
 // that names no item is about all of them.
+//
+// --only-in-use is for what no safe test can show, such as a payment that
+// really goes out: only its first real use will. It says which safe ways were
+// tried or looked at. Nobody is asked to accept it: the person is told. It is
+// refused where a specialist decides, as --harmless is.
 //
 // Without options it lists what the last review left unchecked, and what is
 // owed. A mark counts for the check as that review wrote it: when a later one
@@ -42,7 +47,7 @@ const said = (v) => (typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g
 const sumOf = ({ what, on, why }) => textSum(JSON.stringify([what, on, why]));
 
 // Whether a mark says all it has to.
-const whole = (m) => isObject(m) && said(m.what) && said(m.of) && said(m['waits-for']) && (said(m.harmless) || (said(m['agreed-by']) && said(m.decision)));
+const whole = (m) => isObject(m) && said(m.what) && said(m.of) && said(m['waits-for']) && (said(m.harmless) || said(m['only-in-use']) || (said(m['agreed-by']) && said(m.decision)));
 
 /** The marks, read through a reader. Throws when the file can't be read. */
 export function readOwed(reader) {
@@ -105,7 +110,7 @@ export function cantWait(dir, model, check, mark, { reviewersRoot = null, review
 }
 
 /** A mark in words, for whoever reads a list. */
-export const inWords = (m) => `${m.what} (waits for ${m['waits-for']}; ${said(m['agreed-by']) ? `agreed by ${specialistKey(m['agreed-by']) === PERSON ? 'the person' : `the ${m['agreed-by']} specialist`}` : `harmless, on the agent's word: ${m.harmless}`})`;
+export const inWords = (m) => `${m.what} (waits for ${m['waits-for']}; ${said(m['agreed-by']) ? `agreed by ${specialistKey(m['agreed-by']) === PERSON ? 'the person' : `the ${m['agreed-by']} specialist`}` : said(m['only-in-use']) ? `no safe test, so only real use will show it: ${m['only-in-use']}` : `harmless, on the agent's word: ${m.harmless}`})`;
 
 function today() {
   const d = new Date();
@@ -120,17 +125,17 @@ async function save(dir, marks) {
   return writeFileSync(file, `# Checks a review couldn't make, and what each waits for. Written by owed-checks.mjs.\n# Never check it in: it says what nobody has checked.\n${YAML.stringify({ checks: marks }, { lineWidth: 0 })}`);
 }
 
-const USAGE = 'Usage: node owed-checks.mjs <package> [--owe "<what>" --waits-for "<what it waits for>" (--harmless "<why>" | --agreed-by <specialist|person> --decision "<their words>") | --made "<what>"]';
+const USAGE = 'Usage: node owed-checks.mjs <package> [--owe "<what>" --waits-for "<what it waits for>" (--harmless "<why>" | --only-in-use "<what was tried>" | --agreed-by <specialist|person> --decision "<their words>") | --made "<what>"]';
 async function main(argv) {
   let v;
   let folders;
   try {
-    ({ values: v, positionals: folders } = parseArgs({ args: argv, allowPositionals: true, options: Object.fromEntries(['owe', 'waits-for', 'harmless', 'agreed-by', 'decision', 'made'].map((o) => [o, { type: 'string' }])) }));
+    ({ values: v, positionals: folders } = parseArgs({ args: argv, allowPositionals: true, options: Object.fromEntries(['owe', 'waits-for', 'harmless', 'only-in-use', 'agreed-by', 'decision', 'made'].map((o) => [o, { type: 'string' }])) }));
   } catch {
     folders = [];
   }
   const given = Object.keys(v ?? {}).sort().join();
-  if (folders.length !== 1 || !['', 'made', 'harmless,owe,waits-for', 'agreed-by,decision,owe,waits-for'].includes(given) || Object.values(v).some((x) => !said(x))) {
+  if (folders.length !== 1 || !['', 'made', 'harmless,owe,waits-for', 'only-in-use,owe,waits-for', 'agreed-by,decision,owe,waits-for'].includes(given) || Object.values(v).some((x) => !said(x))) {
     console.error(USAGE);
     return 2;
   }
@@ -151,7 +156,7 @@ async function main(argv) {
       const found = checks.filter((n) => n.what === said(v.owe));
       if (!found.length) throw new Error(`the last review doesn't list "${v.owe}" as unchecked: give its \`what\`, as this command lists it without options`);
       const same = found.map(sumOf);
-      const now = found.map((n, i) => ({ what: n.what, of: same[i], 'waits-for': said(v['waits-for']), ...(v.harmless ? { harmless: said(v.harmless) } : { 'agreed-by': said(v['agreed-by']), decision: said(v.decision) }), date: today() }));
+      const now = found.map((n, i) => ({ what: n.what, of: same[i], 'waits-for': said(v['waits-for']), ...(v.harmless ? { harmless: said(v.harmless) } : v['only-in-use'] ? { 'only-in-use': said(v['only-in-use']) } : { 'agreed-by': said(v['agreed-by']), decision: said(v.decision) }), date: today() }));
       const why = found.map((n, i) => cantWait(dir, model, n, now[i])).find(Boolean);
       if (why) throw new Error(why);
       marks = [...marks.filter((m) => !same.includes(m.of)), ...now];
