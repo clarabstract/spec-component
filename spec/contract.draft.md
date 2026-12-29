@@ -261,8 +261,8 @@ What a workflow's contract always says:
   @spec(partly: "spec-pipeline:requirements.workflows.stops-on-time")
   @spec(partly: "spec-pipeline:requirements.workflows.silence-noticed")
 - `workflow-cut-off`: with `missed: once`, a start that was cut off
-  because the computer or what runs workflows stopped is run once
-  more.
+  because the computer went off or to sleep, or what runs workflows
+  stopped, is run once more. A run never carries on after a sleep.
   @spec(partly: "spec-pipeline:requirements.workflows.starts-when-promised")
 - `workflow-latest-try`: a workflow that makes up missed starts or
   tries a failed one again says how long after a start was due a run
@@ -275,7 +275,11 @@ What a workflow's contract always says:
   @spec(partly: "spec-pipeline:requirements.workflows.failure-noticed")
 - `workflow-programs`: every other program it starts that isn't part
   of its own package, with the setting that says which one. What the
-  program is made to reach is listed like anything else.
+  program is made to reach is listed like anything else. It is never a
+  shell or an interpreter handed text to run, and is never handed text
+  others wrote in its arguments. The checks point each one out, and
+  that is looked at by hand. The contract says what a run does when
+  one is missing or too old, which the workflow's program checks.
   @spec(partly: "spec-pipeline:requirements.workflows.limited-reach")
 - `workflow-access`: every service operation, outside system, file,
   setting and credential it may use, and any extra access that comes
@@ -297,11 +301,11 @@ What a workflow's contract always says:
   @spec(partly: "spec-pipeline:requirements.workflows.failure-noticed")
   @spec(partly: "spec-pipeline:requirements.workflows.nothing-leaks")
 - `workflow-limits`: the most that one start may change, all its tries
-  together. A run about to go over changes nothing more and ends as
-  `over-limit`. The format names the two things a program can count on
-  being given for this, wherever it runs: when its start was due, and
-  a file for the start's count. A program without the one it needs
-  changes nothing.
+  together. A change that a later try makes again counts once. A run
+  about to go over changes nothing more and ends as `over-limit`. The
+  format names the two things a program can count on being given for
+  this, wherever it runs: when its start was due, and a file for the
+  start's count. A program without the one it needs changes nothing.
   @spec(partly: "spec-pipeline:requirements.workflows.big-changes-stop")
 - `workflow-claude`: for each step where Claude judges something, all
   it is given, every answer it may give and what each leads to, and

@@ -53,7 +53,7 @@ If the component's folder or its key is missing, ask for them before reading any
 
 2. **Check it applies.** The kind must be one of the six above. Then decide the action:
    - **`build`:** no contract exists yet. If one does, the component should have been `modify`: stop and say so.
-   - **`modify`:** a contract exists. Read it in full. It must link to this version of the kind's reference, otherwise stop and say so. Follow [Changing a contract](#changing-a-contract) in place of steps 3 to 7.
+   - **`modify`:** a contract exists. Read it in full. It must link to this version of the kind's reference, otherwise stop and say so. The tag in the reference's own link, or any later one, counts as this version: a contract hasn't had to change since. The checker notes an older one. Follow [Changing a contract](#changing-a-contract) in place of steps 3 to 7.
 
 3. **Find what the contract needs** for every slice at once, the way the kind's reference describes. Each requirement belongs to one solution. One solution never adds requirements to another solution's slice. If two slices can't both be served, that's a [finding](#findings) against the solution whose slice arrived later.
 

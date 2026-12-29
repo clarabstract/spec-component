@@ -71,7 +71,7 @@ import {
   visit as visitYaml,
 } from 'yaml';
 import { createResolver, pathKey, withoutByteOrderMark } from 'spec-links';
-import { notASlice, openDecisionProblems } from './contract-checks.mjs';
+import { notASlice, olderFormat, openDecisionProblems } from './contract-checks.mjs';
 
 // ---------------------------------------------------------------------
 // Tables. These mirror references/entity-spec-format.md: every YAML
@@ -682,7 +682,7 @@ function checkFormatLink(file, url, kind, line) {
       file,
       line,
     );
-  }
+  } else if (olderFormat(url, reference)) note('Format links', olderFormat(url, reference), file, line);
 }
 
 // Every serves reference written in a YAML file: { text, from, file,

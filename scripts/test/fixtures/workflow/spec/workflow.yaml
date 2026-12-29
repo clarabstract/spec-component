@@ -98,7 +98,8 @@ steps:
       was due, and the booking whose ID is in the reminder it answers.
       It leaves out one whose sender isn't who that reminder went to,
       and one about a booking that has started or is cancelled. Of
-      several about one booking it takes only the latest.
+      several about one booking it takes only the latest. It hands
+      each reply to the converter on its standard input.
     uses:
       - needs.outside.mailbox
       - needs.files.room-list
@@ -108,6 +109,9 @@ steps:
       no-such-booking:
         does: The reply is left out.
         run: carries-on
+      no-program:
+        does: No reply is read, and nothing is cancelled.
+        run: failures.no-converter
       otherwise:
         does: Nothing is cancelled.
         run: failures.no-replies
@@ -208,6 +212,9 @@ tells:
     serves:
       - partly: room-booking:requirements.view.day-plan
 failures:
+  no-converter:
+    when: The program that reads HTML is missing or too old.
+    exit-code: 12
   no-replies:
     when: The mailbox or the bookings couldn't be read.
     exit-code: 10

@@ -64,5 +64,7 @@ workflow.asks.keep-booking:
   origin: own
 workflow.tells.cancelled-today:
   origin: own
+workflow.failures.no-converter:
+  origin: own
 workflow.failures.no-replies:
   origin: own

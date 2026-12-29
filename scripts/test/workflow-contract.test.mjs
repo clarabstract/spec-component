@@ -147,6 +147,8 @@ const REFUSED = {
   'a program nothing starts': [[['      - needs.programs.text-converter\n', '']], /Reach: workflow\.needs\.programs\.text-converter is used by nothing/],
   'a program at a path': [[['default: html2text', 'default: /usr/bin/html2text']], /Portable: \/usr\/bin\/html2text is a place/],
   'a program that starts others later': [[['default: html2text', 'default: crontab']], /Reach: workflow\.needs\.programs\.text-converter is started, and "crontab" can start things that go on after the run/],
+  'a program handed a command to run': [[['default: html2text', 'default: sh -c html2text']], /Reach: workflow\.needs\.settings\.TEXT_CONVERTER says which program to start, so its default is a bare name/],
+  'nothing said of a missing program': [[['      no-program:\n        does: No reply is read, and nothing is cancelled.\n        run: failures.no-converter\n', '']], /Fails: workflow\.steps\.read-replies starts another program, so fails says .* no-program/],
   "a program of the runner's": [[["The system's converter, version 2 or later, which turns a", "The runner's own command, version 2 or later. It turns a"]], /Reach: workflow\.needs\.programs\.text-converter is started, and "runner's own command" is what runs workflows/],
   'a step that relies on a program and does not say what a failure does': [[['  judge-reply:\n    does: Decides', '  tidy-text:\n    does: Tidies the text.\n    uses: needs.programs.text-converter\n    serves: room-booking:requirements.holds.released-by-reply\n  judge-reply:\n    does: Decides']], /Fails: workflow\.steps\.tidy-text relies on something that can fail/],
   "a program's output taken for the person's own": [[ROOM_CODES, ['from: needs.files.room-list', 'from: steps.tidy-text'], ['  judge-reply:\n    does: Decides', '  tidy-text:\n    does: Tidies the text.\n    builds-on: nothing\n    uses: needs.programs.text-converter\n    fails:\n      otherwise:\n        does: Nothing.\n        run: fails\n    serves: room-booking:requirements.holds.released-by-reply\n  judge-reply:\n    does: Decides'], NOT_OUTSIDE], /Claude: .*from workflow\.steps\.tidy-text, which has it from workflow\.needs\.programs\.text-converter, so it reads text from outside: nothing says only the person/],
@@ -348,6 +350,13 @@ test('says when the last try only just fits, and when the tries reach into the n
   assert.match(hourly.out, /Times: with every try, a start can take 65 minutes, longer than the 60 between its closest starts/);
   assert.doesNotMatch(check(['"30 6 * * 1-5"', '"30 * * * *"'], ['begins-within: 4h', 'begins-within: 45m']).out, /with every try/, 'none begins later than that');
   assert.doesNotMatch(check().out, /Times:/);
+  const quiet = check(['within: 6h', 'within: 2d']);
+  assert.equal(quiet.status, 0, quiet.out);
+  assert.match(quiet.out, /Times: finished-by is 2d, longer than the 1440 minutes between its closest starts: .*nobody hears/);
+});
+
+test('points out every program to look at by hand', () => {
+  assert.match(check().out, /Reach: workflow\.needs\.programs\.text-converter: check by hand what it can reach by itself, that text others wrote never gets into its arguments/);
 });
 
 test('the page shows when it runs, each step with the answers Claude may give, and all it may reach', () => {

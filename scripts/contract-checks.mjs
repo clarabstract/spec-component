@@ -71,6 +71,19 @@ export function errorsOf(definitions, type, operation) {
   return implementing.length ? implementing : [of];
 }
 
+const versionOf = (url) => /\/blob\/v(\d+(?:\.\d+)*)\//.exec(url ?? '')?.[1] ?? null;
+/**
+ * What to say of a contract's format link that is older than the format, or
+ * null. A reference names the tag since which contracts written to it haven't
+ * had to change, so a link to any later one is as good.
+ */
+export function olderFormat(url, reference) {
+  const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'references', reference), 'utf8');
+  const [has, wants] = [url, /^\*\*This version's link:\*\* `([^`]+)`/m.exec(text)?.[1]].map(versionOf);
+  if (!has || !wants || has.localeCompare(wants, 'en', { numeric: true }) >= 0) return null;
+  return `the link is to v${has} of references/${reference}, which changed in v${wants}: bring the contract to that version`;
+}
+
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** 1-based line of an offset. */
@@ -215,7 +228,7 @@ export function startChecks(tool) {
     );
     if (!shape.test(url)) {
       error('Format link', `line 1 isn't a link to a tagged version of references/${reference}`, file, 1);
-    }
+    } else if (olderFormat(url, reference)) note('Format link', olderFormat(url, reference), file, 1);
   }
 
   /** Lines over WIDTH, unless `exempt(line)` says wrapping can't help. */

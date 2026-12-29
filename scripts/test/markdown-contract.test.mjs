@@ -2,6 +2,7 @@
 // shows of it, and the verdict each kind of change gets from script.md's
 // and skill.md's "Breaking changes".
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +27,22 @@ function edited(kind, fn, file = FILE[kind]) {
   writeFileSync(path.join(dir, file), text);
   return dir;
 }
+// what the checker says of a contract, by its script
+const checked = (script, dir) => spawnSync(process.execPath, [fileURLToPath(new URL(`../${script}`, import.meta.url)), path.join(dir, 'spec'), ...(script === 'check-spec.mjs' ? ['--slices'] : [])], { encoding: 'utf8' });
+test('a link to an older version of the format is pointed out, and one to a later tag is as good', () => {
+  const linked = (version) => checked('check-markdown-contract.mjs', edited('skill', (t) => t.replace('blob/v0.3/references/skill.md', `blob/${version}/references/skill.md`)));
+  const old = linked('v0.2');
+  assert.equal(old.status, 0, old.stdout + old.stderr);
+  assert.match(old.stdout, /Format link: the link is to v0\.2 of references\/skill\.md, which changed in v0\.3/);
+  for (const later of ['v0.3.1', 'v0.10']) assert.doesNotMatch(linked(later).stdout, /Format link/, later);
+  const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'markdown-contract-')), 'room-booking-service');
+  temps.push(path.dirname(dir));
+  cpSync(path.join(FIXTURES, '../../../references/example/room-booking-service'), dir, { recursive: true });
+  assert.doesNotMatch(checked('check-spec.mjs', dir).stdout, /Format links/);
+  const room = path.join(dir, 'spec/entities/room.yaml');
+  writeFileSync(room, readFileSync(room, 'utf8').replace('blob/v0.8/', 'blob/v0.7/'));
+  assert.match(checked('check-spec.mjs', dir).stdout, /Format links: the link is to v0\.7 of references\/entity-spec-format\.md/);
+});
 // what the page says: not the data it carries
 const text = (html) => html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x27;/g, "'").replace(/&amp;/g, '&');
 

@@ -114,6 +114,7 @@ const hasSchema = (callee) => fs.existsSync(path.join(specDir, 'contracts', call
 /** How far ahead changes of clocks are looked for. */
 const YEARS_AHEAD = 5;
 const [starts] = of('starts');
+let betweenStarts = null; // the shortest time between two, in seconds
 const [limit] = of('time-limit');
 const [retries] = of('retries');
 const [finished] = of('finished-by');
@@ -130,6 +131,7 @@ if (starts) {
   const read = schedule.map(readSchedule).filter((s) => !s.problem);
   if (read.length === schedule.length && read.length && limit) {
     const gap = shortestGap(read);
+    betweenStarts = gap;
     const once = seconds(limit.fields['at-most']);
     if (once > gap) note('Times', `a run can take ${limit.fields['at-most']}, longer than the ${gap / 60} minutes between its closest starts: a start that falls due meanwhile is skipped`, file, starts.line);
     else if (once && lastTry(once) + once > gap) note('Times', `with every try, a start can take ${Math.ceil((lastTry(once) + once) / 60)} minutes, longer than the ${gap / 60} between its closest starts: one that falls due meanwhile is skipped`, file, starts.line);
@@ -156,6 +158,7 @@ if (limit && finished) {
   const longest = late + once;
   const due = seconds(finished.fields.within);
   if (once && due && due < longest) error('Times', `${late ? `begun up to ${starts.fields['begins-within']} late, ` : ''}a run can end ${Math.ceil(longest / 60)} minutes after it was due, so finished-by can't be ${finished.fields.within}: the person would be told of a silence while it still runs`, file, finished.line);
+  else if (due && betweenStarts && due > betweenStarts) note('Times', `finished-by is ${finished.fields.within}, longer than the ${betweenStarts / 60} minutes between its closest starts: a run of the next start ends the silence, so nobody hears of one that was dropped or skipped`, file, finished.line);
 }
 if (retries && limit && starts?.fields['begins-within']) {
   const { times, after } = retries.fields;
@@ -308,6 +311,10 @@ const STARTS_LATER = /\b(?:task schedulers?|service managers?|container engines?
 for (const program of of('program')) {
   const says = [program.fields.what, ...list(program, 'at').flatMap((r) => Object.values(byName.get(within(r.reference))?.fields ?? {}))].filter((t) => typeof t === 'string');
   runsWorkflows(program, 'is started', says);
+  for (const setting of list(program, 'at').map((r) => byName.get(within(r.reference)))) {
+    if (/[\s/\\]/.test(setting?.fields.default ?? '')) error('Reach', `${setting.name} says which program to start, so its default is a bare name, without a path or arguments`, file, setting.line);
+  }
+  note('Reach', `${program.name}: check by hand what it can reach by itself, that text others wrote never gets into its arguments or is run, and that nothing it starts goes on after the run`, file, program.line);
   const later = says.map((t) => STARTS_LATER.exec(t)).find(Boolean);
   if (later) error('Reach', `${program.name} is started, and "${later[0]}" can start things that go on after the run, or without it`, file, program.line);
 }
@@ -422,6 +429,7 @@ for (const step of of('step')) {
   } else if (repeat) error('Repeat', `${step.name} changes nothing, so it has no repeat`, file, step.line);
 
   if ((claude || operations.length || uses.some((i) => ['outside', 'file', 'program'].includes(i.kind))) && !fails.some((f) => f.error === 'otherwise')) error('Fails', `${step.name} relies on something that can fail, so fails says what the run does otherwise`, file, step.line);
+  if (uses.some((i) => i.kind === 'program') && !fails.some((f) => f.error === 'no-program')) error('Fails', `${step.name} starts another program, so fails says what the run does with no-program, when it is missing or too old`, file, step.line);
   for (const f of fails) spelled(step, f);
 }
 
