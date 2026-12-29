@@ -140,7 +140,7 @@ test('waits for the person on what a specialist handed back in part, until their
     const dir = folder({ rated: { [CHOICE]: rated }, answers: [{ note: CHOICE, verdict: 'accept' }] });
     const waits = async () => { const why = await whyItWaits(dir); assert.equal(why.length, 1, why.join('\n')); return why[0]; };
     record(dir, () => ({ origin: 'own', added: 'five at most', 'specialist-review': half }));
-    assert.match(await waits(), handedBack, 'an accept may be from before it came back');
+    assert.match(await waits(), rated.specialistReview ? handedBack : /limits\.cancelled: the security specialist decided its own half: have the rest rated$/, 'an accept may be from before it came back');
     assert.equal(mark(dir).status, 1, 'nobody decided it yet');
     record(dir, (entry) => { const { added: _added, ...told } = toldEntry(entry, { quote: 'Five is fine.', date: '2026-12-16' }).entry; return told; });
     assert.match(await waits(), /^workflow\.limits\.cancelled: /, 'not marked yet');
@@ -149,6 +149,36 @@ test('waits for the person on what a specialist handed back in part, until their
     assert.equal(marked.status, 0, marked.stderr);
     assert.deepEqual(await whyItWaits(dir), []);
   }
+});
+
+test("goes by the rating of the person's half once a specialist decided its own", { skip }, async () => {
+  const half = { specialist: 'security', outcome: 'cant-decide', decision: 'It stops by itself.', why: 'How many is a product choice.', date: '2026-12-15' };
+  const held = async (level, block, seen = block) => {
+    const { decision: _decision, ...copied } = seen ?? {};
+    return whyItWaits(folder({ rated: { [CHOICE]: { ...rating(level), specialist: 'security', ...(seen ? { specialistReview: copied } : {}) } }, after: (dir) => rewrite(dir, 'review/provenance.yaml', (t) => { const p = YAML.parse(t); p[CHOICE] = { origin: 'own', added: 'five at most', 'specialist-review': block }; return YAML.stringify(p); }) }));
+  };
+  assert.deepEqual(await held('skip', half), []);
+  assert.match((await held('review', half)).join(), /handed it back in part, and it isn't marked/);
+  assert.match((await held('skip', half, null)).join(), /decided its own half: have the rest rated$/, 'rated before it came back');
+  assert.match((await held('skip', half, { ...half, date: '2026-12-01' })).join(), /decided its own half: have the rest rated$/, 'rated on an earlier hand-back');
+  const { decision: _none, ...whole } = half;
+  assert.match((await held('skip', whole)).join(), /the security specialist handed it back, and it isn't marked/, 'nobody decided anything');
+});
+
+test('goes ahead with what a specialist handed back whole once the person decided it since', { skip }, async () => {
+  const block = { specialist: 'security', outcome: 'cant-decide', why: 'It is a product choice.', date: '2026-12-15' };
+  const mark = (dir) => { const r = spawnSync(process.execPath, [path.join(RATER, 'scripts/mark-decided.mjs'), path.join(dir, 'review/attention.json'), '--item', CHOICE, '--provenance', path.join(dir, 'review/provenance.yaml'), '--reviewers-root', PEOPLE, '--wording', sumsNow(dir).get(CHOICE)], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); };
+  const answered = (date, { rated = rating('review', 'security'), kept = block, marked = true } = {}) => folder({ rated: { [CHOICE]: rated }, after: (dir) => {
+    rewrite(dir, 'review/provenance.yaml', (t) => { const p = YAML.parse(t); p[CHOICE] = { origin: 'told', quote: 'Five is fine.', date, ...(kept ? { 'specialist-review': kept } : {}) }; return YAML.stringify(p); });
+    if (marked) mark(dir);
+  } });
+  assert.deepEqual(await whyItWaits(answered('2026-12-16')), []);
+  assert.match((await whyItWaits(answered('2026-12-14'))).join(), /handed it back, and it isn't marked/, 'they decided it before it came back');
+  assert.match((await whyItWaits(answered('2026-12-16', { marked: false }))).join(), /handed it back, and it isn't marked/);
+  assert.match((await whyItWaits(answered('2026-12-15'))).join(), /can't be told which came first: have it rated again/);
+  const since = { ...rating('review'), specialist: 'security', specialistReview: block };
+  assert.deepEqual(await whyItWaits(answered('2026-12-15', { rated: since })), [], 'marked after it was rated as handed back');
+  assert.match((await whyItWaits(answered('2026-12-16', { kept: null }))).join(), /waits for the security specialist's decision.*put its specialist-review block back in the record/);
 });
 
 test('goes ahead with a finding rated Skip that turned out moot', { skip }, async () => {

@@ -203,7 +203,9 @@ What the person decides, and when:
   agent, on another model when there is one. What goes to a
   specialist that decides alone is settled there, without the
   person, but for a part that is always the person's: the specialist
-  hands that back, and only their own words settle it. An item
+  hands that back, and it is rated by itself, so the person is asked
+  only when it is worth a look. What a specialist hands back whole,
+  only the person's own words since then settle. An item
   somebody decided is marked so instead of rated again, and listed
   for the person with the words that rests on. Two things are added
   to the reviewer's log: each rating the person corrects, and each

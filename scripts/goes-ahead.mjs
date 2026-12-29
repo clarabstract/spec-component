@@ -11,7 +11,8 @@
 // dealt with, none rated above Skip only because an agent called it fixed or
 // moot), nothing is in
 // findings/, that review left nothing unchecked, nothing waits for a
-// specialist or was handed back by one, every item of the contract is
+// specialist, what one handed back whole was decided by the person since, and
+// where it decided its own half the rest was rated since, every item of the contract is
 // recorded and rated as it is now, each one rated Look or Maybe has been
 // decided by the person, and no entity that belonged to a tenant becomes shared
 // by all of them (every-tenant), or data that all of them have (global), without
@@ -143,6 +144,29 @@ async function sharedWithoutYes(dir, reader, model, modify) {
   });
 }
 
+const dayOf = (v) => (v instanceof Date ? v.toISOString() : String(v ?? '')).slice(0, 10);
+// What still holds an item that a specialist handed back, or null: `entry` is
+// its record, `item` its rating as the file has it, `view` as the page has it.
+function handedBack(entry, item, view) {
+  const block = entry?.['specialist-review'];
+  const seen = item.specialistReview; // the rater looked since
+  const { specialist, decision } = view.specialistState;
+  if (entry?.origin === 'told' && entry.quote && block) {
+    const day = dayOf(entry.date);
+    const by = item.factors?.decided;
+    const marked = !seen && by?.origin === 'told' && by.quote === String(entry.quote).trim();
+    if (marked && day && day > dayOf(block.date)) return null;
+    // on one day, only a rating made after it came back says that their words came later
+    if (marked && day && day === dayOf(block.date)) {
+      return item.specialist ? `the ${specialist} specialist handed it back on the day the person decided it, so it can't be told which came first: have it rated again, ask them if they haven't answered since, then mark it as decided again` : null;
+    }
+  } else if (decision) {
+    if (!seen || dayOf(seen.date) !== dayOf(block?.date ?? seen.date)) return `the ${specialist} specialist decided its own half: have the rest rated`;
+    if (view.page === 'low') return null;
+  }
+  return `the ${specialist} specialist handed it back${decision ? ' in part' : ''}, and it isn't marked as decided by the person since`;
+}
+
 /** Why the contract waits, a line each; none when it goes ahead. */
 export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null, env = process.env, modify = false } = {}) {
   const dir = path.resolve(folder);
@@ -181,6 +205,8 @@ export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null
   const settled = (key) => selection.get(`note:${key}`).state === 'decided' && targets.notes.some((n) => n.note === key);
   if (ratings) why.push(...notRatedAsItIs(dir, model));
   const items = itemNames(model);
+  const record = yamlOf(reader, RECORD) ?? {};
+  const raw = ratingsIn(dir);
   for (const key of items) if (!model.provenance.has(key)) why.push(`${key}: nothing records where it came from`);
   for (const key of new Set([...items, ...model.provenance.keys()])) {
     if (key.startsWith('finding:')) continue;
@@ -189,8 +215,10 @@ export async function whyItWaits(folder, { reviewersRoot = null, reviewer = null
     const waiting = specialist && !['decided', 'agreed'].includes(specialist.state);
     if (!rating) why.push(`${key}: not rated`);
     // an accept on the page doesn't settle it: it may be from before it was handed back
-    else if (specialist?.state === 'cant-decide') why.push(`${key}: the ${specialist.specialist} specialist handed it back${specialist.decision ? ' in part' : ''}, and it isn't marked as decided by the person since`);
-    else if (waiting) why.push(`${key}: waits for the ${specialist.specialist} specialist's decision, or for it to be approved`);
+    else if (specialist?.state === 'cant-decide') {
+      const held = handedBack(record[key], raw[key] ?? {}, rating);
+      if (held) why.push(`${key}: ${held}`);
+    } else if (waiting) why.push(`${key}: waits for the ${specialist.specialist} specialist's decision, or for it to be approved${record[key]?.origin === 'told' ? '. If it handed this back before the person decided it, put its specialist-review block back in the record' : ''}`);
     else if (rating.page !== 'low' && !settled(key)) why.push(`${key}: rated ${rating.page === 'high' ? 'Look' : 'Maybe'}, and the person hasn't decided it`);
   }
   // a finding's own answers are what findingsNow went by
