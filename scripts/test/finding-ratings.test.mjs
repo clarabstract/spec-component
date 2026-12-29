@@ -176,6 +176,29 @@ const commit = (dir, ...flags) => {
 };
 const said = (out, id) => out.split('\n').find((l) => new RegExp(`^[A-Z]+ ${id} `).test(l));
 
+test('only a finding that counts as logged lets the other words in', () => {
+  const dir = folder({ found: [f('small', 'spec', 'low'), f('done', 'spec', 'low')], rated: { small: 'skip', done: 'skip' } });
+  writeFileSync(path.join(dir, 'review/provenance.yaml'), '# words on no item\nparseRoomCode:\n  origin: own\n  added: words on its item\n');
+  const words = () => commit(dir, '--show-verdicts').out;
+  run('outcome', dir, '--finding', 'done', '--status', 'fixed', '--text', 'Done.');
+  assert.doesNotMatch(words(), /words on/, 'still to be worked on');
+  run('outcome', dir, '--finding', 'small', '--status', 'logged', '--text', 'It is rare.');
+  assert.match(words(), /words on no item[^]*\nLOGGED [^]*finding: small[^]*It is rare\./);
+  assert.doesNotMatch(words(), /words on its item/);
+  const { out, kept } = commit(dir, '--with-text');
+  assert.doesNotMatch(kept, /words on its item/);
+  assert.doesNotMatch(out, /small|rare/, 'nor what is said on the finding');
+
+  // the same finding, in other words or rated higher
+  const file = path.join(dir, 'review/provenance.yaml');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('words on no item', 'new words on no item'));
+  assert.match(words(), /new words on no item/);
+  for (const next of [folder({ found: [f('small', 'spec', 'low', { text: 'It is worse.' }), f('done', 'spec', 'low')], rated: { small: 'skip', done: 'skip' } }), folder({ found: [f('small', 'spec', 'low'), f('done', 'spec', 'low')], rated: { small: 'look', done: 'skip' } })]) {
+    for (const name of ['findings.yaml', 'findings-attention.json']) cpSync(path.join(next, 'review', name), path.join(dir, 'review', name));
+    assert.doesNotMatch(words(), /words on/);
+  }
+});
+
 test('a decision and an outcome of the first run say nothing of the second, and git gets the decision only once its finding is settled and its words are read', () => {
   const found = [f('token-check', 'code', 'high'), f('other', 'code', 'low')];
   const dir = folder({ found, rated: { 'token-check': 'look', other: 'look' }, routed: { 'token-check': 'security' }, answers: [{ finding: 'other', verdict: 'accept' }] });

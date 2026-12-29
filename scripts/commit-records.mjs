@@ -3,7 +3,7 @@
 // of git. Whoever applies a review's answers in a package runs this script.
 //
 //   node commit-records.mjs <package> [-m "<message>"]
-//                           [--show-verdicts | --with-text]
+//                           [--show-verdicts | --with-text [--leave-out "<name>"]...]
 //
 // The records are what a later run or a later reader needs and nothing can
 // rebuild. Which files they are is set in one place, RECORDS below:
@@ -28,7 +28,9 @@
 //   --show-verdicts   prints the words that would go in and keeps them in
 //                     review/shown-words.yaml, which git never gets. It
 //                     commits nothing, so that someone can read them first
-//   --with-text       commits the words that were shown, as they were shown
+//   --with-text       commits the words that were shown, as they were shown,
+//                     but for the entries named with --leave-out: git keeps
+//                     what it had of those, and they count as unread again
 //
 // Without them only what holds no words goes in: an origin, a requirement, a
 // date, a bare verdict, a tick. Of an entry that is held back git keeps what
@@ -39,6 +41,10 @@
 // open finding is about, on a finding that isn't settled or on the findings
 // as a list; and any with a value or an address the review page
 // doesn't write. finding-standing.mjs says when a finding is settled.
+//
+// A finding that was logged, left as it is on purpose, holds only what is said
+// on it and on the item it is about. The rest is for the reader, who gets
+// every logged finding with --show-verdicts.
 //
 // A decision on a finding is in a file git never gets while the finding is
 // open, review/findings-provenance.yaml. Once the finding is settled, this
@@ -337,8 +343,9 @@ function rules({ settled, unsettled, open, targets, requirements, named }) {
     if (finding == null && item && (worded || bare) && open?.some((f) => f.breaks != null && about(String(f.breaks), item))) return ABOUT;
     if (!worded) return null;
     if (!open) return "it can't be told whether a finding is open, and the words may describe one";
-    if (!open.length) return null;
-    return open.every((f) => f.unchecked) ? "the review couldn't check everything, and the words may describe what it didn't" : 'a finding is open, and the words may describe it';
+    // one left as it is on purpose leaves the rest to whoever reads it, beside every finding left that way
+    if (open.every((f) => f.logged)) return null;
+    return open.filter((f) => !f.logged).every((f) => f.unchecked) ? "the review couldn't check everything, and the words may describe what it didn't" : 'a finding is open, and the words may describe it';
   };
   return {
     verdict: (e) => {
@@ -396,6 +403,9 @@ function rules({ settled, unsettled, open, targets, requirements, named }) {
     },
   };
 }
+const BESIDE = 'logged findings they were shown with';
+const besideName = (f) => `${f.finding} ${f.of}`;
+const LEFT_OUT = 'left out with --leave-out';
 const UNREAD = 'nobody has read the words yet: run --show-verdicts, read them, then --with-text';
 
 // What of a package's records may go into git. Writes nothing. Returns
@@ -405,7 +415,7 @@ const UNREAD = 'nobody has read the words yet: run --show-verdicts, read them, t
 //   finish()  brings the files on disk in line, once `texts` are committed
 //   moved     the decisions that finish() moves to the provenance record
 function readRecords(dir, options) {
-  const { settled, show, withText } = options;
+  const { settled, show, withText, leaveOut, logged } = options;
   const { parse, parseDocument, stringify } = need('yaml');
   const at = (file) => path.join(dir, file);
   const onDisk = (file) => (fs.existsSync(at(file)) ? fs.readFileSync(at(file), 'utf8') : null);
@@ -424,7 +434,11 @@ function readRecords(dir, options) {
     return list;
   };
   const why = rules(options);
-  const shown = (onDisk(SHOWN) && parse(onDisk(SHOWN))) || {};
+  const { [BESIDE]: beside = [], ...shown } = (onDisk(SHOWN) && parse(onDisk(SHOWN))) || {};
+  // whoever read the words did so beside the findings logged by then, and a later one may be what they describe
+  const wasRead = logged.every((f) => beside.includes(besideName(f)));
+  const unknown = leaveOut.filter((name) => !Object.values(shown).some((entries) => Object.hasOwn(entries ?? {}, name)));
+  if (unknown.length) throw new Error(`Nothing was committed: --show-verdicts showed nothing with the name ${unknown.map((name) => `"${name}"`).join(', ')}. Give a name as it stands in ${SHOWN}.`);
   const words = {};
   const texts = {};
   const holds = new Map(); // file and why -> what is held there
@@ -438,8 +452,12 @@ function readRecords(dir, options) {
       hold(file, nameless ? place : name, because);
       return false;
     }
+    if (leaveOut.includes(name)) {
+      hold(file, name, LEFT_OUT);
+      return false;
+    }
     if (!worded) return true;
-    if (withText && same(shown[file]?.[name], value)) return true;
+    if (withText && wasRead && same(shown[file]?.[name], value)) return true;
     if (show) (words[file] ??= {})[name] = value;
     else hold(file, name, UNREAD);
     return false;
@@ -515,8 +533,8 @@ function readRecords(dir, options) {
   for (const [name, { entry, place, from }] of candidates) {
     if (same(committed.get(name), entry)) continue;
     if (passes(VERDICTS, name, entry, why.verdict(entry), place)) verdicts.set(name, entry);
-    else if (from === 'shown') kept[name] = entry;
-    else if (from === 'file' && !words[VERDICTS]?.[name]) waiting.set(name, entry);
+    else if (from === 'shown' && !leaveOut.includes(name)) kept[name] = entry;
+    else if ((from === 'file' || from === 'shown') && !words[VERDICTS]?.[name]) waiting.set(name, entry); // one left out has to be read again, so it isn't kept as shown
   }
   const verdictsText = (map) => VERDICTS_HEADER + stringify({ verdicts: [...map.values()] }, { lineWidth: 0 });
   if (!same([...verdicts], [...committed])) texts[VERDICTS] = verdictsText(verdicts);
@@ -531,7 +549,7 @@ function readRecords(dir, options) {
   const keepShown = (rest) => {
     if (Object.keys(rest).length) {
       keepOut(dir, SHOWN);
-      write(SHOWN, `# What commit-records.mjs --show-verdicts showed, for --with-text to commit.\n# Never check it in: it can describe weaknesses that are still open.\n${stringify(rest, { lineWidth: 0 })}`);
+      write(SHOWN, `# What commit-records.mjs --show-verdicts showed, for --with-text to commit.\n# Never check it in: it can describe weaknesses that are still open.\n${stringify({ ...rest, ...(show && logged.length ? { [BESIDE]: logged.map(besideName) } : {}) }, { lineWidth: 0 })}`);
     } else fs.rmSync(at(SHOWN), { force: true });
   };
   const putVerdicts = () => {
@@ -566,10 +584,12 @@ function readRecords(dir, options) {
 // `requirements`, the keys of those the contract serves; `settled`: the ids of
 // the findings that are settled; `unsettled`: a map of those that are fixed or
 // moot and aren't, with why; `open`: every finding that isn't settled, as
-// [{ id, breaks }], with `unchecked` for what the review couldn't check. Left
-// out, it is not known. `named`: the names the ratings can be for, { scope,
-// reviewer }, a list each. `show` and `withText`: the two
-// steps for words.
+// [{ id, breaks }], with `logged` for one left as it is and `unchecked` for
+// what the review couldn't check. Left out, it is not known. `logged`: what this
+// review and earlier ones left as it is, as loggedIn has it. `named`: the names
+// the ratings can be for, { scope, reviewer }, a list each. `show` and
+// `withText`: the two steps for words, with `leaveOut` the names that don't go
+// in at the second.
 export function commitRecords(folder, options = {}) {
   if (isPlan(folder)) throw new Error(NOT_A_PLAN);
   const {
@@ -584,6 +604,8 @@ export function commitRecords(folder, options = {}) {
     named = { scope: [], reviewer: [] },
     show = false,
     withText = false,
+    leaveOut = [],
+    logged = [],
   } = options;
   const dir = path.resolve(folder);
   if (!fs.existsSync(dir)) throw new Error(`No such folder: ${dir}`);
@@ -593,19 +615,19 @@ export function commitRecords(folder, options = {}) {
   // A path inside spec/, so `spec/`, `spec/*` and `spec/**` all count,
   // whether or not the folder exists yet.
   const noContract = ignored(dir, 'spec/contents');
-  const result = commitOrShow(dir, { message, records, ignoreLines, targets, requirements, settled, unsettled, open, named, show, withText, noContract });
+  const result = commitOrShow(dir, { message, records, ignoreLines, targets, requirements, settled, unsettled, open, named, show, withText, leaveOut, logged, noContract });
   result.notes.push(...protect(dir, noContract ? { lines: ['review/', 'findings/'], records: [] } : { lines: ignoreLines, records }));
   return result;
 }
 
-function commitOrShow(dir, { message, records, ignoreLines, targets, requirements, settled, unsettled, open, named, show, withText, noContract }) {
+function commitOrShow(dir, { message, records, ignoreLines, targets, requirements, settled, unsettled, open, named, show, withText, leaveOut, logged, noContract }) {
   const notes = [];
   if (noContract) {
     return { status: 'NO-HISTORY', detail: `this repository ignores spec/, so the contract and its review records are kept out of it`, notes };
   }
   const stopped = inProgress(dir);
   if (stopped) throw new Error(`A merge, rebase or cherry-pick is in progress in this repository (${stopped}). Finish or abort it, then run this again. Nothing was changed.`);
-  const read = readRecords(dir, { targets, requirements, settled, unsettled, open, named, show, withText });
+  const read = readRecords(dir, { targets, requirements, settled, unsettled, open, named, show, withText, leaveOut, logged });
   notes.push(...read.lines);
   // Held words stay on disk in files git takes, so any commit of those files would put them in git.
   const warn = () => {
@@ -655,6 +677,15 @@ function commitOrShow(dir, { message, records, ignoreLines, targets, requirement
   return sha ? { status: 'COMMITTED', detail: `${sha} ${paths.join(' ')}`, notes } : { status: 'UNCHANGED', notes };
 }
 
+// What was found and left as it is, by this review and the ones before it. Git never has that file.
+function loggedIn(dir) {
+  const file = path.join(dir, 'review/logged-findings.yaml');
+  if (!fs.existsSync(file)) return [];
+  const list = need('yaml').parse(fs.readFileSync(file, 'utf8'))?.findings;
+  if (!Array.isArray(list) || !list.every(isObject)) throw new Error('review/logged-findings.yaml is not a list of findings');
+  return list.map(({ finding, said, why, of }) => ({ finding, said, why, of }));
+}
+
 // What commitRecords goes by, read from the package: what there is to have a
 // record of, and which findings are settled. Whatever can't be told is left
 // out, and then holds the words back.
@@ -677,10 +708,12 @@ async function packageNow(dir) {
     const { findingStanding } = await import('./finding-standing.mjs');
     const { findings, broken } = await findingStanding(dir);
     if (broken.length) return out;
+    out.logged = loggedIn(path.resolve(dir));
+    for (const f of findings.filter((x) => x.logged && !out.logged.some((l) => l.finding === x.id && l.of === x.of))) out.logged.push({ finding: f.id, said: [f.what, f.breaks], of: f.of });
     out.settled = new Set(findings.filter((f) => f.settled).map((f) => f.id));
     out.unsettled = new Map(findings.filter((f) => f.unsettled).map((f) => [f.id, f.unsettled]));
     out.open = [
-      ...findings.filter((f) => !f.settled).map(({ id, breaks }) => ({ id, breaks })),
+      ...findings.filter((f) => !f.settled).map((f) => ({ id: f.id, breaks: f.breaks, logged: f.logged && f.does === 'done' })), // not while the person's comment on it has no answer
       ...model.findings.notChecked.flatMap(({ on }) => (on.length ? on : [null]).map((breaks) => ({ breaks, unchecked: true }))),
     ];
   } catch {
@@ -696,16 +729,18 @@ export async function runCli(argv, options) {
   const rest = [];
   let show = false;
   let withText = false;
+  const leaveOut = [];
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '-m' || args[i] === '--message') message = args[++i];
     else if (args[i] === '--kind') kind = args[++i];
     else if (args[i].startsWith('--kind=')) kind = args[i].slice('--kind='.length);
     else if (args[i] === '--show-verdicts') show = true;
     else if (args[i] === '--with-text') withText = true;
+    else if (args[i] === '--leave-out') leaveOut.push(args[++i]);
     else rest.push(args[i]);
   }
-  if (rest.length !== 1 || rest[0].startsWith('--') || (show && withText) || (message !== undefined && !message) || !['package', 'plan', undefined].includes(kind)) {
-    console.error('Usage: node commit-records.mjs <package> [-m "<message>"] [--show-verdicts | --with-text]');
+  if (rest.length !== 1 || rest[0].startsWith('--') || (show && withText) || (leaveOut.length && !withText) || leaveOut.some((name) => !name) || (message !== undefined && !message) || !['package', 'plan', undefined].includes(kind)) {
+    console.error('Usage: node commit-records.mjs <package> [-m "<message>"] [--show-verdicts | --with-text [--leave-out "<name>"]...]');
     return 2;
   }
   if (kind === 'plan' || isPlan(rest[0])) {
@@ -713,10 +748,14 @@ export async function runCli(argv, options) {
     return 2;
   }
   try {
-    const result = commitRecords(rest[0], { show, withText, ...await packageNow(rest[0]), ...options, ...(message ? { message } : {}) });
+    const now = await packageNow(rest[0]);
+    const result = commitRecords(rest[0], { show, withText, leaveOut, ...now, ...options, ...(message ? { message } : {}) });
     for (const note of result.notes) console.log(note);
     if (result.status === 'SHOWN') {
-      if (result.detail) console.log(result.detail.trimEnd());
+      if (result.detail) {
+        console.log(result.detail.trimEnd());
+        if (now.logged?.length) console.log(`LOGGED what was found and left as it is. Leave out every entry above that describes one:\n${need('yaml').stringify(now.logged, { lineWidth: 0 }).trimEnd()}`);
+      }
       console.log(result.detail ? `SHOWN ${SHOWN} (nothing was committed)` : 'SHOWN (no words to read: nothing was committed)');
       return 0;
     }

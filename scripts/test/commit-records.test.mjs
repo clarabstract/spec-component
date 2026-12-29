@@ -384,10 +384,69 @@ test("the command works out for itself which findings are open, by the page's ru
   assert.match(run('--with-text'), /^HELD note: workflow\.asks\.keep-booking \(it can't be told/m, 'a list of findings that names no review');
   more = {};
   review();
+  write(dir, 'review/logged-findings.yaml', stringify({ findings: [{ finding: 'from-before', said: ['It rounds down.'], why: 'Rare.', of: SUM }] }));
+  assert.match(run('--show-verdicts'), /comment: Fine\.[^]*\nLOGGED [^]*from-before[^]*It rounds down\.[^]*\nSHOWN /, 'what earlier reviews left is for the reader too');
+  write(dir, 'review/logged-findings.yaml', 'findings: {\n');
+  assert.match(run('--show-verdicts'), /^HELD note: workflow\.asks\.keep-booking \(it can't be told/m);
+  fs.rmSync(path.join(dir, 'review/logged-findings.yaml'));
   assert.match(run('--show-verdicts'), /comment: Fine\.[^]*\nSHOWN /);
   assert.deepEqual(verdicts(dir).filter((v) => v.comment), []);
   assert.match(run('--with-text'), /^COMMITTED/m);
   assert.equal(verdicts(dir).length, 3);
+});
+
+test('a finding left as it is holds only its own entries and those on its item, and the reader can leave more out', () => {
+  const dir = folder();
+  const LOGGED = [{ id: 'open', breaks: 'A', logged: true }];
+  const now = (...more) => ({ open: [...LOGGED, ...more] });
+  write(dir, 'review/findings-provenance.yaml', 'finding:open:\n  origin: own\n  added: SECRET decision\n');
+  write(dir, PROVENANCE, 'A:\n  origin: own\n  added: SECRET on its item\nB:\n  origin: own\n  added: Five at once.\nC:\n  origin: own\n  added: SECRET seen by the reader\n');
+  write(dir, 'review/attention.json', ratings({ A: item('SECRET why'), B: item('Easy to change.'), C: item('SECRET too') }));
+  answer(dir, { finding: 'open', verdict: 'accept', comment: 'SECRET', ...done }, { note: 'A', verdict: 'accept' }, { note: 'A.part', verdict: 'accept' }, { note: 'D', verdict: 'accept', comment: 'Fine.', ...done });
+  for (const more of [{ id: 'closed', breaks: 'F' }, { breaks: null, unchecked: true }]) {
+    assert.equal(commitRecords(dir, { ...now(more), show: true }).detail, '', 'anything else that is open holds all words');
+  }
+  const shown = commitRecords(dir, { ...now(), show: true });
+  assert.match(shown.detail, /Five at once[^]*Easy to change[^]*Fine\./);
+  assert.doesNotMatch(shown.detail, /SECRET (decision|on its item|why)|comment: SECRET/);
+  assert.match(heldIn(shown), /provenance\.yaml: A \(an open finding/);
+
+  const head = git(dir, 'log', '--all', '--format=%H');
+  assert.throws(() => commitRecords(dir, { ...now(), withText: true, leaveOut: ['C', 'Z'] }), /showed nothing with the name "Z"/);
+  assert.equal(git(dir, 'log', '--all', '--format=%H'), head);
+  assert.throws(() => commitRecords(dir, { ...now(), withText: true, leaveOut: ['A'] }), /the name "A"/, 'what is held was not shown');
+
+  const result = commitRecords(dir, { ...now(), withText: true, leaveOut: ['C'] });
+  assert.equal(result.status, 'COMMITTED');
+  assert.match(heldIn(result), /provenance\.yaml: C \(left out[^]*attention\.json: C \(left out/);
+  assert.match(inGit(dir), /Five at once[^]*Easy to change|Easy to change[^]*Five at once/);
+  assert.deepEqual(verdicts(dir).map((v) => v.note), ['D']);
+  assert.match(heldIn(commitRecords(dir, { ...now(), withText: true })), /provenance\.yaml: C \(nobody has read/, 'left out is unread again');
+  assert.doesNotMatch(inGit(dir), /SECRET/);
+});
+
+test('words read before a finding was logged have to be read again beside it', () => {
+  const dir = folder();
+  write(dir, PROVENANCE, 'B:\n  origin: own\n  added: SECRET\n');
+  const one = { finding: 'one', of: SUM };
+  const two = { finding: 'two', of: SUM };
+  commitRecords(dir, { open: [], logged: [one], show: true });
+  assert.match(heldIn(commitRecords(dir, { ...READ, logged: [one, two] })), /provenance\.yaml: B \(nobody has read/);
+  assert.doesNotMatch(inGit(dir), /SECRET/);
+  commitRecords(dir, { open: [], logged: [one, two], show: true });
+  assert.equal(commitRecords(dir, { ...READ, logged: [two] }).status, 'COMMITTED');
+  assert.match(inGit(dir), /SECRET/);
+});
+
+test('a verdict that is left out after it was taken out of the answers is neither lost nor counted as read', () => {
+  const dir = folder();
+  answer(dir, { note: 'B', verdict: 'accept', comment: 'SECRET', ...done });
+  commitRecords(dir, { open: [], show: true });
+  answer(dir);
+  commitRecords(dir, { ...READ, leaveOut: ['note: B'] });
+  assert.match(fs.readFileSync(path.join(dir, 'review/verdicts.yaml'), 'utf8'), /SECRET/);
+  assert.match(heldIn(commitRecords(dir, READ)), /note: B \(nobody has read/);
+  assert.doesNotMatch(inGit(dir), /SECRET/);
 });
 
 test('an answers file that cannot be read commits nothing', () => {
