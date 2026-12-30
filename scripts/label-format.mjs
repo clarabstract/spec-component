@@ -42,8 +42,9 @@ function patternProblem(type, pattern, of) {
   const unknown = `the pattern ::${pattern} can't be read`;
   if (type === 'number') {
     // Each word by itself has to set something: one that is skipped sets nothing.
+    // A scale would lose digits of a decimal sent as text.
     const known = pattern.split(/\s+/).every(
-      (word) => /^[\w.,/+*#@!?-]+$/.test(word) && Object.keys(optionsOf(type, word) ?? {}).length > 0,
+      (word) => !word.startsWith('scale/') && /^[\w.,/+*#@!?-]+$/.test(word) && Object.keys(optionsOf(type, word) ?? {}).length > 0,
     );
     return known && optionsOf(type, pattern) ? null : unknown;
   }

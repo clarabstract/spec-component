@@ -17,7 +17,7 @@ test('any other is refused', () => {
     ['date-time', '', 'date', 'date,', 'date, ::', 'date, tiny', 'date, constructor', 'day, short', 'constructor, short', 'date, ::foo', 'date, ::yMMMx', 'date, ::MMMMMMM', 'date, ::ddd', 'date, ::yMy', 'date, ::yw', 'date, ::y-M', "date, ::y'x'", 'date, ::G', 'time, ::jhmm', 'time, ::z', 'date, short, long', 'date, yMMM', 'number, ::.00'],
     ['date', 'time, short', 'date, ::yMMMdjmm', 'date, ::yz'],
     ['whole-number', 'date, short'],
-    ['decimal', 'number', 'number, short', 'number, ::foo', 'number, ::.00 foo', 'number, ::currency/X', 'number, ::unit/zzz', 'number, ::scale/abc', 'number, ::integer-width/+000'],
+    ['decimal', 'number', 'number, short', 'number, ::foo', 'number, ::.00 foo', 'number, ::currency/X', 'number, ::unit/zzz', 'number, ::scale/abc', 'number, ::scale/100 .00', 'number, ::integer-width/+000'],
     ['short-text', 'date, short', 'number, integer'],
     ['yes-no', 'number, integer'],
     ['scalars.kind', 'date, short'],
