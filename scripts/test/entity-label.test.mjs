@@ -53,6 +53,9 @@ describe('a label the checker refuses', { concurrency: 4 }, () => {
     'an empty one': [{ [ROOM]: label('') }, /Fields: top level\.label must be a value/],
     'a mapping, as a leading brace without quotes reads': [{ [ROOM]: label('{properties.code}') }, /Fields: top level\.label must be a value/],
     'text alone': [{ [ROOM]: label('A room') }, /Labels: label of room holds none of its properties/],
+    'a date format on a text': [{ [ROOM]: label('"{properties.name, date, medium}"') }, /Labels: label of room holds \{properties\.name, date, medium\}, but a property of type short-text can't be written as a date/],
+    'a pattern that can not be read': [{ [BOOKING]: label('"{properties.start, date, ::yQ}"') }, /Labels: label of booking holds \{properties\.start, date, ::yQ\}, but the pattern ::yQ can't be read/],
+    'a format with no style': [{ [BOOKING]: label('"{properties.start, date}"') }, /but a date has the style short, medium, long, full or a pattern after ::/],
     'a stray brace': [{ [ROOM]: label('"{properties.code} {"') }, /Labels: label of room has a brace that isn't part of a reference/],
     'a property that does not exist': [{ [ROOM]: label('"{properties.nickname}"') }, /Labels: label of room holds \{properties\.nickname\}; a label holds only/],
     "another entity's property": [{ [BOOKING]: label('"{entities.room.properties.code}"') }, /Labels: label of booking holds \{entities\.room\.properties\.code\}; a label holds only/],
@@ -90,6 +93,7 @@ describe('a label the checker refuses', { concurrency: 4 }, () => {
 describe('a label the checker takes', { concurrency: 4 }, () => {
   const taken = {
     'the example, whose booking holds a link and a date': { [BOOKING]: label('"{properties.room}, {properties.start}"') },
+    'a date and a time with a format each': { [BOOKING]: label('>\n  {properties.room} on {properties.start, date, ::yMMMd},\n  {properties.start, time, short}') },
     'a folded block': { [ROOM]: label('>\n  Room {properties.code},\n  {properties.name}') },
     'a type returned only through an interface': {
       [ROOM]: label('"{properties.code}"'),

@@ -72,6 +72,7 @@ import {
 } from 'yaml';
 import { createResolver, pathKey, withoutByteOrderMark } from 'spec-links';
 import { notASlice, olderFormat, openDecisionProblems } from './contract-checks.mjs';
+import { labelFormatProblem } from './label-format.mjs';
 
 // ---------------------------------------------------------------------
 // Tables. These mirror references/entity-spec-format.md: every YAML
@@ -1533,11 +1534,13 @@ function checkTypes() {
 
 // Every {reference} inside a string value must resolve. The raw source
 // of the scalar is scanned, so a folded block reports the right line
-// and the reference resolves from where it is written.
+// and the reference resolves from where it is written. An entity's label
+// is left to checkLabels, as a reference there can have a format in it.
 function checkBraces(yf) {
+  const label = get(yf.doc.contents, 'label');
   visitYaml(yf.doc, {
     Scalar(key, node) {
-      if (typeof node.value !== 'string' || !node.range) return;
+      if (node === label || typeof node.value !== 'string' || !node.range) return;
       const raw = yf.text.slice(node.range[0], node.range[1]);
       for (const match of raw.matchAll(/\{([^{}]+)\}/g)) {
         const offset = node.range[0] + match.index + 1;
@@ -1557,7 +1560,7 @@ function checkBraces(yf) {
 
 // A label is text and references to the entity's own properties, and
 // nothing else, each written {properties.<key>} so whatever fills the
-// label needs no resolver. Whether the schema returns the properties
+// label needs no resolver, with a format after it at most. Whether the schema returns the properties
 // is checked with the schema.
 function checkLabels() {
   for (const entity of entities.values()) {
@@ -1577,18 +1580,22 @@ function checkLabels() {
       error('Labels', `${at} holds none of its properties`, yf.file, line);
     }
     for (const reference of written) {
-      const key = /^properties\.([^.\s]+)$/.exec(reference)?.[1];
+      const comma = reference.indexOf(',');
+      const key = /^properties\.([^.\s]+)$/.exec(comma === -1 ? reference : reference.slice(0, comma))?.[1];
       const property = entity.properties.get(key);
+      const wrong = property && comma !== -1 && labelFormatProblem(reference.slice(comma + 1), property.type);
       if (!property) {
         error(
           'Labels',
-          `${at} holds {${reference}}; a label holds only {properties.<key>}, ` +
+          `${at} holds {${reference}}; a label holds only {properties.<key>}, with or without a format, ` +
             `for a property of ${entity.name}`,
           yf.file,
           line,
         );
       } else if (sensitivityOf(property) === 'secret') {
         error('Labels', `${at} holds {${reference}}, which is secret and never returned`, yf.file, line);
+      } else if (wrong) {
+        error('Labels', `${at} holds {${reference}}, but ${wrong}`, yf.file, line);
       } else {
         entity.labelProperties.set(key, { line });
       }
