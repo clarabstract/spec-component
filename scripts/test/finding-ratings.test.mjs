@@ -74,7 +74,7 @@ test('findings are in groups by what they are about: Look, the unrated, Maybe, t
   assert.deepEqual(ids(s.blocks[0]), ['spec-high-look', 'spec-low-look', 'spec-unrated', 'spec-high-maybe', 'spec-high-skip', 'spec-low-skip']);
   assert.deepEqual(ids(s.blocks[2]), ['plan-two', 'plan-one']);
   assert.match(s.blocks[2].text, /the plans for `day-plan` and `room-booking`/);
-  assert.match(s.text, /rated Skip go ahead/);
+  assert.match(s.text, /rated Skip or Maybe go ahead/);
   assert.deepEqual(s.accepts, ['verdict', 'comment'], 'one list to approve');
 });
 
@@ -107,11 +107,11 @@ test('git keeps the contract\'s ratings and never the findings\' (the findings a
   assert.equal(RECORDS.some((record) => /findings/.test(record)), false);
 });
 
-test('the findings command, with the rater\'s own rule: Skip goes ahead while the rest waits, and corrections and dismissals count', { skip: !RATER && 'no attention-rater skill' }, () => {
+test('the findings command, with the rater\'s own rule: Skip and Maybe go ahead while the rest waits, and corrections and dismissals count', { skip: !RATER && 'no attention-rater skill' }, () => {
   const out = run('findings', folder({ rated: RATINGS, answers: [{ finding: 'code-one', factors: { impact: 'high', leverage: 'high' } }, { finding: 'spec-low-skip', verdict: 'overrule' }] })).stdout;
   const word = Object.fromEntries(out.trim().split('\n').filter((l) => /^[A-Z]+ [a-z]/.test(l)).map((l) => l.split(' ').slice(0, 2).reverse()));
-  assert.deepEqual(word, { 'spec-low-look': 'WAIT', 'spec-high-skip': 'GO', 'spec-high-maybe': 'WAIT', 'spec-low-skip': 'DISMISSED', 'spec-unrated': 'WAIT', 'spec-high-look': 'WAIT', 'plan-one': 'GO', 'plan-two': 'WAIT', 'code-one': 'WAIT' });
-  assert.match(out, /^WAITING FOR THE REVIEWER: 6$/m);
+  assert.deepEqual(word, { 'spec-low-look': 'WAIT', 'spec-high-skip': 'GO', 'spec-high-maybe': 'GO', 'spec-low-skip': 'DISMISSED', 'spec-unrated': 'WAIT', 'spec-high-look': 'WAIT', 'plan-one': 'GO', 'plan-two': 'WAIT', 'code-one': 'WAIT' });
+  assert.match(out, /^WAITING FOR THE REVIEWER: 5$/m);
   const all = Object.fromEntries(FOUND.map((x) => [x.id, 'skip']));
   assert.match(run('findings', folder({ rated: all })).stdout, /^WAITING FOR THE REVIEWER: none$/m);
 });
