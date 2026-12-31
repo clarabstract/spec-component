@@ -1,0 +1,276 @@
+arguments.package:
+  origin: specialist
+  specialist: security
+  decision: "Keep, reworded: it names what else is read besides the component's folder."
+  why: The boundary that matters is no solution folder and no other component. The skill's own scripts contradict the absolute claim.
+  checked:
+    - The example's spec-locations.yaml
+    - entity-spec-format.md
+    - the calibrate command
+    - the attention-rater's calibration log
+    - how the adapter loads the rater
+  date: 2026-12-28
+arguments.component:
+  origin: own
+  added: the component is named by its key, and it asks when that is missing
+arguments.slices:
+  origin: own
+  added: where the slices are, that each needs its plan-context.yaml, and that all are read whichever is new
+arguments.contracts:
+  origin: own
+  added: where copied contracts and conventions go, and that it stops when one is missing
+arguments.change:
+  origin: own
+  added: a change can be asked for directly, without a slice
+arguments.reviewer:
+  origin: own
+  added: the order the reviewer's settings are looked up in, and that it asks once when there are none
+arguments.ATTENTION_RATER_DIR:
+  origin: own
+  added: the variable's name and its default
+outputs.spec/schema.graphql:
+  origin: own
+  added: a service's operations are a GraphQL schema
+outputs.spec/entities/<entity>.yaml:
+  origin: own
+  added: entities, scalars and value types each have a file
+outputs.spec/api.d.ts:
+  origin: own
+  added: a library's contract is a declaration file, or Markdown for other languages
+outputs.spec/cli.md:
+  origin: own
+  added: a script's contract is one Markdown file
+outputs.spec/ui.yaml:
+  origin: own
+  added: a UI's contract holds behaviour only
+outputs.spec/workflow.yaml:
+  origin: own
+  added: a workflow's contract is one file, read by program
+outputs.spec/contract.md:
+  origin: own
+  added: a skill's contract is one Markdown file, and its name and description are in SKILL.md
+outputs.review/provenance.yaml:
+  origin: own
+  added: where the record is, and that settled decisions on findings join it
+outputs.review/findings-provenance.yaml:
+  origin: specialist
+  specialist: security
+  decision: "Keep, reworded: commit-records.mjs makes git ignore the file on every run in a repository, and a NOTE says when git would still take it."
+  why: That git ignores it is true only after a run that got as far as writing the ignore lines.
+  checked:
+    - ensureIgnoreLines
+    - the early returns in commitRecords
+    - the test of a repository that ignores spec/
+  date: 2026-12-28
+outputs.findings/<id>.md:
+  origin: own
+  added: what a finding on the plan names, and that any file there holds this component back
+outputs.review/logged-findings.yaml:
+  origin: own
+  added: findings left as they are are kept in a file git ignores, and a caller's offered date on one stays
+promises.enough-for-callers:
+  origin: own
+  added: nothing about how the component is built is in it
+promises.one-answer-for-all:
+  origin: told
+  quote: yes to the rest
+  date: 2026-12-27
+promises.says-what-breaks:
+  origin: own
+  added: the verdict and the version effect come before approval, and a break can also be agreed with the person
+promises.keeps-public-promises:
+  origin: own
+  added: what counts as evidence, and a new major version as the least that is done
+promises.cites-its-requirements:
+  origin: own
+  added: a new contract holds nothing extra, and a changed one has it pointed out
+promises.declares-shared-data:
+  origin: specialist
+  specialist: security
+  decision: "Keep, reworded: moving data into a shared record needs the person's yes too, and the text says the check sees only whole entities."
+  why: The check compares whole entities, so a tenant's field copied into an entity that is already shared passes silently.
+  checked:
+    - sharedWithoutYes and its tests
+    - written-by and checkSharedWrites in check-spec.mjs
+    - the Tenancy section of service.md
+  date: 2026-12-28
+promises.never-sees-cases:
+  origin: specialist
+  specialist: security
+  decision: "Keep, reworded: the checks refuse a linked slice or one holding more than a slice does, and the text says they run after it was read."
+  why: The requirement accepts a rule here, so honest wording and the cheap check are enough.
+  checked:
+    - readSlices
+    - findSlices
+    - loadSolutions
+    - readRequirements
+    - the order of steps 1 and 5
+  date: 2026-12-28
+promises.specs-and-stops:
+  origin: own
+  added: another agent builds what the person asked for directly
+promises.stops-on-a-wrong-plan:
+  origin: own
+  added: the slice is never edited, and it has to be run again
+promises.waits-for-approval:
+  origin: own
+  added: approval renames the drafts and commits them apart from other changes
+promises.goes-ahead-alone:
+  origin: told
+  quote: yes only for look like i asked for originally / all good
+  date: 2026-12-29
+  added: what may be owed on the agent's word, and that one that touches access or could lose data needs the specialist or the person
+  specialist-review:
+    specialist: security
+    outcome: agrees
+    why: an item about security waits for the specialist whatever its level
+    date: 2026-12-29
+promises.contract-comes-first:
+  origin: own
+  added: the rule is put in the component's CLAUDE.md
+promises.shows-origins:
+  origin: own
+  added: anything beyond the plan's words counts as the agent's own
+promises.choices-say-what-they-trade:
+  origin: own
+  added: which choices say it, and that a guessed number is marked
+promises.asks-together:
+  origin: told
+  quote: this should stick to the rules i specified earlier for spec-reviewer / yes only for look like i asked for originally
+  date: 2026-12-29
+  added: where a common standard gives the answer, or little is at stake, the agent drafts it
+promises.rated-by-another:
+  origin: told
+  quote: yes only for look like i asked for originally
+  date: 2026-12-29
+  added: another agent rates, on another model when there is one, which mistakes count against a rating, that items marked as decided are listed with the words that rests on, that the person's half of an item is rated by itself once a specialist decided the other, and that only the person's own words settle what a specialist hands back whole
+promises.findings-that-go-ahead:
+  origin: told
+  quote: this should stick to the rules i specified earlier for spec-reviewer
+  date: 2026-12-29
+  added: "that a question or comment of the person's comes first, that their word counts for the finding as it read then, and that one rated Maybe goes ahead too: the agent's extension of what the person said of a contract's items on 2026-12-29, 'yes only for look like i asked for originally'"
+  specialist-review:
+    specialist: security
+    outcome: decided
+    decision: A finding goes ahead only when it is rated, not as worth a look, and doesn't wait for a specialist, or when a specialist that decides alone decided it
+    why: "\"isn't rated as worth a look\" would let an unrated finding through, or one that waits for a specialist"
+    date: 2026-12-29
+promises.reviewers-findings:
+  origin: own
+  added: one section is followed by every thread that works on findings
+promises.keeps-decisions:
+  origin: specialist
+  specialist: security
+  decision: "as written: a logged finding holds back only what is said on it, words about its item and about an owed check go in once another agent has read them, and the hook is a guard against slips"
+  why: it matches the code, and what gets past the hook is said
+  checked:
+    - scripts/commit-records.mjs
+    - scripts/record-hook.mjs
+  date: 2026-12-29
+promises.workflow-timing:
+  origin: own
+  added: tries are said too, and which fixed starts are refused
+promises.workflow-cut-off:
+  origin: told
+  quote: all good
+  date: 2026-12-29
+  added: a run under way when the computer goes to sleep is ended on waking and counts as cut off. A later try goes on from what was read while that is still good, and the agent proposes for how long
+promises.workflow-latest-try:
+  origin: told
+  quote: all good
+  date: 2026-12-29
+  added: one field for missed, cut-off and failed starts, that a try that would begin later is dropped, counts as failed and is told, and that the agent proposes the time and asks only at a real choice
+promises.workflow-programs:
+  origin: specialist
+  specialist: security
+  decision: Each other program is listed with its setting, is never a shell handed text, gets no text of others in its arguments, and is looked at by hand
+  why: no script can know what a program named by a setting does, and whoever schedules the workflow holds it to the workflow's own access
+  checked:
+    - promises.workflow-programs
+    - promises.workflow-access
+    - references/workflow.md
+  date: 2026-12-29
+promises.workflow-repeats:
+  origin: own
+  added: it is said for each step
+promises.workflow-failures:
+  origin: told
+  quote: alert on every miss for now - use discord rather than email
+  date: 2026-12-29
+  added: kinds of failure have a name and an exit code that give nothing away, and each step says what it does on one
+promises.workflow-limits:
+  origin: told
+  quote: all good
+  date: 2026-12-29
+  added: when a limit may be suggested, and how one that exists counts
+promises.workflow-claude:
+  origin: specialist
+  specialist: security
+  decision: "Keep, reworded: no grave effect rests on Claude's answer alone, and the text says the checks go by what the contract declares."
+  why: The rule is strong enough. An answer that calls an operation giving someone access isn't caught when it says otherwise.
+  checked:
+    - fromOthers
+    - writtenTo
+    - the only-after and acts-on checks
+    - operationOf
+    - the hand checks in workflow.md
+  date: 2026-12-28
+promises.workflow-questions:
+  origin: own
+  added: when a question is asked again
+promises.workflow-anywhere:
+  origin: own
+  added: paths and addresses are kept out
+promises.scripts-run-anywhere:
+  origin: own
+  added: which Node versions, one install, and what exit codes 1 and 2 mean
+promises.commit-records.mjs:
+  origin: specialist
+  specialist: security
+  decision: as written, with a sentence that deleting the ignored files in review/ loses the list of left-out entries
+  why: the list holds names and sums and no words, and losing it shows the words to a reader again, never commits them unread
+  checked:
+    - scripts/commit-records.mjs
+    - scripts/finding-standing.mjs
+    - scripts/record-hook.mjs
+  date: 2026-12-29
+promises.check-spec.mjs:
+  origin: own
+  added: the commands, what they check, and their exit codes
+promises.review-server.mjs:
+  origin: told
+  quote: yes to the rest
+  date: 2026-12-27
+promises.workflow-contract.mjs:
+  origin: told
+  quote: yes to the rest
+  date: 2026-12-27
+  added: the module's name, functions and what they return, other programs included
+finding:undone-commit-opens-the-hook:
+  origin: specialist
+  specialist: security
+  decision: Agreed as fixed.
+  why: Only commits somebody chose to keep count.
+  checked:
+    - inSomeCommit uses branches, tags and remotes only, and refuses when git fails
+    - finishing counts a rebase only while git's rebase folder exists
+  date: 2026-12-28
+  of: NNHbMZoEOYkMwlKK
+finding:key-said-twice-passes-in-a-merge:
+  origin: specialist
+  specialist: security
+  decision: Agreed as fixed.
+  why: Parsing keeps only the last of the two, so the text has to be compared.
+  checked:
+    - onNeitherSide runs tidy on the staged text before it compares entries, and an error there refuses the file
+  date: 2026-12-28
+  of: LaosFUDQ5RqlvpoL
+finding:sum-and-name-fields-take-other-text:
+  origin: specialist
+  specialist: security
+  decision: "Low, logged, with one change: a sum holds at least one capital or digit, for of, verdict-of and gone alike, so plain lower-case words don't pass."
+  why: What stays is 16 characters with a capital or digit in a record edited by hand, and no script writes that. How the code makes gone wasn't checked.
+  checked:
+    - the form of real sums
+  date: 2026-12-28
+  of: hk0usnEuUPB5g24H

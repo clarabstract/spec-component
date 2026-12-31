@@ -1,0 +1,1391 @@
+{
+  "version": 1,
+  "reviewer": "clara",
+  "skill": "spec-component",
+  "scope": "spec-component",
+  "rated": "2026-12-31T07:51:04.966Z",
+  "items": {
+    "arguments.package": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "specialist",
+          "date": "2026-12-28",
+          "why": "Keep, reworded: it names what else is read besides the component's folder."
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Works as the skill already does"
+        },
+        "impact": {
+          "value": "high",
+          "why": "The one folder it touches keeps cases out of reach"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "What an agent may read is for the security specialist"
+        }
+      },
+      "specialist": null,
+      "of": "k79rV6XGyIodskuV",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "arguments.component": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Conventional"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Easy to change"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "Plumbing"
+        }
+      },
+      "specialist": null,
+      "of": "v0rqlomGIERnlvxA",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "arguments.slices": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the planner's slice format"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Planner and orchestrator have to lay files out this way"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Architecture, set by the called format"
+        }
+      },
+      "specialist": null,
+      "of": "HFvvcOm-X2kxM218",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "arguments.contracts": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the callers requirement"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Callers have to copy contracts in"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Architecture, follows the plan"
+        }
+      },
+      "specialist": null,
+      "of": "3ZIbR8KZriFRBWrW",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "arguments.change": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Stated simply"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Easy to change"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Small usability point"
+        }
+      },
+      "specialist": null,
+      "of": "kP7WteZdbcQnw0BC",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "arguments.reviewer": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "A stated lookup order shared with the review page"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Settings lookup, easy to change"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "Plumbing"
+        }
+      },
+      "specialist": null,
+      "of": "SuDAz0peS_oyYJ0n",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "arguments.ATTENTION_RATER_DIR": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "A default with an override"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Easy to change"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "Plumbing"
+        }
+      },
+      "specialist": null,
+      "of": "CP_Ipk0txObkrwGl",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "outputs.spec/schema.graphql": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "A format already written down and in use"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "A service's operations are read by builders and callers in this form"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Architecture, settled by use"
+        }
+      },
+      "specialist": null,
+      "of": "0LXktYFVQjOaby30",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "outputs.spec/entities/<entity>.yaml": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "It now links v0.10, to be tagged with this contract, whose format as in the package describes label formats"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Callers and builders read a service's kept data by the linked format"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Which format the contract promises is an architecture matter"
+        }
+      },
+      "specialist": null,
+      "of": "PunAfuIR0bmxTAcR",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "outputs.spec/api.d.ts": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "A format already written down and in use"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "A library's API are read by builders and callers in this form"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Architecture, settled by use"
+        }
+      },
+      "specialist": null,
+      "of": "PNgd4SyZx2-AGzTL",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "outputs.spec/cli.md": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "A format already written down and in use"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "A script's usage are read by builders and callers in this form"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Architecture, settled by use"
+        }
+      },
+      "specialist": null,
+      "of": "ZJ3LVNcEhcARaoJ4",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "outputs.spec/ui.yaml": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "A format already written down and in use"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "A UI's behaviour are read by builders and callers in this form"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Architecture, settled by use"
+        }
+      },
+      "specialist": null,
+      "of": "dMO9DJTIjIIQsrBY",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "outputs.spec/workflow.yaml": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "A format already written down and in use"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "A workflow's terms are read by builders and callers in this form"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Architecture, settled by use"
+        }
+      },
+      "specialist": null,
+      "of": "kyvST6kzcrT9DUfu",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "outputs.spec/contract.md": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "A format already written down and in use"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "A skill's contract are read by builders and callers in this form"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Architecture, settled by use"
+        }
+      },
+      "specialist": null,
+      "of": "Lhu0HdC989iNfrvV",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "outputs.review/provenance.yaml": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Another component's format"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Decisions on record are read from it"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "Record keeping"
+        }
+      },
+      "specialist": null,
+      "of": "Gx4v-20zQPYpWu7n",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "outputs.review/findings-provenance.yaml": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "specialist",
+          "date": "2026-12-28",
+          "why": "Keep, reworded: commit-records.mjs makes git ignore the file on every run in a repository, and a NOTE says when git would still take it."
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Kept out of git for a stated reason"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "A leak would describe an open weakness"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "Keeping open weaknesses unpublished is for the security specialist"
+        }
+      },
+      "specialist": null,
+      "of": "YgJYNeKZsqt_beBB",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "outputs.findings/<id>.md": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the wrong-plan requirement"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "The planner reads it and work is held on it"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Architecture, follows the plan"
+        }
+      },
+      "specialist": null,
+      "of": "5Ps8Rv03aBzLGWiS",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "outputs.review/logged-findings.yaml": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Stated simply"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Small findings only"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "Record keeping"
+        }
+      },
+      "specialist": null,
+      "of": "in18BC_Uugv115I2",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.enough-for-callers": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Restates the callers requirement"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Every contract is judged by it"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Already in the plan"
+        }
+      },
+      "specialist": null,
+      "of": "u4C135IKnEItOfyG",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.one-answer-for-all": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "told",
+          "quote": "yes to the rest",
+          "date": "2026-12-27",
+          "why": "On record as the reviewer's, and the text is unchanged since the draft"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Which plan yields is a choice, weighed against asking"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "The newer solution's work stops"
+        },
+        "leverage": {
+          "value": "high",
+          "why": "Which solution gives way is the person's to shape"
+        }
+      },
+      "specialist": null,
+      "of": "O1xtBCraPK3mIWC4",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "promises.says-what-breaks": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the serve-every-solution requirement"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "A missed break reaches callers"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Follows the plan"
+        }
+      },
+      "specialist": null,
+      "of": "93lpr3CMGQlIgPR5",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.keeps-public-promises": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the requirement, with no outside users today"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Nothing depends on it yet"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Follows the plan"
+        }
+      },
+      "specialist": null,
+      "of": "4ZAyxyRr-2adjKZi",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.cites-its-requirements": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the tracing requirement"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Tracing and checks rest on it"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Follows the plan"
+        }
+      },
+      "specialist": null,
+      "of": "vyNLIew-WEZ5RfUg",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.declares-shared-data": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "specialist",
+          "date": "2026-12-28",
+          "why": "Keep, reworded: moving data into a shared record needs the person's yes too, and the text says the check sees only whole entities."
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the shared-data requirement closely"
+        },
+        "impact": {
+          "value": "high",
+          "why": "Wrongly shared data is open to every tenant"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "Who may see and write data is for the security specialist"
+        }
+      },
+      "specialist": null,
+      "of": "hnb4R2nsycZX8bY2",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "promises.never-sees-cases": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "specialist",
+          "date": "2026-12-28",
+          "why": "Keep, reworded: the checks refuse a linked slice or one holding more than a slice does, and the text says they run after it was read."
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "The requirement itself says it is a rule and not a barrier"
+        },
+        "impact": {
+          "value": "high",
+          "why": "Shaped-to-pass builds go unnoticed"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "Keeping cases from builders is for the security specialist"
+        }
+      },
+      "specialist": null,
+      "of": "LfUaG1WaL00eomVY",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "promises.specs-and-stops": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Stated plainly"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Sets where building starts"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Architecture, follows the plan"
+        }
+      },
+      "specialist": null,
+      "of": "j48Jp4vcpgpF88T8",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.stops-on-a-wrong-plan": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the requirement"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "A mistake would otherwise be built round"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Already in the plan"
+        }
+      },
+      "specialist": null,
+      "of": "hpYJ6JqPGgZRIX8O",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.waits-for-approval": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the approval requirement"
+        },
+        "impact": {
+          "value": "high",
+          "why": "Unapproved work would be built"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Already in the plan"
+        }
+      },
+      "specialist": null,
+      "of": "a7N4w4gimQd9iFvn",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.goes-ahead-alone": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "told",
+          "quote": "yes only for look like i asked for originally / all good",
+          "date": "2026-12-29",
+          "why": "Only Look waiting is theirs; owed checks, when the agent's word is enough and the first-publication wait are added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Waiting only for Look follows their words and the plan; the owed-check limits are stated, gaps included"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "A contract can go ahead with a check still unmade, though it stays listed"
+        },
+        "leverage": {
+          "value": "high",
+          "why": "What goes ahead without the person is theirs"
+        }
+      },
+      "specialist": null,
+      "of": "Z4QGL-0d6SD7GkXP",
+      "level": "maybe",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.contract-comes-first": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the requirement, with the note to later sessions"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Behaviour could slip into code unsaid"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Already in the plan"
+        }
+      },
+      "specialist": null,
+      "of": "yz96pKg-QJHUaQaS",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.shows-origins": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the origin requirement"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "The person's review rests on it"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Already in the plan"
+        }
+      },
+      "specialist": null,
+      "of": "8P-EfgKobd_PALTL",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.choices-say-what-they-trade": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the requirement"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Wording of choices, easy to change"
+        },
+        "leverage": {
+          "value": "high",
+          "why": "What the person is shown"
+        }
+      },
+      "specialist": null,
+      "of": "OgSpjGhS4oRv75Mv",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.asks-together": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "told",
+          "quote": "this should stick to the rules i specified earlier for spec-reviewer / yes only for look like i asked for originally",
+          "date": "2026-12-29",
+          "why": "That only Look waits is theirs; drafting a standard or low-stakes answer instead of asking is added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "A drafted answer is still rated, so one that matters still reaches the person"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "A wrong standard answer is built unless it rates as worth a look"
+        },
+        "leverage": {
+          "value": "high",
+          "why": "How much the person is asked is theirs"
+        }
+      },
+      "specialist": null,
+      "of": "0mRVchiqK8-TTX6-",
+      "level": "maybe",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.rated-by-another": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "told",
+          "quote": "yes only for look like i asked for originally",
+          "date": "2026-12-29",
+          "why": "Only Look reaching the person is theirs; who rates, the log rules, marked items and whole hand-backs are added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "A handed-back half now follows the Look-only rule they gave; the rest follows the specialist and ratings requirements"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Decides what the person is shown and which mistakes teach later ratings"
+        },
+        "leverage": {
+          "value": "high",
+          "why": "When the person is asked about a product choice is theirs"
+        }
+      },
+      "specialist": null,
+      "of": "EGvA1QZ7pWiBX7Sv",
+      "level": "maybe",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.findings-that-go-ahead": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "told",
+          "quote": "this should stick to the rules i specified earlier for spec-reviewer",
+          "date": "2026-12-29",
+          "why": "Added: a Maybe finding goes ahead too, a comment or question comes first, and their word counts for the wording then"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Maybe going ahead matches what they said of contract items and the updated plan"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "A finding rated Maybe is worked on before the person has seen it"
+        },
+        "leverage": {
+          "value": "high",
+          "why": "What waits for the person is theirs"
+        }
+      },
+      "specialist": null,
+      "of": "t5crtTIM0yjJfSG6",
+      "level": "maybe",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.reviewers-findings": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Points at one section followed by all threads"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Several skills depend on it"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Architecture of who follows what"
+        }
+      },
+      "specialist": null,
+      "of": "ykNecmowS8A7xEOB",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.keeps-decisions": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "specialist",
+          "date": "2026-12-29",
+          "why": "Security specialist kept it as written, logged findings, owed checks and the hook's limits included"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Matches the code by the specialist's check; what gets past the hook is said"
+        },
+        "impact": {
+          "value": "high",
+          "why": "A note on an open weakness could be published for good"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "What may be published is the security specialist's, and it decided"
+        }
+      },
+      "specialist": null,
+      "of": "4CiPxec7FN0S1Rre",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "promises.workflow-timing": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the start and stop requirements"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Every workflow contract holds it"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Follows the plan"
+        }
+      },
+      "specialist": null,
+      "of": "a5cELiE8P7QXN0Cc",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.workflow-cut-off": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "told",
+          "quote": "all good",
+          "date": "2026-12-29",
+          "why": "Added: ending a run at sleep, how long a try's input stays good, and deleting what was saved once the start is over"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "The sleep rule and the input time are on record with their later words, and the format states both the same way"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "A long run is ended at each sleep, and the input rule decides when work starts over"
+        },
+        "leverage": {
+          "value": "high",
+          "why": "What happens to the person's runs is functionality"
+        }
+      },
+      "specialist": null,
+      "of": "EKX0lcvjM5tiz8HU",
+      "level": "maybe",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.workflow-latest-try": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "told",
+          "quote": "all good",
+          "date": "2026-12-29",
+          "why": "Added: one field for all three causes, and a late try is dropped, failed and told"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "One limit set per workflow follows the confirmed choice, and every miss is told as they asked"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Decides when late work is dropped and counted as failed"
+        },
+        "leverage": {
+          "value": "high",
+          "why": "How late work may still start is functionality"
+        }
+      },
+      "specialist": null,
+      "of": "bNfHhzsg2zA_5CI6",
+      "level": "maybe",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.workflow-programs": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "specialist",
+          "date": "2026-12-29",
+          "why": "Each other program is listed with its setting, is never a shell handed text, gets no text of others in its arguments, and is looked at by hand"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "The security specialist settled the shell and argument rules, and the format states them the same way"
+        },
+        "impact": {
+          "value": "high",
+          "why": "A program handed text could run what someone else wrote"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "What a workflow may run is for the security specialist"
+        }
+      },
+      "specialist": null,
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1,
+      "of": "dLIoAgTmkiZsVNPn"
+    },
+    "promises.workflow-repeats": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the repeat requirement"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Repeats could change things twice"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Follows the plan"
+        }
+      },
+      "specialist": null,
+      "of": "zhlIYP5cFwbYQL0a",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.workflow-failures": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "told",
+          "quote": "alert on every miss for now - use discord rather than email",
+          "date": "2026-12-29",
+          "why": "Telling of every miss is theirs; names and exit codes are added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Names, exit codes and telling of every miss follow the requirements and their words"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Messages and runners read the codes"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Mechanism that follows the plan"
+        }
+      },
+      "specialist": null,
+      "of": "yw-sQU0XgU6-BAh6",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.workflow-limits": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "told",
+          "quote": "all good",
+          "date": "2026-12-29",
+          "why": "No required limit is theirs; when one may be suggested and how it counts is added"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Counting each try by itself matches the requirement's limit per run"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "A start that is tried again can change more than one limit's worth in all"
+        },
+        "leverage": {
+          "value": "high",
+          "why": "When the person's work is stopped is functionality"
+        }
+      },
+      "specialist": null,
+      "of": "El_MJANpskN-M30d",
+      "level": "maybe",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.workflow-claude": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "specialist",
+          "date": "2026-12-28",
+          "why": "Keep, reworded: no grave effect rests on Claude's answer alone, and the text says the checks go by what the contract declares."
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the requirement on what Claude may do"
+        },
+        "impact": {
+          "value": "high",
+          "why": "Planted text could drive an action"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "What a judging step may do is for the security specialist"
+        }
+      },
+      "specialist": null,
+      "of": "OCTa9u12puM3efoX",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "promises.workflow-questions": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the requirement"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Easy to change"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Usability, already in the plan"
+        }
+      },
+      "specialist": null,
+      "of": "fhh1l2gFYK-YZdZL",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.workflow-anywhere": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Follows the runs-anywhere requirement"
+        },
+        "impact": {
+          "value": "low",
+          "why": "A checkable rule, easy to change"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Already in the plan"
+        }
+      },
+      "specialist": null,
+      "of": "Is-hHWK44GW3AFCY",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.scripts-run-anywhere": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Versions and exit codes are stated"
+        },
+        "impact": {
+          "value": "low",
+          "why": "Easy to correct"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "Plumbing"
+        }
+      },
+      "specialist": null,
+      "of": "15qQvFkLdnfqh8bZ",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.commit-records.mjs": {
+      "factors": {
+        "decided": {
+          "value": "yes",
+          "origin": "specialist",
+          "date": "2026-12-29",
+          "why": "Security specialist kept it as written, with the sentence on losing the list of left-out entries"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Specialist checked it against the scripts"
+        },
+        "impact": {
+          "value": "high",
+          "why": "What it commits to a public history cannot be taken back"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "What gets published is for the security specialist"
+        }
+      },
+      "specialist": null,
+      "of": "tn8Bpcg8x6mezdAt",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 1
+    },
+    "promises.check-spec.mjs": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "own",
+          "why": "A requirement or the plan asks for the behaviour; the detail on record as added is the agent's own"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Commands and exit codes stated"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Other skills run it"
+        },
+        "leverage": {
+          "value": "low",
+          "why": "Plumbing between agents"
+        }
+      },
+      "specialist": null,
+      "of": "MXtinMn3uUtkAYsW",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.review-server.mjs": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "told",
+          "quote": "yes to the rest",
+          "date": "2026-12-27",
+          "why": "The command list changed after those words: reviewer and calibrate added, watch and hub dropped"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "Commands, output lines and exit codes are stated, and the rest is left to the viewer's own document"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "Other skills call it, and a promised command is hard to withdraw"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "How much surface to promise is an architecture matter"
+        }
+      },
+      "specialist": null,
+      "of": "qO4_2Fc1XV582UcS",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    },
+    "promises.workflow-contract.mjs": {
+      "factors": {
+        "decided": {
+          "value": "partly",
+          "origin": "told",
+          "quote": "yes to the rest",
+          "date": "2026-12-27",
+          "why": "Added on record: the module's name, functions and returns, other programs included"
+        },
+        "uncertainty": {
+          "value": "low",
+          "why": "The added kind follows the new program entries"
+        },
+        "impact": {
+          "value": "medium",
+          "why": "The scheduler is built against it"
+        },
+        "leverage": {
+          "value": "medium",
+          "why": "Architecture: a module's interface"
+        }
+      },
+      "specialist": null,
+      "of": "qzobYEOS76SLMHvV",
+      "level": "skip",
+      "route": "reviewer",
+      "step": 4
+    }
+  }
+}
