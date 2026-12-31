@@ -40,7 +40,7 @@ that git already has is an uncommitted edit instead.
 - `spec/entities/<entity>.yaml`: what a service keeps, a file for each
   entity. `spec/scalars/` and `spec/value-types/` hold its named kinds
   of value, in the same format:
-  https://github.com/clarabstract/spec-component/blob/v0.8/references/entity-spec-format.md
+  https://github.com/clarabstract/spec-component/blob/v0.10/references/entity-spec-format.md
   @spec(partly: "spec-pipeline:requirements.contracts.callers-need-nothing-else")
   @spec(partly: "spec-pipeline:requirements.contracts.shared-data-declared")
 - `spec/api.d.ts`: a library's public API, or `spec/api.md` when it
