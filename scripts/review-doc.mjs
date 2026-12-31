@@ -78,14 +78,14 @@ function choicesSection(choices, intro) {
   if (!choices.length) return null;
   return {
     key: 'choices',
-    title: 'Choices to tick',
+    title: 'Choices made here',
     count: choices.length,
-    text: `${intro} Accept keeps one. Overrule sends it back, with a comment saying what instead.`,
+    text: `${intro} Only those rated Look, or not rated yet, wait for you: the rest go ahead as they are. Accept keeps one. Overrule sends it back, with a comment saying what instead.`,
     blocks: [{ block: 'items', items: choices }],
   };
 }
 
-// The header's line about the choices still to tick: the page counts, live, those not rated Skip and not decided, and drops the line when none are left.
+// The header's line about the choices still to tick: the page counts, live, those that wait for the person (rated Look, or not rated, and not decided), and drops the line when none are left.
 const tickFirst = (choices) => (choices.length ? {
   targets: choices.map((c) => c.target.note),
   one: '{n} choice was made here without a requirement saying so: tick it first.',
